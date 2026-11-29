@@ -5528,14 +5528,70 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     }
     let look = p.kind | (roleOf(p.info) << 10u) | select(0u, LOOK_BORN, born) | (biteAt << 13u) | select(0u, LOOK_NOVEL, novel);
     // a torn jelly's cell (not a tree's, whose bits these are its order's), till it grows jelly again: where it was when
-    // first seen torn, kept, so its jelly's remnant stays where the jelly burst while its cells spill (jellyAnchor)
+    // first seen torn, kept, so its jelly's remnant stays where the jelly burst while its cells spill (jellyAnchor).
+    // For intact jelly cells, store their Lagrangian material anchor encoded <= -2.0 so jelly texture & debris move
+    // with the organism (and newly-seen kin inherit the colony's exact reference frame) without colliding with torn >= 0.
     var anchor = vec2f(-1.0);
-    if ((p.info & JELLY_TORN) != 0u && g.dev.x < 0x80000000u && g.tail.w >= 0.5 && genOf(p.info) < TEAR_HEAL) {
+    let isJellySp = g.dev.x < 0x80000000u && g.tail.w >= 0.5 && g.photo > 0.55;
+    if (isJellySp && (p.info & JELLY_TORN) != 0u && genOf(p.info) < TEAR_HEAL) {
       // (held where it was through the burst's surge, while cells are thrown out; then carried as its cell goes, with
       // the water, so the remnant is not left behind)
       let surging = genOf(p.info) < ${tearCount(TEAR_CLOCK.surge)}u;
       let carried = was.anchor + select(p.vel * clamp(simNow - was.simT, 0.0, 0.5), vec2f(0.0), surging);
       anchor = select(p.pos, carried - world * floor(carried / world), same && was.anchor.x >= 0.0);
+    } else if (isJellySp && g.adhesion > ${f(DEFAULT_K.adhMin)}) {
+      if (same && was.anchor.x <= -1.5) {
+        anchor = was.anchor;
+      } else {
+        var p0 = p.pos - world * floor(p.pos / world);
+        // Inherit reference displacement from any bonded or nearby kin already tracked in sway
+        var foundKin = false;
+        let it = intent[i];
+        for (var kb = 0u; kb < 2u && !foundKin; kb++) {
+          let pj = select(it.w, it.z, kb == 0u);
+          if (pj < arrayLength(&parts)) {
+            let qp = parts[pj];
+            if (qp.kind == p.kind) {
+              let sn = arrayLength(&sway);
+              let qa = qp.id % sn;
+              let qb = swaySlot2(qp.id, sn);
+              let qs = select(qb, qa, sway[qa].id == qp.id);
+              let qst = sway[qs];
+              if (qst.id == qp.id && qst.anchor.x <= -1.5) {
+                let qp0 = -qst.anchor - vec2f(2.0);
+                var qd = qp.pos - qp0;
+                qd -= world * round(qd / world);
+                p0 = p.pos - qd;
+                p0 -= world * floor(p0 / world);
+                foundKin = true;
+              }
+            }
+          }
+        }
+        for (var c = 0u; c < TOUCH_N && !foundKin; c++) {
+          let pj = best[c];
+          if (pj == NONE) { break; }
+          if (pj < arrayLength(&parts)) {
+            let qp = parts[pj];
+            if (qp.kind == p.kind) {
+              let sn = arrayLength(&sway);
+              let qa = qp.id % sn;
+              let qb = swaySlot2(qp.id, sn);
+              let qs = select(qb, qa, sway[qa].id == qp.id);
+              let qst = sway[qs];
+              if (qst.id == qp.id && qst.anchor.x <= -1.5) {
+                let qp0 = -qst.anchor - vec2f(2.0);
+                var qd = qp.pos - qp0;
+                qd -= world * round(qd / world);
+                p0 = p.pos - qd;
+                p0 -= world * floor(p0 / world);
+                foundKin = true;
+              }
+            }
+          }
+        }
+        anchor = -(p0 + vec2f(2.0));
+      }
     }
     if (same && actInfo != 0u) {
       actAge = min(actAge + max(sdt, 0.0), 10.0);
@@ -9197,6 +9253,8 @@ const JELLY_MILK = vec3f(0.92, 0.96, 1.03); // translucent opalescent milky muco
 // seamless 64x64 tileable noise+gradient texture shared with cell interiors for organic gelatinous detail & milkiness
 @group(0) @binding(35) var jellyNoiseTex: texture_2d<f32>;
 @group(0) @binding(36) var jellyNoiseSamp: sampler;
+// organism-anchored Lagrangian displacement & positive kernel weight (xy = sum w*disp, z = sum w)
+@group(0) @binding(37) var jellyMat: texture_2d<f32>;
 // the field pass drawn again for the fluid (Engine._jellyField: one more pipeline, this true)
 override JELLY_FX = false;
 // seconds since cell info's tear, drawn: between its clock's counts by how far the simulation's clock is into the
@@ -9223,8 +9281,10 @@ const JELLY_TILE = 8u;
 struct JF { @builtin(position) pos: vec4f, @location(0) off: vec2f, @location(1) @interpolate(flat) tri: vec4f,
   @location(2) @interpolate(flat) fade: f32, @location(3) @interpolate(flat) hole: f32, @location(4) @interpolate(flat) amp: f32,
   // x: a fluid's strength (its quad's radius in hole), y: a kernel's flash
-  @location(5) @interpolate(flat) fx: vec2f };
-struct JFOut { @location(0) field: vec4f, @location(1) fx: vec4f };
+  @location(5) @interpolate(flat) fx: vec2f,
+  // organism displacement from its Lagrangian reference anchor (for organism-locked jelly texture & debris)
+  @location(6) @interpolate(flat) disp: vec2f };
+struct JFOut { @location(0) field: vec4f, @location(1) fx: vec4f, @location(2) mat: vec4f };
 // A hungry eater that pierces jelly (pierceOf, JELLY_SP_PIERCE) bursts into it: where it is, its own kernel, of
 // JELLY_HOLE times its radius, takes JELLY_HOLE_W from the field, so a hull it presses on tears open about it and,
 // once it is in, closes round it as a cavity in the jelly, a rim of its own (none in open water: the field is below
@@ -9341,6 +9401,7 @@ fn jellyPartners(i: u32) -> vec2u {
       o.hole = -r;
       o.amp = amp;
       o.fx = vec2f(0.0, 1.0 - smoothstep(0.0, TEAR_FLASH, secs));
+      o.disp = wrapd(at - p.pos);
       return o;
     }
   }
@@ -9380,6 +9441,12 @@ fn jellyPartners(i: u32) -> vec2u {
   o.fade = select(view.mute, 1.0, focusPass(p, i));
   o.hole = -r;
   o.amp = amp;
+  // Organism-anchored Lagrangian displacement from initial reference anchor (contactGather encodes intact <= -2.0)
+  let stJ = swayAt(p.id);
+  if (stJ.id == p.id && stJ.anchor.x <= -1.5) {
+    let p0 = -stJ.anchor - vec2f(2.0);
+    o.disp = wrapd(p.pos - p0);
+  }
   return o;
 }
 // The opening's fluid (JELLY_FX's pass): about each pierced cell a soft disc, from 1.8 times its radius growing to 3.5
@@ -9435,13 +9502,13 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
     if (kf <= 0.0) { discard; }
     let tile = vec2u(i.pos.xy) / JELLY_TILE;
     jellyTiles[tile.y * view.jellyCols + tile.x] = view.jellyStamp;
-    return JFOut(vec4f(0.0), vec4f(kf * kf * i.fx.x * i.fade, 0.0, 0.0, 0.0));
+    return JFOut(vec4f(0.0), vec4f(kf * kf * i.fx.x * i.fade, 0.0, 0.0, 0.0), vec4f(0.0));
   }
   if (i.hole > 0.0) {
     let kh = 1.0 - dot(x, x) / (i.hole * i.hole);
     if (kh <= 0.0) { discard; }
     // (amp: the needle's, deeper; a cell's hole leaves it 0)
-    return JFOut(vec4f(kh * kh, x * (-4.0 * kh / (i.hole * i.hole)), kh * kh * i.fade) * (-JELLY_HOLE_W * max(i.amp, 1.0)), vec4f(0.0));
+    return JFOut(vec4f(kh * kh, x * (-4.0 * kh / (i.hole * i.hole)), kh * kh * i.fade) * (-JELLY_HOLE_W * max(i.amp, 1.0)), vec4f(0.0), vec4f(0.0));
   }
   let a = i.tri.xy;
   let b = i.tri.zw;
@@ -9461,7 +9528,12 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
   if (k <= 0.0) { discard; }
   let tile = vec2u(i.pos.xy) / JELLY_TILE;
   jellyTiles[tile.y * view.jellyCols + tile.x] = view.jellyStamp;
-  return JFOut(vec4f(k * k, e * (-4.0 * k / (r * r)), k * k * i.fade) * i.amp, vec4f(0.0, k * k * i.fx.y * i.fade * i.amp, 0.0, 0.0));
+  let w = k * k * i.amp;
+  return JFOut(
+    vec4f(k * k, e * (-4.0 * k / (r * r)), k * k * i.fade) * i.amp,
+    vec4f(0.0, w * i.fx.y * i.fade, 0.0, 0.0),
+    vec4f(i.disp, 1.0, 0.0) * w
+  );
 }
 // A tile of the rim (instance ii, a row view.jellyCols across, over the field's texels): a quad over its texels where
 // it or a neighbor was reached by the field this frame, else nothing. The tiles partition the view, so each pixel the
@@ -9481,11 +9553,36 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
   let uv = vec2f((t + vec2u(vi & 1u, vi >> 1u)) * JELLY_TILE) / vec2f(dims);
   return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
 }
+// Non-repeating organism-anchored colloidal debris (2x2 hash-cell scatter with gentle organism-relative drift)
+fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx: f32, ppu: f32) -> f32 {
+  let p = mp * freq;
+  let base = vec2i(floor(p - 0.5));
+  var acc = 0.0;
+  for (var dy = 0; dy <= 1; dy++) {
+    for (var dx = 0; dx <= 1; dx++) {
+      let cell = base + vec2i(dx, dy);
+      let h = pcgHash((bitcast<u32>(cell.x) * 374761393u) ^ (bitcast<u32>(cell.y) * 668265263u) ^ salt);
+      let h1 = f32(h & 0xffffu) * (1.0 / 65536.0);
+      if (h1 > occ) { continue; }
+      let h2 = f32(h >> 16u) * (1.0 / 65536.0);
+      let h3 = renderHash(h ^ 0x9e3779b9u);
+      let h4 = renderHash(h ^ 0x517cc1b7u);
+      // Gentle organism-relative Brownian / mucilage drift inside its local pocket
+      let driftSpd = 0.28 + 0.48 * h3;
+      let ph = h4 * TAU;
+      let jitter = vec2f(0.18 + 0.64 * h2, 0.18 + 0.64 * h3)
+        + vec2f(sin(time * driftSpd + ph), cos(time * driftSpd * 0.83 + ph * 1.37)) * 0.11;
+      let dPx = length(p - (vec2f(cell) + jitter)) * (ppu / freq);
+      let rPx = sizePx * (0.55 + 0.90 * h4);
+      let bright = 0.22 + 0.78 * h4 * h4;
+      acc += exp(-(dPx * dPx) / max(rPx * rPx, 0.35)) * bright;
+    }
+  }
+  return min(acc, 1.35);
+}
 // The hull, over the view: how far the pixel lies inside the level line, in pixels, from the field and its gradient
 // (read between the field's texels). From afar a faint cloud with a soft edge, brightest toward it (the limb) and
-// lighter toward the light; close up a hairline at the edge, lit on its flank toward the light, a faint glow inside.
-// (The hairline's light goes to the living's layer too, uncovered: the composite keeps it sharp over a pile of stone,
-// which it softens where nothing living lies over it (fsStoneLit, lensScene), and over the water nothing changes.)
+// lighter toward the light; close up an organic undulating membrane with marbled milkiness & organism-locked debris.
 @fragment fn fsJellyRim(@builtin(position) pos: vec4f) -> PointOut {
   let uv = pos.xy / view.res;
   let f = textureSampleLevel(jellyField, jellySamp, uv, 0.0);
@@ -9496,12 +9593,17 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
   let hull = f.x >= JELLY_LEVEL * 0.22;
   if (!hull && fluid < 0.003) { discard; }
   let shown = smoothstep(${f(JELLY_FROM)}, JELLY_FULL, view.ppu);
-  // World-anchored seamless multi-scale noise (integer frequencies wrap cleanly across toroidal boundaries)
+  // Organism-anchored Lagrangian material coordinates: texture, rim undulation & debris ride with the moving colony!
   let wp = view.cam + (pos.xy - 0.5 * view.res) / view.ppu;
-  let drift = vec2f(sin(view.time * 0.14), cos(view.time * 0.11)) * 0.015;
-  let n0 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, wp + drift, 0.0);
-  let warp = (n0.gb - 0.5) * 0.085;
-  let n1 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, wp * 3.0 + warp - drift * 0.6, 0.0);
+  let mat = textureSampleLevel(jellyMat, jellySamp, uv, 0.0);
+  let disp = select(vec2f(0.0), mat.xy / mat.z, mat.z > 1e-4);
+  let mp = wp - disp;
+  // Rotated non-commensurate second octave breaks any tile periodicity in milkiness, fibrils, and rim undulation
+  let rotM = mat2x2f(0.80, -0.60, 0.60, 0.80);
+  let drift = vec2f(sin(view.time * 0.14), cos(view.time * 0.11)) * 0.012;
+  let n0 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, mp * 0.85 + drift, 0.0);
+  let warp = (n0.gb - 0.5) * 0.095;
+  let n1 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, (rotM * mp) * 2.13 + warp - drift * 0.6, 0.0);
   let fluidMottle = 0.62 + 0.72 * n0.r * (0.65 + 0.35 * n1.a);
   var light = mix(JELLY_TINT, JELLY_MILK, 0.55) * (view.pointGain * shown * fluidMottle * (FLUID_FILL * 1.35 * fluid + FLUID_EDGE * fluid * (1.0 - fluid) * 4.0));
   var hairOut = vec3f(0.0);
@@ -9511,7 +9613,7 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
     let s = (f.x - level) / slope * view.ppu;
     let out = -f.yz / slope;
     let toRim = smoothstep(JELLY_RIM.x, JELLY_RIM.y, view.ppu);
-    // Organic contour irregularity & perturbed surface normal (breaks the mathematically "too perfect" smooth metaball)
+    // Organic contour irregularity & perturbed surface normal anchored to the organism
     let rimWob = ((n0.r - 0.5) * 0.022 + (n1.r - 0.5) * 0.011 + (n1.a - 0.5) * 0.005) * (0.45 + 0.55 * toRim);
     let sOrg = s + rimWob * view.ppu;
     let outOrg = normalize(out + ((n0.gb - 0.5) * 0.48 + (n1.gb - 0.5) * 0.30) * (0.35 + 0.65 * toRim));
@@ -9539,27 +9641,33 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
     var rimMilk = 0.0;
     var hairline = 0.0;
     if (toRim > 0.0) {
-      let n2 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, wp * 9.0 + warp * 1.4, 0.0);
       let hairBase = clamp(view.ppu * 0.0020, 0.85, 2.8);
       // Variable-thickness organic outer membrane with micro-beaded intensity variation along the contour
       let hairVar = hairBase * (0.68 + 0.68 * n1.a);
-      let along = clamp(0.46 + 0.74 * n1.r + 0.34 * (n2.a - 0.5), 0.22, 1.44);
+      let along = clamp(0.46 + 0.74 * n1.r + 0.30 * (n0.a - 0.5), 0.22, 1.42);
       let line = exp(-(sOrg * sOrg) / (hairVar * hairVar)) * along;
       // Hydrated loose mucilage outer halo + faint concentric inner lamellar wall
       let fringe = exp(-(sOrg * sOrg) / (hairBase * hairBase * 9.0)) * (0.45 + 0.55 * n0.a) * (0.55 + 0.45 * lit);
       let lamOff = clamp(view.ppu * 0.014, 3.5, 16.0) * (0.76 + 0.48 * n0.r);
       let sLam = sOrg - lamOff;
       let lamina = inside * exp(-(sLam * sLam) / (hairBase * hairBase * 5.2)) * (0.35 + 0.65 * n1.a) * (0.55 + 0.45 * lit);
-      // Delicate contour-hugging mucilage fibrils + fine suspended colloidal darkfield micro-inclusions
+      // Delicate contour-hugging mucilage fibrils
       let sWorld = max(sOrg, 0.0) / max(view.ppu, 1.0);
       let fibril = pow(0.5 + 0.5 * sin(sWorld * 105.0 + (n0.r - 0.5) * 9.5 + (n1.r - 0.5) * 4.5), 2.4)
         * inside * exp(-depth / 0.36) * (0.35 + 0.65 * n1.a);
-      let detailZoom = smoothstep(200.0, 520.0, view.ppu);
-      let speck = smoothstep(0.76, 0.95, n2.r) * smoothstep(0.42, 0.84, n2.a) * inside * detailZoom;
+      // Non-repeating suspended darkfield colloidal micro-debris: strictly inside the membrane, moving relative to organism
+      var speckFine = 0.0;
+      var speckSoft = 0.0;
+      let speckMask = smoothstep(3.5, 13.0, sOrg) * smoothstep(210.0, 480.0, view.ppu);
+      if (speckMask > 0.005) {
+        let mpW = mp + warp * 0.28;
+        speckFine = jellySpeckLayer(mpW, 26.0, view.time, 0x9e3779b9u, 0.30, 1.05, view.ppu) * speckMask;
+        speckSoft = jellySpeckLayer(rotM * mpW, 12.5, view.time * 0.65, 0x517cc1b7u, 0.16, 2.5, view.ppu) * speckMask;
+      }
 
       hairline = (0.19 * line + 0.042 * lamina) * lit;
-      rimTint = hairline + 0.034 * fringe + 0.075 * speck;
-      rimMilk = milkBody + 0.030 * fibril + 0.020 * inside * exp(-depth / 0.26) * (0.50 + 0.50 * n1.r);
+      rimTint = hairline + 0.034 * fringe + 0.068 * speckFine;
+      rimMilk = milkBody + 0.030 * fibril + 0.036 * speckSoft + 0.020 * inside * exp(-depth / 0.26) * (0.50 + 0.50 * n1.r);
     }
 
     // (a burst's flash, as its tear reaches each cell: the rim and the jelly's glow brighter, TEAR_FLASH_GAIN at most)

@@ -400,13 +400,16 @@ continents with deep inlets, outlined like countries on a map.
 
 The scene pass then draws the hull over the view (`fsJellyRim` in `_drawScene` after the bonds, over tiles, below;
 into the scene with the trails' weight, not the living layer, as bonds), from the distance to the level line in pixels
-(the field over its gradient, read between texels), sampling the shared seamless 64×64 tileable noise+gradient texture
-(`jellyNoiseTex`) at world-anchored integer frequencies. From afar it is an uneven milky cloud with a soft edge and
-mottled limb; from 150 px a unit to 350 it resolves into an organic gelatinous envelope: a gently undulating boundary
-with perturbed surface lighting, a variable-thickness micro-beaded refractive rim, a feathered outer mucilage halo, a
-faint concentric inner lamellar wall, contour-hugging mucilage fibrils, sparse suspended colloidal micro-specks, and a
-soft marbled opalescent milkiness (`JELLY_MILK`) throughout the interior. All of it fades in from `JELLY_FROM` (20 px a
-unit) to 40. Since it is scene light, the trails, the look's rims, the bloom and the composite take it as they take the
+(the field over its gradient, read between texels). Each jelly cell carries a Lagrangian material anchor in `Sway`
+(inherited from bonded/nearby kin when entering view, encoded negative so it never collides with torn remnants) and
+accumulates its displacement into a third quarter/eighth-res field target (`jellyMat`), giving `fsJellyRim`
+organism-anchored material coordinates (`mp = wp - disp`) so rim undulation, marbled milkiness (`JELLY_MILK`),
+contour-hugging fibrils, and suspended debris move with the colony rather than sliding through world space. The
+suspended colloidal debris uses two non-repeating 2×2 hash-cell scatter layers (`jellySpeckLayer`) with gentle
+organism-relative Brownian drift, masked strictly inside the membrane. From afar it is an uneven milky cloud with a
+soft edge and mottled limb; from 150 px a unit to 350 it resolves into the organic membrane, variable-width
+micro-beaded refractive rim, feathered outer mucilage halo, and faint inner lamellar wall. All of it fades in from
+`JELLY_FROM` (20 px a unit) to 40. Since it is scene light, the trails, the look's rims, the bloom and the composite take it as they take the
 bonds; the loupe and the live close-up draw their own field; a studio portrait has none (no bonds there either). The
 rim is drawn only where the field reaches: each fragment of the field stamps its tile of `JELLY_TILE` (8) texels a
 side with the frame's stamp (`jellyTiles`; `View.jellyStamp`, never 0, and `jellyCols` written by `_jellyField`), and

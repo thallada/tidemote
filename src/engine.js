@@ -730,7 +730,7 @@ class Engine {
     // (two targets: the field, and a burst's fluid and flash, JFOut; drawn again with JELLY_FX for the fluid)
     const fieldDesc = (fx) => {
       const d = rpDesc(this.drawModule, 'vsJellyField', 'fsJellyField', 'triangle-strip', additive, 'rgba16float', { JELLY_FX: +fx });
-      d.fragment.targets.push(d.fragment.targets[0]);
+      d.fragment.targets.push(d.fragment.targets[0], d.fragment.targets[0]);
       d.vertex.constants = d.fragment.constants;
       return d;
     };
@@ -3163,18 +3163,21 @@ class Engine {
     let j = this.jelly[k];
     const viewBuf = [b.view, b.viewL, b.viewS][k];
     if (!j || j.w !== w || j.h !== h) {
-      j?.tex.destroy(); j?.fx.destroy(); j?.tiles.destroy();
+      j?.tex.destroy(); j?.fx.destroy(); j?.mat?.destroy(); j?.tiles.destroy();
       const tex = d.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, label: 'jelly' });
       const view = tex.createView();
       // (a burst's fluid and flash: JFOut's second target, the rim's jellyFx)
       const fx = d.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, label: 'jellyFx' });
       const fxView = fx.createView();
+      // (organism-anchored Lagrangian displacement & positive kernel weight: JFOut's third target, jellyMat)
+      const mat = d.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, label: 'jellyMat' });
+      const matView = mat.createView();
       // (JELLY_TILE in DRAW_WGSL)
       const cols = Math.ceil(w / 8), rows = Math.ceil(h / 8);
       const tiles = d.createBuffer({ size: cols * rows * 4, usage: U.STORAGE, label: 'jellyTiles' });
-      j = this.jelly[k] = { w, h, tex, view, fx, fxView, cols, rows, tiles, rim: d.createBindGroup({ layout: this.main.jelly.getBindGroupLayout(0), entries: [
+      j = this.jelly[k] = { w, h, tex, view, fx, fxView, mat, matView, cols, rows, tiles, rim: d.createBindGroup({ layout: this.main.jelly.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: viewBuf } }, { binding: 29, resource: view }, { binding: 30, resource: this.sampler }, { binding: 32, resource: { buffer: tiles } },
-        { binding: 33, resource: fxView }, { binding: 35, resource: this.noise.view }, { binding: 36, resource: this.noise.sampler }] }) };
+        { binding: 33, resource: fxView }, { binding: 35, resource: this.noise.view }, { binding: 36, resource: this.noise.sampler }, { binding: 37, resource: matView }] }) };
     }
     if (s.jelly.j !== j) {
       s.jelly.j = j;
@@ -3188,7 +3191,8 @@ class Engine {
     this._jellyStamp = (this._jellyStamp % 0xfffffffe) + 1;
     d.queue.writeBuffer(viewBuf, 73 * 4, new Uint32Array([this._jellyStamp, j.cols]));
     const pass = enc.beginRenderPass({ colorAttachments: [{ view: j.view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' },
-      { view: j.fxView, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
+      { view: j.fxView, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' },
+      { view: j.matView, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
     const all = () => { if (u[21] === 1) pass.drawIndirect(this.cull[k].args, 16); else pass.drawIndirect(b.frameCtr, 16); };
     pass.setPipeline(this.pJellyField); pass.setBindGroup(0, s.jelly.bg);
     all();
