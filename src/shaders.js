@@ -157,7 +157,7 @@ export const FLAG_SLOTS = 65536;
 export const FLAG_BYTES = 48;
 export const FLAG_MAX_DRAW = 16384;
 export const EVFX_MAX = 256;
-export const EVFX_BYTES = 64;
+export const EVFX_BYTES = 48;
 // the water's bend read back for the page's overlays: a grid this many points across and down the main view
 export const SHIFT_W = 64, SHIFT_H = 36;
 // A cell's two slots in the sway table (contactGather keeps its drawn motion there, by id): id modulo the table's
@@ -4667,6 +4667,31 @@ fn birthDur(id: u32) -> f32 {
 }
 // a newborn's growth, 0 at birth to 1 (overshooting a little, then settling)
 fn budGrowth(age: f32, dur: f32) -> f32 { let t = clamp(age / dur, 0.0, 1.0) - 1.0; return 1.0 + 2.0 * t * t * t + t * t; }
+// Shared physical contact-apposition offset for active living interactions (modes 1-4), used by drawnPos and flagellaStep
+fn actLungeStep(mode: u32, u: f32, dLive: vec2f, myR: f32, partR: f32) -> vec2f {
+  let dist = length(dLive);
+  if (dist < 1e-4 || dist > 4.2 * (myR + partR) + 0.15) { return vec2f(0.0); }
+  var env = 0.0;
+  var gap = 0.0;
+  if (mode == 1u) {
+    // Grazer glides flush into membrane-to-membrane apposition against the producer, holds, eases back
+    env = sin(3.14159265 * smoothstep(0.0, 0.84, u));
+    gap = clamp(dist - (myR + partR) * 0.80, 0.0, myR * 1.45);
+  } else if (mode == 2u) {
+    // Whole-body fluid phagocytosis: predator flows smoothly over and around the immobilized prey
+    env = sin(3.14159265 * smoothstep(0.0, 0.90, u));
+    gap = clamp(dist - myR * 0.10, 0.0, myR * 1.55);
+  } else if (mode == 3u) {
+    // Contact paralysis / extrusome strike: crisp collision tap into contact, elastic snap-back
+    env = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.18, 0.56, u));
+    gap = clamp(dist - (myR + partR) * 0.82, 0.0, myR * 1.35);
+  } else {
+    // Scavenger presses its pliable body flush against the dissolving husk
+    env = sin(3.14159265 * u) * (0.90 + 0.10 * sin(u * TAU * 2.0));
+    gap = clamp(dist - (myR + partR) * 0.54, 0.0, myR * 1.40);
+  }
+  return (dLive / dist) * (gap * env);
+}
 `;
 
 // Whether a particle's last change of state (code: info & 15) falls in a scan's window (LISTEN_WGSL, SURVEY_WGSL).
@@ -5545,49 +5570,24 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       } else {
         var p0 = p.pos - world * floor(p.pos / world);
         // Inherit reference displacement from any bonded or nearby kin already tracked in sway
-        var foundKin = false;
         let it = intent[i];
-        for (var kb = 0u; kb < 2u && !foundKin; kb++) {
-          let pj = select(it.w, it.z, kb == 0u);
-          if (pj < arrayLength(&parts)) {
-            let qp = parts[pj];
-            if (qp.kind == p.kind) {
-              let sn = arrayLength(&sway);
-              let qa = qp.id % sn;
-              let qb = swaySlot2(qp.id, sn);
-              let qs = select(qb, qa, sway[qa].id == qp.id);
-              let qst = sway[qs];
-              if (qst.id == qp.id && qst.anchor.x <= -1.5) {
-                let qp0 = -qst.anchor - vec2f(2.0);
-                var qd = qp.pos - qp0;
-                qd -= world * round(qd / world);
-                p0 = p.pos - qd;
-                p0 -= world * floor(p0 / world);
-                foundKin = true;
-              }
-            }
-          }
-        }
-        for (var c = 0u; c < TOUCH_N && !foundKin; c++) {
-          let pj = best[c];
-          if (pj == NONE) { break; }
-          if (pj < arrayLength(&parts)) {
-            let qp = parts[pj];
-            if (qp.kind == p.kind) {
-              let sn = arrayLength(&sway);
-              let qa = qp.id % sn;
-              let qb = swaySlot2(qp.id, sn);
-              let qs = select(qb, qa, sway[qa].id == qp.id);
-              let qst = sway[qs];
-              if (qst.id == qp.id && qst.anchor.x <= -1.5) {
-                let qp0 = -qst.anchor - vec2f(2.0);
-                var qd = qp.pos - qp0;
-                qd -= world * round(qd / world);
-                p0 = p.pos - qd;
-                p0 -= world * floor(p0 / world);
-                foundKin = true;
-              }
-            }
+        let sn = arrayLength(&sway);
+        for (var k = 0u; k < 2u + TOUCH_N; k++) {
+          let pj = select(best[k - 2u], select(it.w, it.z, k == 0u), k < 2u);
+          if (pj == NONE) { if (k >= 2u) { break; } continue; }
+          if (pj >= arrayLength(&parts)) { continue; }
+          let qp = parts[pj];
+          if (qp.kind != p.kind) { continue; }
+          let qa = qp.id % sn;
+          let qs = select(swaySlot2(qp.id, sn), qa, sway[qa].id == qp.id);
+          let qst = sway[qs];
+          if (qst.id == qp.id && qst.anchor.x <= -1.5) {
+            let qp0 = -qst.anchor - vec2f(2.0);
+            var qd = qp.pos - qp0;
+            qd -= world * round(qd / world);
+            p0 = p.pos - qd;
+            p0 -= world * floor(p0 / world);
+            break;
           }
         }
         anchor = -(p0 + vec2f(2.0));
@@ -6295,36 +6295,12 @@ fn actLungeOffset(p: Particle, st: Sway) -> vec2f {
   let aT = unpack2x16float(st.actTime);
   if (p.kind >= FIRST_LIFE) {
     if (mode > 4u || aT.y <= 0.01 || aT.x >= aT.y) { return vec2f(0.0); }
-    let u = clamp(aT.x / aT.y, 0.0, 1.0);
-    let dLive = wrapd(st.actTarget - p.pos);
-    let dist = length(dLive);
     let g = genomes[p.kind];
     let myR = 0.085 * g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
     let partR = f32((st.actInfo >> 12u) & 255u) / 255.0 * 0.4;
-    if (dist < 1e-4 || dist > 4.2 * (myR + partR) + 0.15) { return vec2f(0.0); }
-    let dir = dLive / dist;
-    var env = 0.0;
-    var gap = 0.0;
-    if (mode == 1u) {
-      // Grazer glides flush into membrane-to-membrane apposition against the producer, holds, eases back
-      env = sin(3.14159265 * smoothstep(0.0, 0.84, u));
-      gap = clamp(dist - (myR + partR) * 0.80, 0.0, myR * 1.45);
-    } else if (mode == 2u) {
-      // Whole-body fluid phagocytosis: predator flows smoothly over and around the immobilized prey
-      env = sin(3.14159265 * smoothstep(0.0, 0.90, u));
-      gap = clamp(dist - myR * 0.10, 0.0, myR * 1.55);
-    } else if (mode == 3u) {
-      // Contact paralysis / extrusome strike: crisp collision tap into contact, elastic snap-back
-      env = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.18, 0.56, u));
-      gap = clamp(dist - (myR + partR) * 0.82, 0.0, myR * 1.35);
-    } else {
-      // Scavenger presses its pliable body flush against the dissolving husk
-      env = sin(3.14159265 * u) * (0.90 + 0.10 * sin(u * TAU * 2.0));
-      gap = clamp(dist - (myR + partR) * 0.54, 0.0, myR * 1.40);
-    }
-    return dir * (gap * env);
+    return actLungeStep(mode, clamp(aT.x / aT.y, 0.0, 1.0), wrapd(st.actTarget - p.pos), myR, partR);
   }
-  // Dying ghost pulled into predator's mouth (mode 5) or tugged gently toward grazer (mode 7)
+  // Dying ghost pulled into predator's body (mode 5) or tugged gently toward grazer (mode 7)
   if (p.kind == HUSK && (mode == 5u || mode == 7u)) {
     let dur = select(0.72 * WITHER_T, BURST_T, mode == 5u) * cellTempo(p.id);
     let u = clamp(p.age / dur, 0.0, 1.0);
@@ -6835,7 +6811,6 @@ struct PO {
   var actMode = 0u;
   var actU = 0.0;
   var actWorldAng = 0.0;
-  var actReach = 0.0;
   if (alive) {
     // radii per second through the water (vel excludes the flow, smoothed once contactGather keeps it);
     // shells barely give; a cyst holds still
@@ -6864,7 +6839,6 @@ struct PO {
           actMode = m;
           actU = clamp(aT.x / aT.y, 0.0, 1.0);
           actWorldAng = select(f32((st.actInfo >> 4u) & 255u) / 256.0 * TAU, atan2z(dLive.y, dLive.x), dist > 1e-4);
-          actReach = clamp(reachR, 0.3, 2.4);
           extent = max(extent, 1.35 + select(0.24, 0.42, m == 2u));
         }
       }
@@ -6930,9 +6904,8 @@ struct PO {
       let localAng = actWorldAng - atan2z(dir.y, dir.x);
       let uByte = u32(clamp(actU * 255.0, 0.0, 255.0));
       let aByte = u32(fract(localAng / TAU) * 256.0) & 255u;
-      // 7-bit reach (0..127) keeps bits 27..31 zero so float exponent never hits 0xFF (NaN/Inf)
-      let rByte = u32(clamp(actReach / 2.4 * 127.0, 0.0, 127.0));
-      o.squash.w = bitcast<f32>((actMode & 15u) | (uByte << 4u) | (aByte << 12u) | (rByte << 20u));
+      // Bits 20..31 stay zero so float exponent never hits 0xFF (NaN/Inf)
+      o.squash.w = bitcast<f32>((actMode & 15u) | (uByte << 4u) | (aByte << 12u));
     }
     if (!ghost && an.mark > 0.0) { o.fx.z = an.mark; o.fx.w = an.markAt - atan2z(dir.y, dir.x); }
     // All partner storage reads and frame setup happen per vertex, never per pixel.
@@ -13906,20 +13879,8 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
       let m = st.actInfo & 15u;
       let aT = unpack2x16float(st.actTime);
       if (m >= 1u && m <= 4u && aT.y > 0.01 && aT.x < aT.y) {
-        let uL = clamp(aT.x / aT.y, 0.0, 1.0);
-        let dL = flagWrap(st.actTarget - p.pos, world);
-        let distL = length(dL);
         let partR = f32((st.actInfo >> 12u) & 255u) / 255.0 * 0.4;
-        if (distL > 1e-4 && distL < 4.2 * (radius + partR) + 0.15) {
-          let dirL = dL / distL;
-          var envL = 0.0;
-          var gapL = 0.0;
-          if (m == 1u) { envL = sin(3.14159265 * smoothstep(0.0, 0.84, uL)); gapL = clamp(distL - (radius + partR) * 0.80, 0.0, radius * 1.45); }
-          else if (m == 2u) { envL = sin(3.14159265 * smoothstep(0.0, 0.90, uL)); gapL = clamp(distL - radius * 0.10, 0.0, radius * 1.55); }
-          else if (m == 3u) { envL = smoothstep(0.0, 0.14, uL) * (1.0 - smoothstep(0.18, 0.56, uL)); gapL = clamp(distL - (radius + partR) * 0.82, 0.0, radius * 1.35); }
-          else { envL = sin(3.14159265 * uL) * (0.90 + 0.10 * sin(uL * TAU * 2.0)); gapL = clamp(distL - (radius + partR) * 0.54, 0.0, radius * 1.40); }
-          lungeOff = dirL * (gapL * envL);
-        }
+        lungeOff = actLungeStep(m, clamp(aT.x / aT.y, 0.0, 1.0), flagWrap(st.actTarget - p.pos, world), radius, partR);
       }
     }
     let aspect = (0.82 + renderHash(g.serial ^ g.sig[0].y) * 0.38 + min(g.swim, 1.5) * 0.10) * (1.0 + 0.3 * pace);
@@ -14146,11 +14107,9 @@ fn catmullT(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f, t: f32) -> vec2f {
 }
 `;
 
-// Procedural biological interaction & death FX (grazer bites, grazed-to-death, predator kills via
-// phagocytic engulfment or lytic strike, scavenger husk consumption, cytokinesis streaming, thermal
-// scalding blebs, frost needles, abiogenesis vesicles, needle puncture). Reads the exact in-view event
-// ring in ledger (NOTE_*) directly on the GPU, injects synchronized physical recoil/lunge & prey-tinted
-// phagosome colors into Sway, and draws photorealistic darkfield micro-animations with oblique rim contrast.
+// Procedural biological interaction & death FX: reads the observational in-view NOTE_* event ring in ledger
+// directly on the GPU, injects synchronized Sway contact-apposition/recoil/vacuole state into living cells &
+// ghosts, and renders sparse 1-2 px darkfield micro-granules where subcellular debris releases into the water.
 export const EVENT_WGSL = COMMON + ANIM_WGSL + /* wgsl */ `
 const EV_KILL = 1u;
 const EV_GRAZED = 2u;
@@ -14160,13 +14119,11 @@ const EV_BIRTH = 5u;
 const EV_STARVED = 6u;
 const EV_OLD = 7u;
 const EV_SCALDED = 8u;
-const EV_DRIED = 9u;
 const EV_FROZE = 10u;
 const EV_SPARK = 13u;
 const EV_NEEDLE = 15u;
 const NOTE_MAX = ${NOTE_MAX}u;
 const NOTE_W = ${NOTE_W}u;
-const NOTE_LITTER = ${NOTE_LITTER}u;
 const EVFX_MAX = ${EVFX_MAX}u;
 
 struct EventU {
@@ -14174,20 +14131,16 @@ struct EventU {
   noteBase: u32, reset: u32, p0: u32, p1: u32,
 };
 struct EventFx {
-  ev: u32,       // 0 inactive; low 5 bits: EV_*; bit 16: engulf style (1) vs lytic strike (0)
-  tid: u32,
-  aid: u32,
+  ev: u32,       // 0 inactive; low 5 bits: EV_*; bit 17: validPair
   startT: f32,
   dur: f32,
   tSize: f32,
-  aSize: f32,
+  maxSize: f32,
   seed: f32,
+  tCol: u32,
+  pad: u32,
   pos: vec2f,
   apos: vec2f,
-  tCol: u32,
-  aCol: u32,
-  flags: u32,
-  pad: u32,
 };
 struct EvView {
   cam: vec2f, world: vec2f, res: vec2f,
@@ -14276,9 +14229,7 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   let aid = ledger[o + 2u];
   let pos = vec2f(bitcast<f32>(ledger[o + 3u]), bitcast<f32>(ledger[o + 4u]));
   let apos = vec2f(bitcast<f32>(ledger[o + 6u]), bitcast<f32>(ledger[o + 7u]));
-  let flags = select(0u, 1u, (w0 & NOTE_LITTER) != 0u);
   let tCol = evColor(tKind);
-  let aCol = evColor(aKind);
   let tSize = evRadius(tKind);
   let aSize = evRadius(aKind);
   let seed = renderHash(tid ^ (aid * 7919u) ^ (recIdx * 2654435761u));
@@ -14397,7 +14348,6 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   // releases into the water (lytic rupture, bite crumbs, husk crumbs, abiogenesis lipid droplets, needle).
   // Engulfment, cytokinesis, thermal blebbing, and freezing are rendered 100% natively in cell/ghost membranes.
   var dur = 0.0;
-  var styleBit = 0u;
   let fxTempo = clamp(evRand * 0.92, 0.74, 1.65);
   switch (ev) {
     case 1u: { if (!engulf) { dur = 0.68 * fxTempo; } } // EV_KILL (lytic rupture micro-granules only)
@@ -14413,9 +14363,9 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   let releasePos = select(pos, pos - dirAT * (tSize * 0.78), validPair && (ev == EV_BITE || ev == EV_GRAZED || ev == EV_KILL));
   let outSlot = (wgWrite + l) % EVFX_MAX;
   evPool[outSlot] = EventFx(
-    ev | styleBit | select(0u, 1u << 17u, validPair),
-    tid, aid, eu.simT, dur, tSize, aSize, seed,
-    releasePos, apos, tCol, aCol, flags, 0u
+    ev | select(0u, 1u << 17u, validPair),
+    eu.simT, dur, tSize, max(tSize, aSize), seed, tCol, 0u,
+    releasePos, apos
   );
 }
 
@@ -14425,12 +14375,10 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
 
 struct EvVO {
   @builtin(position) pos: vec4f,
-  @location(0) local: vec2f,          // world units centered at exact release point (x: toward actor, y: perp)
-  @location(1) @interpolate(flat) meta0: vec4f, // x: progress u (0..1), y: 0, z: aSize, w: tSize
+  @location(0) local: vec2f,                     // world units centered at release point (x: toward actor, y: perp)
+  @location(1) @interpolate(flat) info: vec4f,   // x: progress u (0..1), y: tSize, z: seed, w: pxScale
   @location(2) @interpolate(flat) tCol: vec3f,
-  @location(3) @interpolate(flat) aCol: vec3f,
-  @location(4) @interpolate(flat) evFlags: u32,
-  @location(5) @interpolate(flat) seedAndPx: vec4f, // x: seed, y: pxScale, z: axis.x, w: axis.y
+  @location(3) @interpolate(flat) evFlags: u32,
 };
 struct EvPO { @location(0) all: vec4f, @location(1) live: vec4f };
 
@@ -14449,7 +14397,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
   let u = age / max(e.dur, 0.05);
   if (u <= 0.0 || u >= 1.0) { return o; }
 
-  let pxScale = max(e.tSize, e.aSize) * view.ppu;
+  let pxScale = e.maxSize * view.ppu;
   if (pxScale < 8.0) { return o; }
 
   let validPair = (e.ev & (1u << 17u)) != 0u;
@@ -14471,20 +14419,18 @@ fn evCellWhite(col: vec3f) -> vec3f {
   let scr = midPx + (axis * loc.x + perp * loc.y) * view.ppu;
   o.pos = vec4f(scr.x / (view.res.x * 0.5), -scr.y / (view.res.y * 0.5), 0.0, 1.0);
   o.local = loc;
-  o.meta0 = vec4f(u, 0.0, e.aSize, e.tSize);
+  o.info = vec4f(u, e.tSize, e.seed, pxScale);
   o.tCol = unpack4x8unorm(e.tCol).rgb * view.pointGain;
-  o.aCol = unpack4x8unorm(e.aCol).rgb * view.pointGain;
   o.evFlags = e.ev;
-  o.seedAndPx = vec4f(e.seed, pxScale, axis.x, axis.y);
   return o;
 }
 
 @fragment fn fsEvent(i: EvVO) -> EvPO {
   let ev = i.evFlags & 31u;
-  let u = i.meta0.x;
-  let tR = max(i.meta0.w, 0.01);
-  let seed = i.seedAndPx.x;
-  let pxScale = i.seedAndPx.y;
+  let u = i.info.x;
+  let tR = max(i.info.y, 0.01);
+  let seed = i.info.z;
+  let pxScale = i.info.w;
   let lod = smoothstep(8.0, 18.0, pxScale);
   // Razor-sharp 1.1-2.0 px optical pinpoint scale (matches dfScatterCell organelles inside the cells!)
   let pxW = 1.0 / max(view.ppu, 1.0);
