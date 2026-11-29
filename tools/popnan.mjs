@@ -33,7 +33,8 @@ const res = await page.evaluate(async ({ P_BYTES, FIRST_LIFE, SWAY_BYTES }) => {
     const id = sw[s * W]; if (!byId.has(id)) continue;
     const t = swf[s * W + 3]; if (!(newest - t < 1)) continue;
     const cause = byId.get(id);
-    const bad = [1, 2, 4, 5, 6, 16, 17, 18, 19, 20, 21, 22].some((f) => nan2(sw[s * W + f]));
+    const bad = [1, 2, 4, 5, 6, 16, 17, 18, 19, 20, 21, 22, 25].some((f) => nan2(sw[s * W + f]))
+      || !Number.isFinite(swf[s * W + 26]) || !Number.isFinite(swf[s * W + 27]);
     out.records++;
     const c = (out.byCause['cause ' + cause] ??= { records: 0, nan: 0 });
     c.records++;
