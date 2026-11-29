@@ -4656,8 +4656,17 @@ struct Sway { id: u32, vel: u32, bend: u32, time: f32, squash: u32, rate: u32, f
   actInfo: u32, actTime: u32, actTarget: vec2f };
 // a newborn and its mother: one species, or a mutant daughter and the species she came from
 fn budKin(a: Genome, b: Genome) -> bool { return a.serial == b.serial || a.parent == b.serial || b.parent == a.serial; }
+// Per-cell biological tempo multiplier (0.72..1.56, skewed so some cells and interactions linger noticeably slower)
+fn cellTempo(id: u32) -> f32 {
+  let h = renderHash(id ^ 0x517cc1b7u);
+  return 0.72 + 0.84 * (0.50 * h + 0.50 * h * h);
+}
+fn birthDur(id: u32) -> f32 {
+  let h = renderHash(id ^ 0x9e3779b9u);
+  return BIRTH_T * (0.78 + 0.66 * (0.55 * h + 0.45 * h * h));
+}
 // a newborn's growth, 0 at birth to 1 (overshooting a little, then settling)
-fn budGrowth(age: f32) -> f32 { let t = clamp(age / BIRTH_T, 0.0, 1.0) - 1.0; return 1.0 + 2.0 * t * t * t + t * t; }
+fn budGrowth(age: f32, dur: f32) -> f32 { let t = clamp(age / dur, 0.0, 1.0) - 1.0; return 1.0 + 2.0 * t * t * t + t * t; }
 `;
 
 // Whether a particle's last change of state (code: info & 15) falls in a scan's window (LISTEN_WGSL, SURVEY_WGSL).
@@ -5362,23 +5371,26 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         let angDriveK = angK * (0.25 + 0.75 * turnDrive);
         let followScale = 0.45 / max(speedR, 0.4) * smoothstep(0.35, 1.8, speedR);
         let vMax = 0.28 * radius * freeK;
-        let bendStiff = mix(72.0, 115.0, 1.0 - clamp(compliance, 0.0, 1.0));
-        let squashStiff = mix(185.0, 320.0, 1.0 - clamp(compliance, 0.0, 1.0));
-        let squashDamp = mix(5.8, 11.5, 1.0 - clamp(compliance, 0.0, 1.0));
-        let pearStiff = mix(150.0, 260.0, 1.0 - clamp(compliance, 0.0, 1.0));
-        let pearDamp = mix(6.8, 12.0, 1.0 - clamp(compliance, 0.0, 1.0));
+        // Per-cell viscoelastic tempo: some cells flex/rebound more languidly while others snap back briskly
+        let spFreq = 1.0 / mix(0.78, 1.32, renderHash(p.id ^ g.serial));
+        let spFreq2 = spFreq * spFreq;
+        let bendStiff = mix(72.0, 115.0, 1.0 - clamp(compliance, 0.0, 1.0)) * spFreq2;
+        let squashStiff = mix(185.0, 320.0, 1.0 - clamp(compliance, 0.0, 1.0)) * spFreq2;
+        let squashDamp = mix(5.8, 11.5, 1.0 - clamp(compliance, 0.0, 1.0)) * spFreq;
+        let pearStiff = mix(150.0, 260.0, 1.0 - clamp(compliance, 0.0, 1.0)) * spFreq2;
+        let pearDamp = mix(6.8, 12.0, 1.0 - clamp(compliance, 0.0, 1.0)) * spFreq;
         for (var ks = 0.0; ks < subs; ks += 1.0) {
           var sw = velAng - ang;
           sw -= TAU * round(sw / TAU);
-          faceOmega += (sw * angDriveK - faceOmega * angC) * hs;
+          faceOmega += (sw * angDriveK * spFreq2 - faceOmega * angC * spFreq) * hs;
           faceOmega = clamp(faceOmega, -14.0, 14.0);
           ang += faceOmega * hs;
 
           // Anterior bend driven by angular turn rate / speed; posterior bend lags on a softer spring -> S-wave!
           let follow = clamp(faceOmega * followScale, -0.55, 0.55);
-          bend.y += ((follow - bend.x) * bendStiff - bend.y * 5.2) * hs;
+          bend.y += ((follow - bend.x) * bendStiff - bend.y * (5.2 * spFreq)) * hs;
           bend.x = clamp(bend.x + bend.y * hs, -0.68, 0.68);
-          bend2.y += ((bend.x * 0.92 - bend2.x) * 64.0 - bend2.y * 4.8) * hs;
+          bend2.y += ((bend.x * 0.92 - bend2.x) * (64.0 * spFreq2) - bend2.y * (4.8 * spFreq)) * hs;
           bend2.x = clamp(bend2.x + bend2.y * hs, -0.68, 0.68);
 
           // Viscoelastic n=2 squash/stretch oscillator
@@ -5417,7 +5429,9 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     let cause = p.info & 15u;
     // a newborn is one seen since its birth (a cell woken from a cyst has a cause of its own, WOKE)
     // (life sparked from silt is born too, of a species new to the world)
-    var born = (cause == 9u || cause == 8u) && p.age < BIRTH_T;
+    let bDur = birthDur(p.id);
+    let cTempo = cellTempo(p.id);
+    var born = (cause == 9u || cause == 8u) && p.age < bDur;
     var novel = cause == 8u && p.age < NOVEL_T;
     if (same) { born = born && (was.look & LOOK_BORN) != 0u; novel = (was.look & LOOK_NOVEL) != 0u && p.age < NOVEL_T; }
     var fed = full;
@@ -5449,13 +5463,13 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       if (recent) {
         let f0 = unpack2x16float(was.fed);
         fed = mix(f0.x, full, 1.0 - exp(-sdt / 0.4));
-        // curling up or waking takes SLEEP_T
-        sleep = clamp(sl.x + clamp(sleep - sl.x, -1.0, 1.0) * sdt / SLEEP_T, 0.0, 1.0);
+        // curling up or waking takes SLEEP_T * cTempo
+        sleep = clamp(sl.x + clamp(sleep - sl.x, -1.0, 1.0) * sdt / (SLEEP_T * cTempo), 0.0, 1.0);
         let dE = p.energy - f0.y;
         let judge = search || dE >= -min(${f(0.6 * DEFAULT_K.bite)}, 0.2 * g.reproE);
         if (!judge) { seenE = f0.y; }
-        // its wound heals steadily
-        markSize = max(0.0, markSize - sdt / BITE_T);
+        // its wound heals steadily (slower or brisker per cell)
+        markSize = max(0.0, markSize - sdt / (BITE_T * cTempo));
         // a producer that lost a bite's worth at once was bitten (not by giving birth): the wound in its
         // side, toward whoever bit it, deepens at once. A grazer biting again and again keeps it open
         // (and turns it toward where it now bites from) rather than starting it afresh, and only a fresh
@@ -5508,7 +5522,7 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         d -= world * round(d / world);
         let dist = length(d);
         let inner = 0.7 * 0.085 * drawnSize(m);
-        if (dist > inner && dist < 4.0 * radius + 2.0 * inner) { shift = d / dist * (dist - inner) * (1.0 - budGrowth(p.age)); }
+        if (dist > inner && dist < 4.0 * radius + 2.0 * inner) { shift = d / dist * (dist - inner) * (1.0 - budGrowth(p.age, bDur)); }
         if (!same && !kinFound && cause == 9u) { novel = true; }
       }
     }
@@ -6199,8 +6213,9 @@ fn animOf(p: Particle, g: Genome) -> Anim {
   let st = swayOf(p);
   if (st.id != p.id) { return a; }
   a.seen = true;
-  a.born = (st.look & LOOK_BORN) != 0u && p.age < BIRTH_T;
-  if (a.born) { a.grow = budGrowth(p.age); }
+  let bDur = birthDur(p.id);
+  a.born = (st.look & LOOK_BORN) != 0u && p.age < bDur;
+  if (a.born) { a.grow = budGrowth(p.age, bDur); }
   let sl = unpack2x16float(st.sleep);
   a.sleep = sl.x;
   a.fed = unpack2x16float(st.fed).x;
@@ -6208,7 +6223,8 @@ fn animOf(p: Particle, g: Genome) -> Anim {
   // a wound: deepened at once by each bite, healing steadily (contactGather)
   a.mark = sl.y;
   a.markAt = f32((st.look >> 13u) & 255u) / 256.0 * TAU;
-  a.gulp = select(0.0, sin(3.14159265 * ev.y / GULP_T), ev.y < GULP_T);
+  let gulpT = GULP_T * cellTempo(p.id);
+  a.gulp = select(0.0, sin(3.14159265 * ev.y / gulpT), ev.y < gulpT);
   a.ate = ev.y;
   if ((st.look & LOOK_NOVEL) != 0u) { a.novel = max(0.0, 1.0 - p.age / NOVEL_T); }
   return a;
@@ -6254,7 +6270,7 @@ fn actLungeOffset(p: Particle, st: Sway) -> vec2f {
   }
   // Dying ghost pulled into predator's mouth (mode 5) or tugged gently toward grazer (mode 7)
   if (p.kind == HUSK && (mode == 5u || mode == 7u)) {
-    let dur = select(0.72 * WITHER_T, BURST_T, mode == 5u);
+    let dur = select(0.72 * WITHER_T, BURST_T, mode == 5u) * cellTempo(p.id);
     let u = clamp(p.age / dur, 0.0, 1.0);
     let dTo = wrapd(st.actTarget - p.pos);
     let dist = length(dTo);
@@ -6273,10 +6289,10 @@ fn drawnPos(p: Particle) -> vec2f {
     let st = swayOf(p);
     if (st.id == p.id) {
       var pos = p.pos + unpack2x16float(st.visOff) + actLungeOffset(p, st);
-      if ((p.info & 15u) == 9u && p.age < BIRTH_T && (st.look & LOOK_BORN) != 0u) { pos += unpack2x16float(st.shift); }
+      if ((p.info & 15u) == 9u && p.age < birthDur(p.id) && (st.look & LOOK_BORN) != 0u) { pos += unpack2x16float(st.shift); }
       return pos;
     }
-  } else if (p.kind == HUSK && p.age < WITHER_T && (p.info & 15u) == 3u) {
+  } else if (p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) == 3u) {
     let st = swayAt(p.id);
     if (st.id == p.id) { return p.pos + actLungeOffset(p, st); }
   }
@@ -6288,12 +6304,12 @@ fn drawnPos(p: Particle) -> vec2f {
 struct Ghost { kind: u32, role: u32, how: u32, t: f32, face: vec2f, pack: f32, fed: f32, strikeAt: f32, cause: u32, engulfed: bool };
 fn ghostOf(p: Particle) -> Ghost {
   var gh = Ghost(0u, 0u, 0u, 1.0, vec2f(1.0, 0.0), 0.0, 0.0, 0.0, 0u, false);
-  if (p.kind != HUSK || p.age >= WITHER_T || (p.info & 15u) == 11u) { return gh; }
+  if (p.kind != HUSK || p.age >= WITHER_T * 1.6 || (p.info & 15u) == 11u) { return gh; }
   let st = swayAt(p.id);
   let k = st.look & 1023u;
   if (st.id != p.id || k < FIRST_LIFE) { return gh; }
   gh.how = select(0u, select(1u, 2u, (p.info & LITTER) != 0u), (p.info & 15u) == 3u);
-  gh.t = p.age / select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u);
+  gh.t = p.age / (select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u) * cellTempo(p.id));
   if (gh.t >= 1.0) { return gh; }
   gh.kind = k;
   gh.role = (st.look >> 10u) & 3u;
@@ -6428,7 +6444,7 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     // instead, with a soft glow, and a cell waking from a cyst does not flash
     if (!dead && (cause == 9u || cause == WOKE)) { b *= 1.0 + max(0.0, 1.0 - p.age * 2.5) * mix(BIRTH_FLASH, select(0.0, 0.35, a.born), select(0.0, close, a.seen)); }
     // life sparked from silt glows as it grows
-    if (!dead && cause == 8u) { b *= 1.0 + 2.0 * max(0.0, 1.0 - p.age / BIRTH_T); }
+    if (!dead && cause == 8u) { b *= 1.0 + 2.0 * max(0.0, 1.0 - p.age / birthDur(p.id)); }
     col = unpack4x8unorm(p.col).rgb;
     col = mix(col, vec3f(0.62, 0.66, 0.74) * dot(col, vec3f(0.3, 0.5, 0.2)) * 1.6, 0.5 * sleep);
     // stranded on the drying mud a cell desiccates: it shrivels, its color drains to a dull brown and it darkens;
@@ -6468,9 +6484,9 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
       col = mix(col, huskCol(p), w);
       size = mix(size, 0.62, w);
     }
-  } else if (k == SILT && (cause == 3u || cause == 4u) && p.age < EATEN_T) {
+  } else if (k == SILT && (cause == 3u || cause == 4u) && p.age < EATEN_T * cellTempo(p.id)) {
     // a husk just eaten or rotted away shrinks into the grain of silt it leaves
-    let t = p.age / EATEN_T;
+    let t = p.age / (EATEN_T * cellTempo(p.id));
     shape = 12u;
     size = mix(0.62, 0.32, t);
     col = mix(huskCol(p), siltCol(), t);
@@ -6914,7 +6930,8 @@ struct PO {
         let qa = animOf(q, qg);
         // two newborns side by side are sisters, not mother and daughter
         if (an.born == qa.born) { continue; }
-        let t = select(q.age, p.age, an.born) / BIRTH_T;
+        let childId = select(q.id, p.id, an.born);
+        let t = select(q.age, p.age, an.born) / birthDur(childId);
         let neck = 0.55 * (1.0 - smoothstep(0.2, 0.95, t));
         if (neck > 0.01) {
           let ratio = cellRadius(q, qg, index) / px;
@@ -7804,7 +7821,8 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let torp = i.tile.z;
         let sunV = i.tile.w;
         let coldSlow = (1.0 - 0.90 * torp) * (1.0 - 0.95 * sleep) * (1.0 - 0.85 * dying);
-        let mealAmt = select(0.0, smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.45, 1.0, i.tile.y / DIGEST_T)), i.tile.y < DIGEST_T);
+        let digT = DIGEST_T * cellTempo(p.id);
+        let mealAmt = select(0.0, smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.45, 1.0, i.tile.y / digT)), i.tile.y < digT);
         let bite = clamp(i.fx.z, 0.0, 1.0);
         let metab = (0.48 + 0.52 * full + 0.48 * clamp(pace, 0.0, 1.0) + 0.55 * mealAmt) * coldSlow;
 
@@ -7998,7 +8016,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         if (inside > 0.0 && rpx > 10.0) {
           let evK = inside * seamFade;
           if (mealAmt > 0.01) {
-            let uM = i.tile.y / DIGEST_T;
+            let uM = i.tile.y / digT;
             let driftP = 1.0 - (1.0 - uM) * (1.0 - uM);
             let vcPos = mix(vec2f(0.48, 0.04 * (seed - 0.5)), vec2f(-0.06, 0.14 * (seed - 0.5)), driftP);
             let vOff = q - vcPos + wXY * 0.15 + vec2f(fCort - 0.5, fDeep - 0.5) * 0.08;
@@ -8056,7 +8074,8 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     if (appendages && body < 1.0) {
       let a = atan2z(q.y, q.x);
       let pcCilia = max(pace, 0.0);
-      let ciliaSpeed = (0.55 + 4.8 * pcCilia) * (1.0 - 0.82 * i.tile.z);
+      let ciliaTempo = mix(0.72, 1.38, fract(seed * 7.31));
+      let ciliaSpeed = (0.55 + 4.8 * pcCilia) * ciliaTempo * (1.0 - 0.82 * i.tile.z);
       let beat = view.time * ciliaSpeed + seed * TAU;
       let flank = select(-1.0, 1.0, sin(a) >= 0.0);
       // Metachronal ciliary waves sweep rearward along both flanks, faster on the outer edge of turns
@@ -9165,7 +9184,8 @@ const JELLY_LEVEL = 0.3;  // the field's level the hull's edge lies on: about 0.
 const JELLY_NECK = vec2f(1.2, 0.5); // the level raised by up to y where the field's slope (per linkR) is under x
 const JELLY_FULL = ${f(JELLY_FROM * 2)}; // px a unit where the hull has faded in (from JELLY_FROM; none nearer than that)
 const JELLY_RIM = vec2f(150.0, 350.0); // px a unit over which the cloud gives way to the rim
-const JELLY_TINT = vec3f(0.80, 0.93, 1.12); // cool and colorless (gel scatters as glass does)
+const JELLY_TINT = vec3f(0.80, 0.93, 1.12); // cool refractive glass-blue edge scatter
+const JELLY_MILK = vec3f(0.92, 0.96, 1.03); // translucent opalescent milky mucopolysaccharide scatter
 @group(0) @binding(29) var jellyField: texture_2d<f32>;
 @group(0) @binding(30) var jellySamp: sampler;
 // the frame each tile of JELLY_TILE field texels a side was last reached by the field (view.jellyStamp), a row
@@ -9174,6 +9194,9 @@ const JELLY_TINT = vec3f(0.80, 0.93, 1.12); // cool and colorless (gel scatters 
 @group(0) @binding(32) var<storage, read> jellyTilesR: array<u32>;
 // the field pass's second target: x a burst's fluid (the gel poured out, thinning), y its flash (a kernel × how bright)
 @group(0) @binding(33) var jellyFx: texture_2d<f32>;
+// seamless 64x64 tileable noise+gradient texture shared with cell interiors for organic gelatinous detail & milkiness
+@group(0) @binding(35) var jellyNoiseTex: texture_2d<f32>;
+@group(0) @binding(36) var jellyNoiseSamp: sampler;
 // the field pass drawn again for the fluid (Engine._jellyField: one more pipeline, this true)
 override JELLY_FX = false;
 // seconds since cell info's tear, drawn: between its clock's counts by how far the simulation's clock is into the
@@ -9470,45 +9493,84 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
   // (a burst's fluid, the gel poured out: a milky haze, brightest where it thins out into the water, so it reads as a
   // cloud spreading with an edge, from afar too)
   let fluid = 1.0 - exp(-max(fx.x, 0.0) * 1.5);
-  let hull = f.x >= JELLY_LEVEL * 0.3;
+  let hull = f.x >= JELLY_LEVEL * 0.22;
   if (!hull && fluid < 0.003) { discard; }
   let shown = smoothstep(${f(JELLY_FROM)}, JELLY_FULL, view.ppu);
-  var light = JELLY_TINT * (view.pointGain * shown * (FLUID_FILL * fluid + FLUID_EDGE * fluid * (1.0 - fluid) * 4.0));
+  // World-anchored seamless multi-scale noise (integer frequencies wrap cleanly across toroidal boundaries)
+  let wp = view.cam + (pos.xy - 0.5 * view.res) / view.ppu;
+  let drift = vec2f(sin(view.time * 0.14), cos(view.time * 0.11)) * 0.015;
+  let n0 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, wp + drift, 0.0);
+  let warp = (n0.gb - 0.5) * 0.085;
+  let n1 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, wp * 3.0 + warp - drift * 0.6, 0.0);
+  let fluidMottle = 0.62 + 0.72 * n0.r * (0.65 + 0.35 * n1.a);
+  var light = mix(JELLY_TINT, JELLY_MILK, 0.55) * (view.pointGain * shown * fluidMottle * (FLUID_FILL * 1.35 * fluid + FLUID_EDGE * fluid * (1.0 - fluid) * 4.0));
   var hairOut = vec3f(0.0);
   if (hull) {
     let slope = max(length(f.yz), 1e-3);
     let level = JELLY_LEVEL + JELLY_NECK.y * sqr(clamp(1.0 - slope * view.linkR / JELLY_NECK.x, 0.0, 1.0));
     let s = (f.x - level) / slope * view.ppu;
     let out = -f.yz / slope;
-    let lit = 0.4 + 0.6 * sqr(0.5 + 0.5 * dot(out, TO_LIGHT));
-    // (each reckoned only where the zoom shows it)
     let toRim = smoothstep(JELLY_RIM.x, JELLY_RIM.y, view.ppu);
-    // (the cloud: a soft edge a few pixels wide, a faint fill and the limb, which like the rim's glow inside it fades
-    // with the field's rise above the level rather than the distance, which saddles in the field leave undefined)
-    var cloud = 0.0;
+    // Organic contour irregularity & perturbed surface normal (breaks the mathematically "too perfect" smooth metaball)
+    let rimWob = ((n0.r - 0.5) * 0.022 + (n1.r - 0.5) * 0.011 + (n1.a - 0.5) * 0.005) * (0.45 + 0.55 * toRim);
+    let sOrg = s + rimWob * view.ppu;
+    let outOrg = normalize(out + ((n0.gb - 0.5) * 0.48 + (n1.gb - 0.5) * 0.30) * (0.35 + 0.65 * toRim));
+    let lit = 0.34 + 0.66 * sqr(0.5 + 0.5 * dot(outOrg, TO_LIGHT));
+
+    // Translucent milky mucopolysaccharide scattering inside the envelope
+    let softEdge = max(2.2, 0.016 * view.ppu);
+    let inside = 1.0 / (1.0 + exp(-clamp(2.2 * sOrg / softEdge, -30.0, 30.0)));
+    let depth = max(f.x - level + rimWob * slope, 0.0);
+    let mottle = clamp(0.28 + 0.92 * n0.r + 0.42 * (n1.r - 0.5) + 0.28 * (n1.a - 0.5), 0.16, 1.52);
+    let swirl = clamp(0.38 + 0.74 * n1.r + 0.34 * n0.a, 0.18, 1.44);
+    let rimShelf = exp(-depth / 0.42);
+    // Uneven milky colloidal body (denser near the outer gelatinous cortex, softly marbled & cloudy throughout)
+    let milkBody = inside * (0.021 + 0.032 * rimShelf) * mottle * swirl;
+
+    var cloudTint = 0.0;
+    var cloudMilk = 0.0;
     if (toRim < 1.0) {
-      let edge = max(2.5, 0.02 * view.ppu);
-      let inside = 1.0 / (1.0 + exp(-clamp(2.0 * s / edge, -30.0, 30.0)));
-      let limb = inside * exp(-max(f.x - level, 0.0) / 0.35);
-      cloud = 0.006 * inside + 0.028 * limb * (0.6 + 0.4 * lit);
+      let limb = inside * exp(-depth / 0.35) * (0.72 + 0.52 * n0.r);
+      cloudMilk = milkBody * 0.85;
+      cloudTint = 0.030 * limb * (0.55 + 0.45 * lit);
     }
-    // (the rim: a hairline, wider close up)
-    var rim = 0.0;
+
+    var rimTint = 0.0;
+    var rimMilk = 0.0;
     var hairline = 0.0;
     if (toRim > 0.0) {
-      let hair = clamp(view.ppu * 0.0016, 0.75, 2.2);
-      let line = exp(-s * s / (hair * hair));
-      let glow = select(0.0, exp(-(f.x - level) / 0.25), s > 0.0);
-      hairline = 0.22 * line * lit;
-      rim = hairline + 0.03 * glow;
+      let n2 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, wp * 9.0 + warp * 1.4, 0.0);
+      let hairBase = clamp(view.ppu * 0.0020, 0.85, 2.8);
+      // Variable-thickness organic outer membrane with micro-beaded intensity variation along the contour
+      let hairVar = hairBase * (0.68 + 0.68 * n1.a);
+      let along = clamp(0.46 + 0.74 * n1.r + 0.34 * (n2.a - 0.5), 0.22, 1.44);
+      let line = exp(-(sOrg * sOrg) / (hairVar * hairVar)) * along;
+      // Hydrated loose mucilage outer halo + faint concentric inner lamellar wall
+      let fringe = exp(-(sOrg * sOrg) / (hairBase * hairBase * 9.0)) * (0.45 + 0.55 * n0.a) * (0.55 + 0.45 * lit);
+      let lamOff = clamp(view.ppu * 0.014, 3.5, 16.0) * (0.76 + 0.48 * n0.r);
+      let sLam = sOrg - lamOff;
+      let lamina = inside * exp(-(sLam * sLam) / (hairBase * hairBase * 5.2)) * (0.35 + 0.65 * n1.a) * (0.55 + 0.45 * lit);
+      // Delicate contour-hugging mucilage fibrils + fine suspended colloidal darkfield micro-inclusions
+      let sWorld = max(sOrg, 0.0) / max(view.ppu, 1.0);
+      let fibril = pow(0.5 + 0.5 * sin(sWorld * 105.0 + (n0.r - 0.5) * 9.5 + (n1.r - 0.5) * 4.5), 2.4)
+        * inside * exp(-depth / 0.36) * (0.35 + 0.65 * n1.a);
+      let detailZoom = smoothstep(200.0, 520.0, view.ppu);
+      let speck = smoothstep(0.76, 0.95, n2.r) * smoothstep(0.42, 0.84, n2.a) * inside * detailZoom;
+
+      hairline = (0.19 * line + 0.042 * lamina) * lit;
+      rimTint = hairline + 0.034 * fringe + 0.075 * speck;
+      rimMilk = milkBody + 0.030 * fibril + 0.020 * inside * exp(-depth / 0.26) * (0.50 + 0.50 * n1.r);
     }
+
     // (a burst's flash, as its tear reaches each cell: the rim and the jelly's glow brighter, TEAR_FLASH_GAIN at most)
     let flash = clamp(fx.y / max(f.x, 1e-3), 0.0, 1.0);
     let boost = 1.0 + TEAR_FLASH_GAIN * flash;
     let fade = clamp(f.w / f.x, 0.0, 1.0) * shown;
-    let gain = JELLY_TINT * (view.pointGain * fade);
-    light += gain * (mix(cloud, rim, toRim) * boost + TEAR_FLASH_FILL * flash * select(0.0, 1.0, s > 0.0));
-    hairOut = gain * (hairline * toRim * boost);
+    let tintGain = JELLY_TINT * (view.pointGain * fade);
+    let milkGain = JELLY_MILK * (view.pointGain * fade);
+    light += tintGain * (mix(cloudTint, rimTint, toRim) * boost + TEAR_FLASH_FILL * flash * inside)
+           + milkGain * (mix(cloudMilk, rimMilk, toRim) * boost);
+    hairOut = tintGain * (hairline * toRim * boost);
   }
   return PointOut(vec4f(light, 0.0), vec4f(hairOut, 0.0));
 }
@@ -13781,7 +13843,8 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
       nodes[4] = unpack2x16float(was.n4) + shift;
       nodes[5] = unpack2x16float(was.n5) + shift;
       effort = mix(was.effort, targetEffort, 1.0 - exp(-dt / 0.14));
-      phase = fract((was.phase + dt * (1.4 + 12.5 * effort)) / TAU) * TAU;
+      let beatTempo = mix(0.66, 1.38, (f32((spHash >> 8u) & 255u) / 255.0) * 0.55 + renderHash(p.id ^ 0x2c1b3c6du) * 0.45);
+      phase = fract((was.phase + dt * (1.4 + 12.5 * effort) * beatTempo) / TAU) * TAU;
 
       // Low-Reynolds-number elastohydrodynamic update (RFT anisotropic drag + water current advection + active wave)
       let subs = min(ceil(dt * 60.0), 4.0);
@@ -14122,6 +14185,12 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   let angTAByte = u32(fract(angTA / TAU) * 256.0) & 255u;
   let tRadByte = u32(clamp(tSize / 0.4 * 255.0, 0.0, 255.0));
   let aRadByte = u32(clamp(aSize / 0.4 * 255.0, 0.0, 255.0));
+  // Natural per-cell and per-event tempo variation: some cells/bites are brisk, others noticeably slower & lingering
+  let tTempo = cellTempo(tid);
+  let aTempo = select(1.0, cellTempo(aid), aid != NONE);
+  let sizeSlow = clamp(pow(max(max(aSize, tSize), 0.04) / 0.10, 0.25), 0.86, 1.28);
+  let evRand = 0.72 + 1.04 * (0.45 * seed + 0.55 * seed * seed); // 0.72..1.76, skewed toward occasional slow moments
+  let evSlow = clamp(evRand * mix(1.0, aTempo, 0.55) * sizeSlow, 0.68, 2.05);
 
   let tSlot = evSwaySlot(tid);
   if (tSlot != NONE) {
@@ -14147,7 +14216,7 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
         st.look = (st.look & ~(15u << 22u)) | (ev << 22u);
         if (validPair) {
           st.actInfo = 7u | (angTAByte << 4u) | (aRadByte << 12u);
-          st.actTime = pack2x16float(vec2f(0.0, 0.72 * WITHER_T));
+          st.actTime = pack2x16float(vec2f(0.0, 0.72 * WITHER_T * tTempo));
           st.actTarget = apos;
         }
       }
@@ -14157,7 +14226,7 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
         st.look = (st.look & ~(255u << 13u)) | (angTAByte << 13u);
         let tMode = select(6u, 5u, engulf);
         st.actInfo = tMode | (angTAByte << 4u) | (aRadByte << 12u);
-        st.actTime = pack2x16float(vec2f(0.0, BURST_T));
+        st.actTime = pack2x16float(vec2f(0.0, BURST_T * tTempo));
         st.actTarget = apos;
       }
       st.look = (st.look & ~(15u << 22u)) | ((ev & 15u) << 22u);
@@ -14194,10 +14263,14 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
       st.mealCol = select(tCol, pack4x8unorm(vec4f(0.78, 0.56, 0.30, 1.0)), ev == EV_SCAVENGE);
       if (validPair) {
         var aMode = 1u;
-        var aDur = 0.65;
-        if (ev == EV_GRAZED) { aMode = 1u; aDur = 0.85; }
-        else if (ev == EV_KILL) { aMode = select(3u, 2u, engulf); aDur = select(0.58, 0.92, engulf); }
-        else if (ev == EV_SCAVENGE) { aMode = 4u; aDur = 0.74; }
+        var aDur = 0.65 * evSlow;
+        if (ev == EV_GRAZED) { aMode = 1u; aDur = max(0.78 * evSlow, 0.72 * WITHER_T * tTempo * 0.78); }
+        else if (ev == EV_KILL) {
+          aMode = select(3u, 2u, engulf);
+          // Engulfment cup stays synced to the prey's death pull duration so it never closes early
+          aDur = select(0.58 * evSlow, BURST_T * tTempo * mix(0.98, 1.18, seed), engulf);
+        }
+        else if (ev == EV_SCAVENGE) { aMode = 4u; aDur = 0.74 * evSlow; }
         st.actInfo = aMode | (angATByte << 4u) | (tRadByte << 12u);
         st.actTime = pack2x16float(vec2f(0.0, aDur));
         st.actTarget = pos;
@@ -14214,13 +14287,14 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   // Engulfment, cytokinesis, thermal blebbing, and freezing are rendered 100% natively in cell/ghost membranes.
   var dur = 0.0;
   var styleBit = 0u;
+  let fxTempo = clamp(evRand * 0.92, 0.74, 1.65);
   switch (ev) {
-    case 1u: { if (!engulf) { dur = 0.68; } } // EV_KILL (lytic rupture micro-granules only)
-    case 2u: { dur = 0.50; }                  // EV_GRAZED (tiny wound plastid crumbs)
-    case 3u: { dur = 0.40; }                  // EV_BITE (tiny wound plastid crumbs)
-    case 4u: { dur = 0.48; }                  // EV_SCAVENGE (tiny amber detritus crumbs)
-    case 13u: { dur = 0.72; }                 // EV_SPARK (coalescing lipid micro-droplets)
-    case 15u: { dur = 0.42; }                 // EV_NEEDLE (crisp meniscus ripple + micro-granules)
+    case 1u: { if (!engulf) { dur = 0.68 * fxTempo; } } // EV_KILL (lytic rupture micro-granules only)
+    case 2u: { dur = 0.50 * fxTempo; }                  // EV_GRAZED (tiny wound plastid crumbs)
+    case 3u: { dur = 0.42 * fxTempo; }                  // EV_BITE (tiny wound plastid crumbs)
+    case 4u: { dur = 0.50 * fxTempo; }                  // EV_SCAVENGE (tiny amber detritus crumbs)
+    case 13u: { dur = 0.72 * fxTempo; }                 // EV_SPARK (coalescing lipid micro-droplets)
+    case 15u: { dur = 0.42 * fxTempo; }                 // EV_NEEDLE (crisp meniscus ripple + micro-granules)
     default: { dur = 0.0; }
   }
   if (dur <= 0.0) { return; }

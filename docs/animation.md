@@ -22,6 +22,7 @@ by ID (`Sway`), updated from how the cell moved and changed since it was last se
   `FRAMBOID` obstacles alongside living neighbors, indenting soft membranes with curved elastomeric
   indentation.
 - **Event & state tracking** (in sim time, so animations hold when paused and hurry at fast speeds):
+  - **Natural tempo variation:** `cellTempo(id)` and per-event variance give each cell and interaction its own organic cadence (~0.72×–1.56× across cytokinesis, bites, wound healing, engulfment, lytic strikes, scavenging, death withering, cyst curling, viscoelastic spring frequencies, cilia, and flagella) so some cells and bites linger noticeably slower while others move briskly.
   - `look`: its kind and role, whether it was seen born, whether it was born a new species, and the
     angle of the last bite or fatal strike (`biteAt`/`strikeAt`).
   - `fed`: its fullness, eased (so giving birth or being bitten dims it smoothly), and its raw energy,

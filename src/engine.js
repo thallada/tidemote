@@ -3174,7 +3174,7 @@ class Engine {
       const tiles = d.createBuffer({ size: cols * rows * 4, usage: U.STORAGE, label: 'jellyTiles' });
       j = this.jelly[k] = { w, h, tex, view, fx, fxView, cols, rows, tiles, rim: d.createBindGroup({ layout: this.main.jelly.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: viewBuf } }, { binding: 29, resource: view }, { binding: 30, resource: this.sampler }, { binding: 32, resource: { buffer: tiles } },
-        { binding: 33, resource: fxView }] }) };
+        { binding: 33, resource: fxView }, { binding: 35, resource: this.noise.view }, { binding: 36, resource: this.noise.sampler }] }) };
     }
     if (s.jelly.j !== j) {
       s.jelly.j = j;
