@@ -6753,12 +6753,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // at real time or slower a frame's steps fit in its own interval, so a late frame can't overrun the next
     const cap = stepCap(state.speed > 1 ? MAX_FRAME_MS : frameTarget());
     if (clock.owed < H * 0.2) return null;
-    // slower than real time: one short step a frame, so slow motion stays smooth
+    // slower than real time: step at canonical H and Hermite-interpolate every display frame between ticks
     if (state.speed < 1) {
-      const n = Math.min(cap, Math.ceil(clock.owed / H - 0.05));
-      const dt = Math.min(clock.owed / n, H);
-      clock.owed = 0;
-      return { steps: n, dt };
+      if (clock.owed < H) return null;
+      const n = Math.min(cap, Math.floor(clock.owed / H));
+      clock.owed -= n * H;
+      return { steps: n, dt: H };
     }
     // Whole steps, the remainder carried: split evenly, a frame a vsync late (175 Hz: 1.37 ticks) took
     // two steps of 0.69 ticks, twice the GPU time for the same time simulated, which made the next
@@ -6858,7 +6858,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // anywhere along the step as the display's clock drifted against the steps, and at the end on a device that
       // falls behind, which owes a whole step every frame.)
       if (step.steps > 0) { perf.lerpDt = step.dt; perf.lerpTicks = Math.round(step.dt * 60); }
-      const lerpOn = !state.paused && state.phase === 'running' && perf.lerpTicks > 1
+      // Interpolate between coarse steps, during slow motion (<1x), and on >70 Hz displays at 1x
+      const subTick = !perf.split && perf.lerpTicks <= 1 && (state.speed < 1 || (state.speed === 1 && frameTarget() < H * 1000 * 0.85));
+      const lerpOn = !state.paused && state.phase === 'running' && (perf.lerpTicks > 1 || subTick)
         && (state.speed === Infinity ? fastMode : !perf.held);
       // A 2-tick step spread over two frames (perf.split, splitTicks): begun after this frame's drawing, finished
       // before the next's. Each frame draws the last finished step, a tick further along than the frame before: a
@@ -6866,7 +6868,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // halves about a tick apart, a crowd's motion that swaps sign each step drawn at half its size).
       const split = perf.split && state.speed === 1 && step.steps === 1 && !state.paused;
       const fresh = eng.halfOwed || (step.steps > 0 && !split && !state.paused);
-      eng.lerp = !lerpOn ? null : perf.split && state.speed === 1 ? (fresh ? 0.25 : 0.75) : state.speed === 1 ? 0.5
+      eng.lerp = !lerpOn ? null
+        : perf.split && state.speed === 1 ? (fresh ? 0.25 : 0.75)
+        : subTick ? clamp((state.speed === 1 ? clock.owed + 0.25 * H : clock.owed) / (perf.lerpDt || H), 0, 1)
+        : state.speed === 1 ? 0.5
         : clamp(state.speed === Infinity ? perf.stepCredit : clock.owed / perf.lerpDt, 0, 1);
       // (the moment the frame shows: behind the steps' end when drawn in between; a step begun after the drawing
       // is not yet shown)

@@ -1,5 +1,5 @@
 import {
-  simWGSL, senseWords, SIM_CLOCK, EDGE_SWAY_W, CULL_WGSL, CULL_SEGS, PICK_WGSL, LISTEN_WGSL, SURVEY_WGSL, SURVEY_WORDS, SURVEY_MAX_TILES, INBOND_WGSL, LISTEN_CAP, LISTEN_HEAD, LISTEN_REC, WATCH_WGSL, WATCH_MAX, DRAW_WGSL, LERP_WGSL, POST_WGSL, GLASS_WGSL, SEA_WGSL, ICE_SHOW_WGSL, ICE_SHOWN, ICE_SHOWN_ANY, ICE_WORDS, SHIFT_W, SHIFT_H, MICRO_WGSL, MICRO_SPECKS, DEFAULT_K,
+  simWGSL, senseWords, SIM_CLOCK, EDGE_SWAY_W, CULL_WGSL, CULL_SEGS, PICK_WGSL, LISTEN_WGSL, SURVEY_WGSL, SURVEY_WORDS, SURVEY_MAX_TILES, INBOND_WGSL, LISTEN_CAP, LISTEN_HEAD, LISTEN_REC, WATCH_WGSL, WATCH_MAX, DRAW_WGSL, LERP_WGSL, POST_WGSL, GLASS_WGSL, SEA_WGSL, ICE_SHOW_WGSL, ICE_SHOWN, ICE_SHOWN_ANY, ICE_WORDS, SHIFT_W, SHIFT_H, MICRO_WGSL, MICRO_SPECKS, FLAGELLA_WGSL, FLAG_SLOTS, FLAG_BYTES, FLAG_MAX_DRAW, EVENT_WGSL, EVFX_MAX, EVFX_BYTES, DEFAULT_K,
   MAXK, FIRST_LIFE, MAX_CELLS, THERMAL_WORDS, TILES, HEAT_WG, META_SLOT, META_POP, META_DEATH, META_ENERGY, META_DIAG, META_CLAIM, SPL_WORDS, SPL_RANGE, SPL_RANGE_SAMPLES, HAND_WORDS, NOTE_WORDS, NOTE_WGSL, NOTE_HEAD, NOTE_REC, PIPE_MAX, PIPE_TAKE, PIPE_TAKE_W, PIPE_SP, PIPE_IDS, H_TAKEN, H_CUTS, H_RIDE, RIDE_MAX, H_IN, H_SP, H_CELLS, H_IDS, H_LINKS, H_OUT, P_BYTES, PICK_WORDS, G_BYTES, LITE_BYTES, LOUPE_FIELD, JELLY_FROM, FOCUS_MAX, BOND_SP_AT, MIND_BYTES, SWAY_BYTES, TUBE_N, TUBE_K, STUDIO_N,
 } from './shaders.js';
 import {
@@ -468,6 +468,26 @@ class Engine {
     const inbond = shader({ code: INBOND_WGSL, label: 'inbond' });
     this.cpInbond = ['inbondReset', 'inbondGather', 'contactGather'].map((entryPoint) => cPipe({ layout: 'auto', compute: { module: inbond, entryPoint }, label: entryPoint }));
     this.cpCarry = cPipe({ layout: 'auto', compute: { module: inbond, entryPoint: 'touchCarry' }, label: 'touchCarry' });
+    // physics-based low-Reynolds-number flagella (compute solver + tapered Catmull-Rom ribbon pass)
+    this.flagModule = shader({ code: FLAGELLA_WGSL, label: 'flagella' });
+    this.cpFlagella = cPipe({ layout: 'auto', compute: { module: this.flagModule, entryPoint: 'flagellaStep' }, label: 'flagellaStep' });
+    b.flagU = d.createBuffer({ size: 176, usage: U.UNIFORM | U.COPY_DST });
+    b.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
+    b.flagList = d.createBuffer({ size: FLAG_MAX_DRAW * 16, usage: U.STORAGE });
+    b.flagArgs = d.createBuffer({ size: 16, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
+    this.flagData = new ArrayBuffer(176);
+    this._flagOn = false;
+    this._flagGen = -1;
+    // procedural biological interaction & death FX (EVENT_WGSL: reads in-view ledger events, injects Sway impulses, draws darkfield FX)
+    this.eventModule = shader({ code: EVENT_WGSL, label: 'eventFx' });
+    this.cpEventSync = cPipe({ layout: 'auto', compute: { module: this.eventModule, entryPoint: 'eventSync' }, label: 'eventSync' });
+    b.eventU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
+    b.evPool = d.createBuffer({ size: EVFX_MAX * EVFX_BYTES, usage: U.STORAGE | U.COPY_SRC });
+    b.evState = d.createBuffer({ size: 16, usage: U.STORAGE });
+    this.eventData = new ArrayBuffer(32);
+    this._fxWatch = new Float32Array(4);
+    this._evOn = false;
+    this._evGen = -1;
     // the shape atlas (DRAW_WGSL): each species slot's bodies baked into a tile of SHAPE_TILE² texels, SHAPE_COLS
     // tiles a row (16 MB); the slots to bake each frame and the serial each was baked for
     this.shapeTex = d.createTexture({ size: [SHAPE_TILE * SHAPE_COLS, SHAPE_TILE * Math.ceil(MAXK / SHAPE_COLS)], format: 'rgba8snorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING, label: 'shapes' });
@@ -700,6 +720,10 @@ class Engine {
       tube: defer(rpLiveDesc(this.drawModule, 'vsTube', 'fsTubeLive', 'triangle-strip', trail, true, { SHAPE_ATLAS: 0 }), false, (p) => { this.main.tube = p; }),
       // a jelly envelope's rim, over the tiles of the view its field reaches (vsJellyTile, fsJellyRim, _jellyField)
       jelly: defer(rpLiveDesc(this.drawModule, 'vsJellyTile', 'fsJellyRim', 'triangle-strip', trail, true), false, (p) => { this.main.jelly = p; }, true),
+      // physics-based darkfield flagella ribbons (FLAGELLA_WGSL)
+      flagellum: rpLive(this.flagModule, 'vsFlagellum', 'fsFlagellum', 'triangle-strip', trail, true),
+      // procedural biological interaction & death darkfield FX (EVENT_WGSL)
+      eventFx: rpLive(this.eventModule, 'vsEvent', 'fsEvent', 'triangle-strip', trail, true),
     };
     // a jelly envelope's field: its cells' kernels added at a quarter of a view's size each way (_jellyField), each view's
     // with the frames its tiles were reached (JELLY_TILE in DRAW_WGSL) and the stamp of the last
@@ -1011,8 +1035,24 @@ class Engine {
       { binding: 0, resource: { buffer: view } }, { binding: 1, resource: { buffer: b.parts } }, { binding: 2, resource: { buffer: b.genomes } },
       { binding: 3, resource: { buffer: b.intent } }, { binding: 4, resource: { buffer: b.livingList } }, { binding: 5, resource: { buffer: b.focus } },
       ...(sway ? [{ binding: 9, resource: { buffer: b.sway } }] : []), { binding: 11, resource: { buffer: b.thermal } }, { binding: 12, resource: { buffer: this.cull[k].segs } }] });
+    this.flagStepBG = d.createBindGroup({ layout: this.cpFlagella.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: b.flagU } }, { binding: 1, resource: { buffer: b.parts } },
+      { binding: 2, resource: { buffer: b.genomes } }, { binding: 3, resource: { buffer: b.intent } },
+      { binding: 4, resource: { buffer: b.cellStart } }, { binding: 5, resource: { buffer: b.sway } },
+      { binding: 6, resource: { buffer: b.flagella } }, { binding: 7, resource: { buffer: b.flagList } },
+      { binding: 8, resource: { buffer: b.flagArgs } }] });
+    const flagBG = (view) => d.createBindGroup({ layout: this.main.flagellum.getBindGroupLayout(0), entries: [
+      { binding: 9, resource: { buffer: view } }, { binding: 10, resource: { buffer: b.flagella } },
+      { binding: 11, resource: { buffer: b.flagList } }] });
+    this.eventSyncBG = d.createBindGroup({ layout: this.cpEventSync.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: b.eventU } }, { binding: 1, resource: { buffer: b.ledger } },
+      { binding: 2, resource: { buffer: b.genomes } }, { binding: 3, resource: { buffer: b.sway } },
+      { binding: 4, resource: { buffer: b.evPool } }, { binding: 5, resource: { buffer: b.evState } }] });
+    const eventBG = (view) => d.createBindGroup({ layout: this.main.eventFx.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: b.eventU } }, { binding: 6, resource: { buffer: view } },
+      { binding: 7, resource: { buffer: b.evPool } }] });
     // each view's scene pass (the main view's, the loupe's, the close-up's: this.main's pipelines, at view k)
-    this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null }));
+    this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
     const bufs = (pipe, list, more = []) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
     // the pipelines that may land late (_rebindLate makes theirs, now for those landed, the rest as they land)
     this._mk = { pointBG, lineBG, bufs };
@@ -1842,8 +1882,11 @@ class Engine {
     f.set(this.duck, 72);
     f.set(clk.drops, 80);
     u.set(this.handU, 96);
-    f.set(this.watchRect, 212);
-    u[216] = this.watchEv; u[217] = this.watchBites;
+    // When Live Annotations aren't watching the view, populate sim.watch from the close-up view for procedural event FX
+    const useFxWatch = !(this.watchRect[2] > 0) && this._fxWatch[2] > 0;
+    f.set(useFxWatch ? this._fxWatch : this.watchRect, 212);
+    u[216] = useFxWatch ? 0xffffffff : this.watchEv;
+    u[217] = useFxWatch ? 0xffffffff : this.watchBites;
     f.set(clk.edgePh, 220);
     u[224] = Math.floor(this.simTime / SIM_CLOCK) >>> 0;
     // the needle pricks once
@@ -2478,8 +2521,8 @@ class Engine {
         this._lerpBG = { parts: b.parts, apply: bg(this.cpLerp), back: bg(this.cpLerpBack) };
       }
       const lu = new ArrayBuffer(32), lv = new Uint32Array(lu), lf = new Float32Array(lu);
-      // (lv[4]: the count put back, before anything runs and, on a frame that begins a half, after its drawing)
-      lv[0] = lerpN; lf[1] = Math.min(1, Math.max(0, this.lerp ?? 1)); lf[2] = this.grid[0]; lf[3] = this.grid[1]; lv[4] = this._lerpN || lerpN;
+      // (lv[4]: the count put back, before anything runs and, on a frame that begins a half, after its drawing; lf[5]: step dt for Hermite tangents)
+      lv[0] = lerpN; lf[1] = Math.min(1, Math.max(0, this.lerp ?? 1)); lf[2] = this.grid[0]; lf[3] = this.grid[1]; lv[4] = this._lerpN || lerpN; lf[5] = this.dt || (1 / 60);
       d.queue.writeBuffer(b.lerpU, 0, lu);
     }
     if (this._lerpN) {
@@ -3096,6 +3139,12 @@ class Engine {
         pass.setPipeline(pl.pointPlain); pass.setBindGroup(0, bg.pointPlain); pass.drawIndirect(quads, 16);
         pass.setPipeline(pl.pointBare); pass.setBindGroup(0, bg.pointBare); pass.drawIndirect(quads, 32);
       }
+      if (this._flagOn && detail && v[7] >= 7 && bg.flagellum) {
+        pass.setPipeline(pl.flagellum); pass.setBindGroup(0, bg.flagellum); pass.drawIndirect(this.b.flagArgs, 0);
+      }
+      if (this._evOn && detail && v[7] >= 5.5 && bg.eventFx) {
+        pass.setPipeline(pl.eventFx); pass.setBindGroup(0, bg.eventFx); pass.draw(4, EVFX_MAX);
+      }
     }
   }
 
@@ -3401,14 +3450,52 @@ class Engine {
       this._gatherKey = key; this._gatherT = u[18];
       this._carry = [Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1];
       d.queue.writeBuffer(this.b.inbondU, 0, u);
+      const maxPs = Math.max(mainDetail ? ps : 0, loupeLod ? new Float32Array(this.viewDataL)[7] : 0, specLod ? new Float32Array(this.viewDataS)[7] : 0);
+      // Keep an observational view watch rect for procedural interaction FX when zoomed into detail
+      if (mainDetail && ps >= 5.5) {
+        const hw = W / (2 * cam.ppu) + 1.5, hh = H / (2 * cam.ppu) + 1.5;
+        this._fxWatch.set([cam.x - hw, cam.y - hh, Math.min(gw, 2 * hw), Math.min(gh, 2 * hh)]);
+      } else this._fxWatch.fill(0);
+      if (maxPs >= 7 && this.flagStepBG && this._flagGen !== this.worldGeneration) {
+        this._flagGen = this.worldGeneration;
+        enc.clearBuffer(this.b.flagella);
+      }
       const pass = enc.beginComputePass({ timestampWrites: tsBegin() });
       for (let k = 0; k < 3; k++) {
         pass.setPipeline(this.cpInbond[k]);
         pass.setBindGroup(0, this.inbondBG[k]);
         pass.dispatchWorkgroups(Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1);
       }
+      // Sync in-view biological events into the active FX pool & inject synchronized Sway recoil/lunge/mealCol
+      if (maxPs >= 5.5 && this.eventSyncBG) {
+        const ef = new Float32Array(this.eventData), eu = new Uint32Array(this.eventData);
+        const evReset = this._evGen !== this.worldGeneration ? 1 : 0;
+        this._evGen = this.worldGeneration;
+        ef[0] = gw; ef[1] = gh; ef[2] = this.simTime % 4096; ef[3] = time;
+        eu[4] = this._noteAt() >>> 2; eu[5] = evReset; eu[6] = 0; eu[7] = 0;
+        d.queue.writeBuffer(this.b.eventU, 0, this.eventData);
+        pass.setPipeline(this.cpEventSync);
+        pass.setBindGroup(0, this.eventSyncBG);
+        pass.dispatchWorkgroups(1);
+        this._evOn = true;
+      } else this._evOn = false;
+      // Step physics flagella for resolved swimmers in view (only when zoomed close enough for flagella to show)
+      if (maxPs >= 7 && this.flagStepBG) {
+        const clk = this._clock();
+        const fi = new Int32Array(this.flagData), ff = new Float32Array(this.flagData);
+        fi.set(u, 0);
+        ff.set(this.waves, 20);
+        ff.set(clk.wavePh, 36);
+        ff[40] = this.turb; ff[41] = this.K.flow; ff[42] = clk.t; ff[43] = maxPs;
+        d.queue.writeBuffer(this.b.flagU, 0, this.flagData);
+        d.queue.writeBuffer(this.b.flagArgs, 0, new Uint32Array([26, 0, 0, 0]));
+        pass.setPipeline(this.cpFlagella);
+        pass.setBindGroup(0, this.flagStepBG);
+        pass.dispatchWorkgroups(Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1);
+        this._flagOn = true;
+      } else this._flagOn = false;
       pass.end();
-    } else this._gatherKey = this._carry = null;
+    } else { this._gatherKey = this._carry = null; this._flagOn = false; this._evOn = false; this._fxWatch.fill(0); }
     this._jellyField(enc, 0, this.viewData);
     {
       const clear = this.clearAccum || this.settings.trails <= 0 || !this.lastCam;
