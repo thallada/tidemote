@@ -7225,7 +7225,7 @@ fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     } else if (dc == 10u) {
       let frost = (1.0 - smoothstep(0.55, 1.0, t)) * lod;
       let glint = smoothstep(0.65, 0.96, cellGrain(v * 14.0, p.id + 47u) * 0.5 + 0.5);
-      c = vec4f(mix(c.rgb, vec3f(0.72, 0.90, 1.0) * max(dot(c.rgb, vec3f(0.33)), 0.14) + vec3f(0.18, 0.24, 0.30) * glint * c.a, 0.55 * frost), c.a);
+      c = vec4f(mix(c.rgb, vec3f(0.72, 0.90, 1.0) * (dot(c.rgb, vec3f(0.33)) + 0.10 * c.a) + vec3f(0.18, 0.24, 0.30) * glint * c.a, 0.55 * frost), c.a);
     }
   }
   let w = select(ghostFade(how, t), smoothstep(0.52, 0.95, t), how == 1u && engulfed);
@@ -7613,8 +7613,8 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
               let bh = fract(sin(sec * 127.1 + seed * 311.7) * 43758.5453);
               let ba = (sec + 0.25 * (bh - 0.5)) * (TAU / 5.0) + seed * TAU;
               let bLocal = sin(3.14159265 * clamp(smoothstep(0.04, 0.88, dying) * (1.20 - 0.28 * bh), 0.0, 1.0));
-              let bPos = vec2f(cos(ba), sin(ba)) * (0.52 + 0.18 * bLocal);
-              osd = smoothUnion(osd, length(qL - bPos) - (0.16 + 0.09 * bh) * bLocal, 0.11);
+              let bPos = vec2f(cos(ba), sin(ba)) * (0.64 + 0.20 * bLocal);
+              osd = smoothUnion(osd, length(qL - bPos) - (0.18 + 0.10 * bh) * bLocal, 0.08);
             } else if (ghCause == 10u) {
               osd += 0.018 * (1.0 - dying) * abs(sin(a * 6.0 + seed * 17.0));
             }
@@ -8073,7 +8073,13 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         tail = (1.0 - smoothstep(0.009, 0.018 + aa, abs(motion.y - tailY)))
           * smoothstep(0.60, 0.9, -motion.x) * (1.0 - smoothstep(1.55, 1.9, -motion.x));
       }
-      let ap = min(g.swim, 1.0) * resolved * (1.0 - body) * (CELL_HAIR * 1.18 * hairs + select(CELL_TAIL * 1.18, 0.0, pace < 0.0) * tail) * (1.0 - still);
+      let effSwim = g.swim * (1.0 - photo);
+      let anchored = g.advect < 0.32;
+      let spH = pcgHash(g.serial ^ 0x9e3779b9u);
+      // Ciliates (active free swimmers that opt out of flagella) show richer shimmering metachronal cilia
+      let ciliateBoost = select(1.0, 1.38, !anchored && effSwim > 0.22 && (spH % 10u) < 3u);
+      let ciliaGain = select(smoothstep(0.10, 0.55, effSwim) * ciliateBoost, 0.0, anchored);
+      let ap = resolved * (1.0 - body) * (CELL_HAIR * 1.18 * hairs * ciliaGain + select(CELL_TAIL * 1.18, 0.0, pace < 0.0) * min(effSwim, 1.0) * tail) * (1.0 - still);
       fw += ap;
       cellHairs = ap * lod;
     }
@@ -13685,16 +13691,27 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let p = parts[i];
     if (p.kind < FIRST_LIFE) { continue; }
     let g = genomes[p.kind];
-    if (g.swim <= 0.05) { continue; }
+    // Producers (g.photo > 0.55) get zero swimming thrust in lifeMain, and anchored holdfasts (advect < 0.35)
+    // stay rooted to the substrate: neither grows a flagellum!
+    let effSwim = g.swim * (1.0 - clamp(g.photo, 0.0, 1.0));
+    if (effSwim <= 0.22 || g.photo > 0.55 || g.advect < 0.35) { continue; }
     let cause = p.info & 15u;
     if (cause == CYST) { continue; }
     let size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
     if (size * fu.weather.w < 6.5) { continue; }
-    // Tree/tail cells hanging from their mother trail no flagellum (docs/look.md, Hypha and stalk)
+    // Bonded colony/tissue cells (and tree/tail stalks) do not trail flagella; only free-swimming individuals do
+    let it = intent[i];
+    if (g.adhesion > ${f(DEFAULT_K.adhMin)} && (it.z != NONE || it.w != NONE)) { continue; }
     if (g.dev.x >= 0x80000000u || tailCell(g, p.info)) {
-      let mom = intent[i].z;
+      let mom = it.z;
       if (mom < arrayLength(&parts) && mom != i && parts[mom].kind == p.kind) { continue; }
     }
+    // Species locomotion diversity: ~30% of free swimmers (plus slow amoeboid lobose/desmid/radiate crawlers)
+    // are ciliates or amoeboid gliders without flagella; ~70% are single- or twin-flagellated swimmers
+    let spHash = pcgHash(g.serial ^ 0x9e3779b9u);
+    let shapeCls = u32(clamp(floor(g.shape), 0.0, 11.0));
+    let amoeboidShape = shapeCls == 0u || shapeCls == 2u || shapeCls == 3u;
+    if ((spHash % 10u) < 3u || (amoeboidShape && effSwim < 0.85)) { continue; }
     let st = flagSwayAt(p.id);
     let hasSt = st.id == p.id && abs(fract((now - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
     let sleep = select(0.0, unpack2x16float(st.sleep).x, hasSt);
@@ -13702,8 +13719,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 
     let radius = 0.085 * size;
     let seed = renderHash(p.id);
-    let spHash = pcgHash(g.serial ^ 0x9e3779b9u);
-    let spLen = 1.25 + 0.85 * (f32(spHash & 0xffffu) * (1.0 / 65536.0)) + 0.35 * min(g.swim, 1.2);
+    let spLen = 1.10 + 0.85 * (f32(spHash & 0xffffu) * (1.0 / 65536.0)) + 0.32 * min(effSwim, 1.2);
     let segLen = radius * spLen * 0.2; // 5 segments -> 6 nodes
     let vel = select(p.vel, unpack2x16float(st.vel), hasSt);
     let face = select(dirz(vel), dirz(unpack2x16float(st.face)), hasSt);
@@ -13748,7 +13764,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     var phase = seed * TAU;
     var effort = 0.0;
     let speedR = length(vel) / max(radius, 1e-4);
-    let targetEffort = smoothstep(0.28, 2.1, speedR) * clamp(g.swim, 0.0, 1.25) * (1.0 - sleep);
+    let targetEffort = smoothstep(0.28, 2.1, speedR) * clamp(effSwim, 0.0, 1.25) * (1.0 - sleep);
 
     if (fresh) {
       effort = targetEffort;
@@ -13833,9 +13849,9 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
       pack2x16float(vec2f(segLen, seed))
     );
 
-    // Emit 1 or 2 flagellum ribbons for rendering (twin flagella on ~20% of active swimming species)
-    let twin = (spHash % 5u) == 0u && g.swim > 0.45;
-    let visGain = min(g.swim, 1.0) * (1.0 - sleep);
+    // Emit 1 or 2 flagellum ribbons for rendering (twin flagella on ~28% of active flagellate species)
+    let twin = (spHash % 7u) < 2u && effSwim > 0.48;
+    let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - sleep);
     let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), 0u);
     if (twin) {
       let at = atomicAdd(&flagArgs[1], 2u);

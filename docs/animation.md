@@ -53,6 +53,10 @@ darkfield ribbon pass (`vsFlagellum` / `fsFlagellum`), supporting single and twi
 - **Passive drifting:** when resting or coasting, elastic stiffness relaxes and Resistive Force Theory
   anisotropic drag advects the chain with `openFlow` ocean currents plus micro-eddy curl so flagella float,
   coil, and twirl behind the cell in the water.
+- **Locomotion diversity:** only free, active swimmers with non-photosynthetic propulsion grow flagella
+  (producers, anchored holdfasts, bonded tissue/colony cells, slow amoeboid shapes, and ~30% of free
+  swimmers remain unflagellated). Unflagellated swimmers boost metachronal peripheral cilia instead, while
+  flagellated swimmers split between single (~72%) and twin (~28%) flagella.
 - **Metachronal cilia:** peripheral cilia in `cellColor` modulate beat amplitude and wave speed with
   swimming pace, turning, and thermal torpor.
 
