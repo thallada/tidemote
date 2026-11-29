@@ -6306,21 +6306,21 @@ fn actLungeOffset(p: Particle, st: Sway) -> vec2f {
     var env = 0.0;
     var gap = 0.0;
     if (mode == 1u) {
-      // Grazer surge right up into physical contact with producer rim, hold, ease back
-      env = sin(3.14159265 * smoothstep(0.0, 0.78, u));
-      gap = clamp(dist - (myR + partR) * 0.72, 0.0, myR * 1.15);
+      // Grazer glides flush into membrane-to-membrane apposition against the producer, holds, eases back
+      env = sin(3.14159265 * smoothstep(0.0, 0.84, u));
+      gap = clamp(dist - (myR + partR) * 0.80, 0.0, myR * 1.45);
     } else if (mode == 2u) {
-      // Predator phagocytic engulfment: physically envelops the prey's body
-      env = sin(3.14159265 * smoothstep(0.0, 0.88, u));
-      gap = clamp(dist - myR * 0.28, 0.0, myR * 1.35);
+      // Whole-body fluid phagocytosis: predator flows smoothly over and around the immobilized prey
+      env = sin(3.14159265 * smoothstep(0.0, 0.90, u));
+      gap = clamp(dist - myR * 0.10, 0.0, myR * 1.55);
     } else if (mode == 3u) {
-      // Lytic hunter strike: whip-fast jab into contact, elastic snap-back
-      env = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.22, 0.66, u));
-      gap = clamp(dist - (myR + partR) * 0.62, 0.0, myR * 1.20);
+      // Contact paralysis / extrusome strike: crisp collision tap into contact, elastic snap-back
+      env = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.18, 0.56, u));
+      gap = clamp(dist - (myR + partR) * 0.82, 0.0, myR * 1.35);
     } else {
-      // Scavenger pressing & gently tugging directly against a husk so its embracing cup hugs the husk
-      env = sin(3.14159265 * u) * (0.86 + 0.14 * sin(u * TAU * 2.5));
-      gap = clamp(dist - (myR + partR) * 0.45, 0.0, myR * 1.25);
+      // Scavenger presses its pliable body flush against the dissolving husk
+      env = sin(3.14159265 * u) * (0.90 + 0.10 * sin(u * TAU * 2.0));
+      gap = clamp(dist - (myR + partR) * 0.54, 0.0, myR * 1.40);
     }
     return dir * (gap * env);
   }
@@ -6865,7 +6865,7 @@ struct PO {
           actU = clamp(aT.x / aT.y, 0.0, 1.0);
           actWorldAng = select(f32((st.actInfo >> 4u) & 255u) / 256.0 * TAU, atan2z(dLive.y, dLive.x), dist > 1e-4);
           actReach = clamp(reachR, 0.3, 2.4);
-          extent = max(extent, 1.35 + select(0.85, 1.15, m == 2u || m == 3u));
+          extent = max(extent, 1.35 + select(0.24, 0.42, m == 2u));
         }
       }
     }
@@ -6874,7 +6874,7 @@ struct PO {
   if (ghost) {
     // room for the husk it becomes, scalded membrane blebs, and lytic cytoplasmic rupture
     extent = max(extent, 1.35 * max(view.pointSize * 0.62, 0.9) / px);
-    if (gh.how == 1u) { extent = max(extent, select(2.35, 1.55, gh.engulfed)); }
+    if (gh.how == 1u) { extent = max(extent, 1.55); }
     if (gh.cause == 8u) { extent = max(extent, 1.75); }
     o.fx.y = 1.0 + f32(gh.how) + min(gh.t, 0.999);
   }
@@ -7265,30 +7265,33 @@ fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
   let strikeDir = vec2f(cos(i.fx.w), sin(i.fx.w));
   if (how == 1u) {
     if (engulfed) {
-      // Engulfed whole: drawnPos pulls the prey directly into the predator's phagocytic cup while
-      // its body squeezes narrow in cellColor and vanishes beneath the closing membrane (zero cartoon burst)
-      let swallow = 1.0 - smoothstep(0.16, 0.72, t);
+      // Whole-body fluid engulfment: prey halts, condenses into a rounded vacuole bolus, and recedes beneath predator membrane
+      let swallow = 1.0 - smoothstep(0.18, 0.72, t);
       c *= swallow;
     } else {
-      // Lytic predator strike: crisp plasma membrane rupture at the exact strike flank;
-      // the double-walled rim breaches open and deflates (spilled 1-2 px organelles draw in fsEvent)
-      let breach = smoothstep(0.10, 0.66, t);
+      // Contact paralysis & osmotic cytolysis: brief taut turgor sheen (t < 0.22), then clean plasma-membrane split & clearing
+      let taut = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.20, 0.32, t)) * lod;
+      let rimBand = smoothstep(0.60, 0.94, length(v)) * c.a;
+      c = vec4f(c.rgb + cellWhite(c.rgb) * (0.28 * taut * rimBand), c.a);
+      let breach = smoothstep(0.20, 0.78, t);
       let side = dot(dirz(v), strikeDir);
-      let breachCone = smoothstep(0.85 - breach * 1.45, 1.05 - breach * 1.15, side);
-      let shred = 0.42 * (cellGrain(v * 5.4, p.id + 5u) * 0.5 + 0.5)
-        + 0.36 * (1.0 - min(length(v), 1.0)) + 0.22 * (1.0 - max(side, 0.0));
-      let hole = max(breachCone * smoothstep(0.12, 0.35, t) * 0.92, smoothstep(shred - 0.08, shred + 0.08, breach * 1.18));
+      let breachCone = smoothstep(0.88 - breach * 1.45, 1.06 - breach * 1.15, side);
+      let shred = 0.44 * (cellGrain(v * 5.2, p.id + 5u) * 0.5 + 0.5)
+        + 0.34 * (1.0 - min(length(v), 1.0)) + 0.22 * (1.0 - max(side, 0.0));
+      let hole = max(breachCone * smoothstep(0.20, 0.42, t) * 0.90, smoothstep(shred - 0.08, shred + 0.08, breach * 1.16));
       c *= 1.0 - hole;
     }
   } else if (how == 2u) {
-    // Grazed to death: asymmetric inward collapse & pigment draining from the bitten flank toward the grazer
-    let biteSide = smoothstep(-0.35, 0.82, dot(v, strikeDir));
-    let drain = smoothstep(0.04, 0.78, t) * (0.35 + 0.90 * biteSide);
-    let ragged = 0.52 * (cellGrain(v * 5.2, p.id + 13u) * 0.5 + 0.5) + 0.48 * (1.0 - min(length(v), 1.0));
-    let mask = 1.0 - smoothstep(ragged - 0.09, ragged + 0.09, drain);
-    // Draining cytoplasm pales slightly before collapsing
-    let paleEdge = smoothstep(0.0, 0.18, ragged - drain) * (1.0 - smoothstep(0.18, 0.42, ragged - drain));
-    c = vec4f(mix(c.rgb, c.rgb * 0.65 + cellWhite(c.rgb) * 0.18, paleEdge * 0.45 * lod) * mask, c.a * mask);
+    // Grazed to death (myzocytosis): progressive cytoplasmic clearing & pigment emptying from the contact flank inward
+    let biteSide = smoothstep(-0.30, 0.85, dot(v, strikeDir));
+    let clearWave = smoothstep(0.02, 0.72, t) * (0.30 + 0.92 * biteSide);
+    let ragged = 0.50 * (cellGrain(v * 5.0, p.id + 13u) * 0.5 + 0.5) + 0.50 * (1.0 - min(length(v), 1.0));
+    let mask = 1.0 - smoothstep(ragged - 0.10, ragged + 0.10, clearWave);
+    // Ahead of membrane collapse, cytoplasm pales & empties (chloroplast withdrawal)
+    let emptied = smoothstep(-0.22, 0.24, clearWave - ragged + 0.22);
+    let lumG = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    let paleCol = mix(c.rgb, vec3f(lumG) * vec3f(0.92, 0.96, 1.02) * 0.58, 0.68 * emptied * lod);
+    c = vec4f(paleCol * mask, c.a * mask);
   } else {
     // Scalded (8): warm pale heat coagulation; Frozen (10): brittle icy cyan arrest
     if (dc == 8u) {
@@ -7610,74 +7613,67 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         var osd = outline.sd;
         let qL = outline.q;
         let a = atan2z(qL.y, qL.x);
-        // Active biological membrane contortion sculpted directly into the cell's own darkfield SDF
-        // (computed in interaction-aligned coordinates pA with a single folded segment to keep VGPRs minimal!)
+        // Microscope-authentic whole-body membrane mechanics during biological interactions (NO cartoon protruding mouths/arms!)
         if (actMode != 0u) {
           let actU = f32((sqBits >> 4u) & 255u) / 255.0;
           let actAng = f32((sqBits >> 12u) & 255u) / 256.0 * TAU;
-          let actReach = f32((sqBits >> 20u) & 127u) / 127.0 * 2.4;
           let cA = cos(actAng); let sA = sin(actAng);
           let pA = vec2f(qL.x * cA + qL.y * sA, -qL.x * sA + qL.y * cA);
-          var segA = vec2f(0.20, 0.0);
-          var segB = vec2f(0.60, 0.0);
-          var segP = pA;
-          var segR = 0.14;
-          var blendK = 0.20;
-          var cutX = 0.0;
-          var cutR = 0.0;
           if (actMode == 1u) {
-            // Grazer oral pseudopod lobe hugging the producer's bite notch
-            let ext = pow(max(sin(3.14159265 * clamp(actU / 0.88, 0.0, 1.0)), 0.0), 0.78);
-            let tipLen = 0.56 + min(actReach * 0.44, 0.72) * ext;
-            let along = clamp(pA.x / max(tipLen, 0.1), 0.0, 1.0);
-            segP.y -= 0.055 * ext * sin(along * 5.5 + seed * TAU + actU * 7.0);
-            segA = vec2f(0.16, 0.0); segB = vec2f(tipLen, 0.0);
-            segR = mix(0.28, 0.21 + 0.09 * ext, along) * (0.35 + 0.65 * ext);
-            blendK = 0.24 * ext + 0.02;
-            cutX = tipLen + 0.13; cutR = select(0.0, 0.15 * ext, ext > 0.30);
+            // Grazer flush myzocytosis: anterior membrane flattens/molds softly against producer's curve (zero poking snout!)
+            let env = sin(3.14159265 * clamp(actU / 0.88, 0.0, 1.0));
+            let amoeboid = myPlan <= 2u || myPlan == 7u;
+            let front = smoothstep(0.18, 0.85, pA.x);
+            let sideSpread = exp(-sqr((pA.x - 0.42) / 0.36)) * smoothstep(0.18, 0.72, abs(pA.y));
+            if (amoeboid) {
+              // Soft amoeboid spreading/wetting flush along the target's membrane curve
+              osd += env * (0.14 * front * exp(-pA.y * pA.y * 2.6) - 0.11 * sideSpread);
+            } else {
+              // Ciliate/streamlined anterior contact flattening + subtle peristaltic ingestion ripple
+              let peri = 0.052 * sin(pA.x * 5.2 + actU * TAU * 2.4) * smoothstep(-0.6, 0.6, pA.x);
+              osd += env * (0.12 * front * exp(-pA.y * pA.y * 3.0) - 0.055 * sideSpread + peri);
+            }
           } else if (actMode == 2u) {
-            // Predator phagocytic engulfment cup: asymmetric folded embracing arms + concave oral gullet
-            let openEnv = smoothstep(0.0, 0.16, actU) * (1.0 - smoothstep(0.72, 1.0, actU));
-            let closeT = smoothstep(0.42, 0.86, actU);
-            let armLen = (0.58 + 0.56 * min(actReach * 0.48, 1.0)) * openEnv;
-            let spread = mix(0.58, 0.09, closeT) * openEnv;
-            segP.y = abs(pA.y - 0.055 * sin(seed * TAU + actU * 5.0) * pA.x);
-            segA = vec2f(0.24, 0.32 * openEnv); segB = vec2f(0.34 + armLen, spread);
-            let along = clamp((pA.x - 0.24) / max(armLen + 0.10, 0.1), 0.0, 1.0);
-            segR = mix(0.20, 0.11, along) * openEnv;
-            blendK = 0.22 * openEnv + 0.02;
-            cutX = 0.70 + 0.14 * openEnv; cutR = 0.36 * openEnv * (1.0 - closeT);
+            // Whole-body fluid phagocytosis: cell flows broadly over the prey, swelling & rounding smoothly around it (zero crab claws!)
+            let wrapEnv = sin(3.14159265 * clamp(actU / 0.92, 0.0, 1.0));
+            let fullSwell = smoothstep(0.18, 0.65, actU) * (1.0 - smoothstep(0.75, 1.0, actU));
+            let frontWrap = smoothstep(0.05, 0.75, pA.x) * (1.0 - smoothstep(0.35, 0.72, actU));
+            // Broad fluid broadening around the prey + subtle soft anterior embrace fold during initial contact, then plump rounding
+            let lateralWrap = exp(-sqr((pA.x - 0.22) / 0.55)) * smoothstep(0.15, 0.85, abs(pA.y));
+            let softCup = frontWrap * exp(-pA.y * pA.y * 3.8) * 0.14;
+            osd += softCup - wrapEnv * (0.14 * lateralWrap + 0.06 * smoothstep(-0.3, 0.5, pA.x)) - fullSwell * 0.11;
           } else if (actMode == 3u) {
-            // Lytic hunter proboscis: rapid slender living cytoplasmic jab
-            let jab = smoothstep(0.0, 0.15, actU) * (1.0 - smoothstep(0.24, 0.72, actU));
-            let tipLen = 0.56 + min(actReach * 0.56, 0.95) * jab;
-            let along = clamp(pA.x / max(tipLen, 0.1), 0.0, 1.0);
-            segP.y -= 0.09 * jab * sin(along * 4.5 + seed * TAU);
-            segB = vec2f(tipLen, 0.0);
-            segR = mix(0.18, 0.062, along) * (0.35 + 0.65 * jab);
-            blendK = 0.16 * jab + 0.02;
+            // Contact paralysis / extrusome tap: brief viscoelastic anterior flattening on collision (zero protruding spear!)
+            let tap = smoothstep(0.0, 0.14, actU) * (1.0 - smoothstep(0.18, 0.52, actU));
+            let front = smoothstep(0.32, 0.90, pA.x) * exp(-pA.y * pA.y * 3.2);
+            osd += tap * 0.13 * front;
           } else {
-            // Scavenger embracing cup molding onto a husk with rhythmic peristaltic pulses
-            let ext = sin(3.14159265 * actU);
-            let lipLen = 0.58 + 0.34 * ext * (1.0 + 0.11 * sin(actU * TAU * 3.0));
-            segP.y = abs(pA.y);
-            segA = vec2f(0.20, 0.22); segB = vec2f(lipLen, 0.34 * ext);
-            segR = 0.17 * ext;
-            blendK = 0.20 * ext + 0.02;
-            cutX = lipLen + 0.08; cutR = 0.24 * ext;
+            // Scavenger flush detrital molding + gentle peristaltic settling wave against the husk
+            let env = sin(3.14159265 * actU);
+            let front = smoothstep(0.20, 0.86, pA.x);
+            let sideSpread = exp(-sqr((pA.x - 0.36) / 0.40)) * smoothstep(0.18, 0.78, abs(pA.y));
+            let peri = 0.048 * sin(pA.x * 4.5 + actU * TAU * 2.5);
+            osd += env * (0.15 * front * exp(-pA.y * pA.y * 2.4) - 0.09 * sideSpread + peri);
           }
-          osd = smoothUnion(osd, sdSeg(segP, segA, segB) - segR, blendK);
-          if (cutR > 0.01) { osd = -smoothUnion(-osd, length(pA - vec2f(cutX, 0.0)) - cutR, 0.10); }
         }
         // Death membrane mechanics sculpted directly into the cell's own outline (O(1), zero loops)
         if (dying > 0.0) {
-          if (burst && !ghEngulf) {
-            let conv = smoothstep(0.0, 0.06, dying) * (1.0 - smoothstep(0.14, 0.38, dying));
-            let flank = smoothstep(0.1, 0.9, dot(dirz(qL), vec2f(cos(i.fx.w), sin(i.fx.w))));
-            osd += conv * (0.045 * sin(a * 11.0 + dying * 58.0 + seed * 19.0) - 0.12 * flank);
+          if (burst && ghEngulf) {
+            // Engulfed prey rounds up and condenses smoothly into a compact spherical food vacuole inside the predator
+            let cond = smoothstep(0.05, 0.55, dying);
+            osd = mix(osd, length(qL) - 0.66, cond);
+          } else if (burst && !ghEngulf) {
+            // Contact paralysis -> taut osmotic turgor swell + brief shudder -> sudden cytolysis deflation!
+            let swellT = smoothstep(0.0, 0.16, dying) * (1.0 - smoothstep(0.22, 0.36, dying));
+            let shud = smoothstep(0.0, 0.05, dying) * (1.0 - smoothstep(0.18, 0.34, dying));
+            let deflate = smoothstep(0.22, 0.78, dying);
+            let flank = smoothstep(0.05, 0.88, dot(dirz(qL), vec2f(cos(i.fx.w), sin(i.fx.w))));
+            osd += -0.095 * swellT + shud * 0.026 * sin(a * 11.0 + dying * 54.0 + seed * 19.0)
+              + deflate * (0.13 * flank + 0.036 * sin(a * 9.0 + seed * 23.0));
           } else if (ghHow == 2u) {
-            let biteSide = smoothstep(-0.25, 0.85, dot(dirz(qL), vec2f(cos(i.fx.w), sin(i.fx.w))));
-            osd += smoothstep(0.04, 0.78, dying) * (0.24 * biteSide + 0.048 * sin(a * 11.0 + seed * 31.0) + 0.026 * sin(a * 19.0 + seed * 7.0));
+            // Grazed to death: asymmetric turgor deflation & wrinkling from the depleted contact flank
+            let biteSide = smoothstep(-0.20, 0.85, dot(dirz(qL), vec2f(cos(i.fx.w), sin(i.fx.w))));
+            osd += smoothstep(0.04, 0.80, dying) * (0.22 * biteSide + 0.042 * sin(a * 11.0 + seed * 31.0) + 0.022 * sin(a * 19.0 + seed * 7.0));
           } else if (!burst) {
             osd += smoothstep(0.0, 0.7, dying) * (0.04 * sin(a * 9.0 + seed * 31.0) + 0.025 * sin(a * 19.0 + seed * 7.0));
             if (ghCause == 8u) {
@@ -7693,11 +7689,11 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             }
           }
         }
-        // Living producer bite notch: deep concave wound with fresh ragged lip that smooths as it heals
+        // Living producer turgor depression: subtle soft membrane sag where cytoplasm was drained (no Pac-Man apple-bite!)
         if (i.fx.z > 0.0) {
-          let at = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.90;
-          let r = 0.34 * i.fx.z + 0.028 * i.fx.z * i.fx.z * sin(a * 17.0 + seed * 41.0);
-          osd = -smoothUnion(-osd, length(qL - at) - r, 0.07);
+          let at = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.96;
+          let r = 0.17 * i.fx.z + 0.016 * i.fx.z * i.fx.z * sin(a * 13.0 + seed * 41.0);
+          osd = -smoothUnion(-osd, length(qL - at) - r, 0.18);
         }
         membraneSD = mix(osd, length(own) - 0.97, i.tile.x * fill) * swell;
         sd = membraneSD;
@@ -8074,25 +8070,28 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           if (mealAmt > 0.01) {
             let uM = i.tile.y / digT;
             let driftP = 1.0 - (1.0 - uM) * (1.0 - uM);
-            let vcPos = mix(vec2f(0.48, 0.04 * (seed - 0.5)), vec2f(-0.06, 0.14 * (seed - 0.5)), driftP);
-            let vOff = q - vcPos + wXY * 0.15 + vec2f(fCort - 0.5, fDeep - 0.5) * 0.08;
-            let phagPhase = (1.0 - smoothstep(0.28, 0.72, uM)) * smoothstep(0.0, 0.08, i.tile.y);
-            let dispPhase = smoothstep(0.22, 0.52, uM) * (1.0 - smoothstep(0.68, 1.0, uM));
-            let vRad = max(0.18 * (0.35 + 0.65 * phagPhase), 0.035);
-            let phagHole = (1.0 - smoothstep(0.35, 1.05, length(vOff) / vRad)) * phagPhase * evK;
-            lc *= (1.0 - 0.42 * phagHole);
-            let dispEnv = (1.0 - smoothstep(0.20, 1.0, length(vOff) / (0.24 + 0.38 * uM))) * smoothstep(0.32, 0.78, nClump) * dispPhase;
-            let lysoMask = clamp(phagHole * 1.15 + dispEnv * 0.85, 0.0, 1.0);
-            if (lysoMask > 0.02) {
+            let vcPos = mix(vec2f(0.54, 0.04 * (seed - 0.5)), vec2f(-0.04, 0.14 * (seed - 0.5)), driftP);
+            let vOff = q - vcPos + wXY * 0.12 + vec2f(fCort - 0.5, fDeep - 0.5) * 0.06;
+            let vDist = length(vOff);
+            let phagPhase = (1.0 - smoothstep(0.32, 0.78, uM)) * smoothstep(0.0, 0.06, i.tile.y);
+            let dispPhase = smoothstep(0.24, 0.56, uM) * (1.0 - smoothstep(0.70, 1.0, uM));
+            let vRad = max(0.22 * (0.42 + 0.58 * phagPhase), 0.04);
+            let phagHole = (1.0 - smoothstep(0.40, 1.02, vDist / vRad)) * phagPhase * evK;
+            // Distinct translucent darkfield food-vacuole membrane ring encapsulating the ingested bolus
+            let vacRing = exp(-sqr((vDist - vRad * 0.92) / max(vRad * 0.16, 0.018))) * phagPhase * evK;
+            lc *= (1.0 - 0.48 * phagHole);
+            let dispEnv = (1.0 - smoothstep(0.20, 1.0, vDist / (0.26 + 0.40 * uM))) * smoothstep(0.30, 0.78, nClump) * dispPhase;
+            let lysoMask = clamp(phagHole * 1.18 + dispEnv * 0.85, 0.0, 1.0);
+            if (lysoMask > 0.02 || vacRing > 0.02) {
               let qChurn = qCort * 1.15 + vec2f(sin(tSim * 2.6 + cph), cos(tSim * 2.3 - cph)) * 0.06;
-              let mGlob = dfScatterCell(qChurn, 0.0038, 0.00082, rpx, rWorld, 1.35 * lysoMask, 1.4, tSim * 2.1, su ^ 0x71359bdu, false, 0.70, 0.9);
+              let mGlob = dfScatterCell(qChurn, 0.0038, 0.00082, rpx, rWorld, 1.40 * lysoMask, 1.4, tSim * 2.1, su ^ 0x71359bdu, false, 0.70, 0.9);
               let mcU = bitcast<u32>(i.squash.z);
-              let mealRgb = select(i.col * 1.18 + vec3f(0.10, 0.07, 0.03), unpack4x8unorm(mcU).rgb * 1.55, mcU != 0u);
-              let digestTint = mix(mealRgb, cellWhite(mealRgb), 0.36);
-              let dSpark = (mGlob.x * 0.55 + mGlob.y * 0.95) * lysoMask + phagHole * 0.14 * nClump;
-              lc += dSpark * select(0.42, 0.18, mcU != 0u) * evK;
-              lw += (mGlob.x * 0.32 + mGlob.y * 0.48) * lysoMask * 0.55 * evK;
-              extraRgb += digestTint * dSpark * select(0.34, 0.68, mcU != 0u) * evK;
+              let mealRgb = select(i.col * 1.18 + vec3f(0.10, 0.07, 0.03), unpack4x8unorm(mcU).rgb * 1.65, mcU != 0u);
+              let digestTint = mix(mealRgb, cellWhite(mealRgb), 0.28);
+              let bolus = phagHole * (0.38 + 0.42 * nClump) + (mGlob.x * 0.55 + mGlob.y * 0.95) * lysoMask;
+              lc += bolus * select(0.40, 0.12, mcU != 0u) * evK;
+              lw += ((mGlob.x * 0.30 + mGlob.y * 0.48) * lysoMask * 0.48 + vacRing * 0.38) * evK;
+              extraRgb += (digestTint * bolus * select(0.36, 0.88, mcU != 0u) + cellWhite(mealRgb) * vacRing * 0.28) * evK;
             }
           }
           if (photo > 0.15 && sunV > 0.05) {
@@ -8108,10 +8107,14 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             extraRgb += vec3f(0.86, 0.92, 1.00) * smoothstep(0.52, 0.90, nClump) * dying * inside * 0.28;
           }
           if (bite > 0.02) {
-            let bAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.85;
-            let bNear = exp(-dot(q - bAt, q - bAt) / 0.18);
-            let rimShock = pow(bite, 3.0) * smoothstep(0.62, 0.96, rho) * 0.35;
-            extraRgb += vec3f(1.00, 0.92, 0.72) * (bite * bNear * (0.55 + 0.70 * nClump) * 0.58 + rimShock) * inside;
+            // Localized cytoplasmic clearing/paling (chloroplast withdrawal) right behind the contact zone + subtle rim sheen
+            let bAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.74;
+            let bNear = exp(-dot(q - bAt, q - bAt) / 0.24);
+            let drain = bite * bNear * inside;
+            lc *= (1.0 - 0.56 * drain);
+            lw += 0.14 * drain * (0.45 + 0.55 * nClump);
+            let rimStress = pow(bite, 2.2) * smoothstep(0.68, 0.96, rho) * bNear * 0.42;
+            extraRgb += vec3f(0.96, 0.95, 0.88) * rimStress * inside;
           }
           if (novel > 0.02 || isNewborn > 0.05) {
             let br = 0.14 + 0.18 * (1.0 - isNewborn);
@@ -13911,10 +13914,10 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
           let dirL = dL / distL;
           var envL = 0.0;
           var gapL = 0.0;
-          if (m == 1u) { envL = sin(3.14159265 * smoothstep(0.0, 0.78, uL)); gapL = clamp(distL - (radius + partR) * 0.72, 0.0, radius * 1.15); }
-          else if (m == 2u) { envL = sin(3.14159265 * smoothstep(0.0, 0.88, uL)); gapL = clamp(distL - radius * 0.28, 0.0, radius * 1.35); }
-          else if (m == 3u) { envL = smoothstep(0.0, 0.16, uL) * (1.0 - smoothstep(0.22, 0.66, uL)); gapL = clamp(distL - (radius + partR) * 0.62, 0.0, radius * 1.20); }
-          else { envL = sin(3.14159265 * uL) * (0.86 + 0.14 * sin(uL * TAU * 2.5)); gapL = clamp(distL - (radius + partR) * 0.45, 0.0, radius * 1.25); }
+          if (m == 1u) { envL = sin(3.14159265 * smoothstep(0.0, 0.84, uL)); gapL = clamp(distL - (radius + partR) * 0.80, 0.0, radius * 1.45); }
+          else if (m == 2u) { envL = sin(3.14159265 * smoothstep(0.0, 0.90, uL)); gapL = clamp(distL - radius * 0.10, 0.0, radius * 1.55); }
+          else if (m == 3u) { envL = smoothstep(0.0, 0.14, uL) * (1.0 - smoothstep(0.18, 0.56, uL)); gapL = clamp(distL - (radius + partR) * 0.82, 0.0, radius * 1.35); }
+          else { envL = sin(3.14159265 * uL) * (0.90 + 0.10 * sin(uL * TAU * 2.0)); gapL = clamp(distL - (radius + partR) * 0.54, 0.0, radius * 1.40); }
           lungeOff = dirL * (gapL * envL);
         }
       }
@@ -14492,42 +14495,45 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var rgb = vec3f(0.0);
 
   if (ev == EV_BITE || ev == EV_GRAZED) {
-    // 5-7 tiny crisp refractive chlorophyll/cytoplasm micro-specks released right at the producer's bite rim
+    // 5-7 tiny crisp refractive chlorophyll/cytoplasm micro-specks drifting slowly in viscous water at the contact seam
     let count = select(5u, 8u, ev == EV_GRAZED);
-    let drag = 1.0 - exp(-u * 4.2);
+    let drag = 1.0 - exp(-u * 2.8);
     for (var k = 0u; k < count; k++) {
       let h1 = renderHash(baseS + k * 97u + 11u);
       let h2 = renderHash(baseS + k * 211u + 53u);
       let h3 = renderHash(baseS + k * 337u + 7u);
-      let ang = (h1 - 0.5) * 1.6;
-      let reach = tR * (0.08 + (0.28 + 0.35 * h2) * drag);
-      let jit = vec2f(sin(u * 12.0 + h1 * 37.0), cos(u * 11.0 + h2 * 41.0)) * (tR * 0.03 * u);
+      let ang = (h1 - 0.5) * 2.0;
+      let reach = tR * (0.04 + (0.20 + 0.28 * h2) * drag);
+      let jit = vec2f(sin(u * 9.0 + h1 * 37.0), cos(u * 8.5 + h2 * 41.0)) * (tR * 0.045 * u);
       let at = vec2f(cos(ang), sin(ang)) * reach + jit;
-      let r = clamp(pxW * (1.1 + 0.9 * h3), tR * 0.014, tR * 0.042);
+      let r = clamp(pxW * (0.95 + 0.85 * h3), tR * 0.012, tR * 0.036);
       let d = length(p - at);
-      let env = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.35 + 0.45 * h2, 1.0, u));
+      let env = smoothstep(0.04, 0.16, u) * (1.0 - smoothstep(0.40 + 0.45 * h2, 1.0, u));
       let dotS = smoothstep(r + aaW, r * 0.2, d) * env;
       let coreS = smoothstep(r * 0.55 + aaW * 0.5, 0.0, d) * env;
-      rgb += (i.tCol * dotS * 0.75 + tWhite * coreS * 0.85);
+      rgb += (i.tCol * dotS * 0.65 + tWhite * coreS * 0.72);
     }
   } else if (ev == EV_KILL) {
-    // Lytic strike rupture: 14 sharp refractive micro-organelles jetting cleanly from the breach into viscous water
-    let drag = 1.0 - exp(-u * 3.6);
-    for (var k = 0u; k < 14u; k++) {
-      let h1 = renderHash(baseS + k * 131u + 7u);
-      let h2 = renderHash(baseS + k * 257u + 19u);
-      let h3 = renderHash(baseS + k * 409u + 31u);
-      let cone = select(0.65, 1.85, h3 > 0.65);
-      let ang = (h1 - 0.5) * cone;
-      let reach = tR * (0.06 + (0.45 + 1.15 * h2) * drag);
-      let jit = vec2f(sin(u * 13.0 + h1 * 43.0), cos(u * 12.0 + h2 * 39.0)) * (tR * 0.04 * u);
-      let at = vec2f(cos(ang), sin(ang)) * reach + jit;
-      let r = clamp(pxW * (0.85 + 0.75 * h3), tR * 0.011, tR * 0.032);
-      let d = length(p - at);
-      let env = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.40 + 0.50 * h2, 1.0, u));
-      let dotS = smoothstep(r + aaW, r * 0.2, d) * env;
-      let coreS = smoothstep(r * 0.55 + aaW * 0.5, 0.0, d) * env;
-      rgb += (i.tCol * dotS * 0.64 + tWhite * coreS * 0.72);
+    // Osmotic cytolysis spill: delayed cleanly to membrane rupture (u > 0.14), drifting slowly via low-Reynolds Brownian motion
+    let uL = clamp((u - 0.14) / 0.86, 0.0, 1.0);
+    if (uL > 0.0) {
+      let drag = 1.0 - exp(-uL * 2.6);
+      for (var k = 0u; k < 14u; k++) {
+        let h1 = renderHash(baseS + k * 131u + 7u);
+        let h2 = renderHash(baseS + k * 257u + 19u);
+        let h3 = renderHash(baseS + k * 409u + 31u);
+        let cone = select(0.95, 2.25, h3 > 0.58);
+        let ang = (h1 - 0.5) * cone;
+        let reach = tR * (0.04 + (0.34 + 0.88 * h2) * drag);
+        let jit = vec2f(sin(uL * 10.0 + h1 * 43.0), cos(uL * 9.2 + h2 * 39.0)) * (tR * 0.055 * uL);
+        let at = vec2f(cos(ang), sin(ang)) * reach + jit;
+        let r = clamp(pxW * (0.85 + 0.75 * h3), tR * 0.011, tR * 0.030);
+        let d = length(p - at);
+        let env = smoothstep(0.0, 0.10, uL) * (1.0 - smoothstep(0.42 + 0.48 * h2, 1.0, uL));
+        let dotS = smoothstep(r + aaW, r * 0.2, d) * env;
+        let coreS = smoothstep(r * 0.55 + aaW * 0.5, 0.0, d) * env;
+        rgb += (i.tCol * dotS * 0.62 + tWhite * coreS * 0.70);
+      }
     }
   } else if (ev == EV_SCAVENGE) {
     // 6-8 crisp amber detritus micro-crumbs lifted right off the husk surface into the touching scavenger
