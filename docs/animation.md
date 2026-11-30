@@ -68,10 +68,37 @@ gives each frame the world's speed (`animRate`: 0 while paused), eased over a te
 `ANIM_RATE_MAX` (4x; faster, a beat only blurs). Flagella beat on it (`FlagU.anim`; a paused one is held
 mid-beat, not started afresh), cell shapes flow, cilia beat, insides stream, cells pulse and bonds and jelly
 stream on it (`view.anim`), and `contactGather`'s shape springs (heading, bend, squash, pear, the follow-through)
-step by real time times that rate (`dtA`), so a paused cell holds its pose and a slowed one moves slowly. Real
+step by real time times that rate, but never faster than real time (`dtA`): a paused cell holds its pose and a slowed
+one moves slowly, while sped up with the world the springs rang 2-4x as fast and a crowd quivered. Real
 time (`view.time`) stays for what belongs to the viewer: a selection's pulse, a new species' sparkle, the
 dither, the water's murk, and whether a record is fresh. Paused, two frames 0.5 s apart differ only by the
 water's noise.
+
+## Smooth at any speed (2026-11-30)
+
+Every change a cell's drawing makes should be eased, never a jump from one frame to the next:
+
+- **The velocity the shape follows** (`Sway.vel`) is eased over 0.065 s of the world's time and at least 0.15 s of real
+  time: in a crowd, contact's pushes swap a cell's velocity every tick, and at 2x and faster every frame shows a new
+  one. A raw knock (`dvRaw`) counts only where the cell is not packed (`Sway.pack`), and a cell barely moving keeps its
+  heading (the heading's spring steered at 4% where it stands still, from 25%). Measured on one saved world's most
+  crowded spot (`runs/shake/drawjit.mjs`, scratch: frames driven one at a time, sway records read back), per frame:
+  heading 29 → 7 mrad at 2x and 64 → 7 at 4x, squash 27 → 9 and 40 → 11, bend 26 → 7 and 73 → 6 (1x: 5, 7, 6 before
+  and after).
+- **Tissue** (`tile.x`, a tight species' cells filling out to shared walls) was all or none on whether any kin was
+  within reach: one drifting past the reach, dying, or pushed out of the six contacts kept turned a packed polygon back
+  into its own star shape at once. Each kin contact now counts as it nears (whole once pressed, none at the reach), and
+  `contactGather` eases the sum over 0.2 s of the motion's clock into `Sway.ease`, which vsPoint reads.
+- **A dying neighbor** was dropped from the contacts at once (a husk is not living), so the walls pressed against it
+  sprang round. Ghosts are gathered as contacts while drawn, and a wall against one recedes as it fades into its husk.
+- **A carcass eaten while its ghost showed** became a grain of silt at once (the scavenger's meal) and vanished; it is
+  now drawn as its ghost swallowed over `EATEN_GHOST_T` (0.5 s of the world's time).
+- **The records' sim-time clocks** (a lunge's progress, the time since a bite or a meal, curling into a cyst) ran on the
+  last step's time, so at 0.25x they jumped every fourth frame: a grazer's lunge, which moves it up to one and a half
+  radii, hopped. They run on the moment drawn (`simTime + _shownLag`, between steps), as the event effects do.
+
+At 0.25x on the same spot (`runs/shake/pops.mjs`, scratch: a tile changing 5x its own median from one frame to the
+next), 114-185 pops in 240 frames before (three runs), 45-62 after.
 
 ## Procedural interaction and death mechanics
 

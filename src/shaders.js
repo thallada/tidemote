@@ -152,7 +152,7 @@ export const G_BYTES = 224;
 export const G_WORDS = 56;
 export const LITE_BYTES = 32;
 // a cell's drawn motion and events (ANIM_WGSL's Sway)
-export const SWAY_BYTES = 112;
+export const SWAY_BYTES = 120;
 export const FLAG_SLOTS = 65536;
 export const FLAG_BYTES = 48;
 export const FLAG_MAX_DRAW = 16384;
@@ -4629,6 +4629,8 @@ const DIGEST_T = 1.6;
 const GULP_T = 0.4;
 // a cell that starved, aged or scalded withers into its husk; one killed bursts
 const WITHER_T = 1.6;
+// how long a carcass eaten as its ghost showed is drawn being swallowed (ghostOf), sim seconds
+const EATEN_GHOST_T = 0.5;
 const BURST_T = 0.9;
 // a husk eaten (or rotted) away shrinks into the silt it leaves
 const EATEN_T = 0.6;
@@ -4659,7 +4661,9 @@ const LOOK_NOVEL = 0x200000u;
 struct Sway { id: u32, vel: u32, bend: u32, time: f32, squash: u32, rate: u32, face: u32, pack: f32,
   look: u32, simT: f32, fed: u32, shift: u32, ev: u32, sleep: u32, anchor: vec2f,
   rawVel: u32, faceW: u32, bend2: u32, pear: u32, pearV: u32, visOff: u32, visVel: u32, mealCol: u32,
-  actInfo: u32, actTime: u32, actTarget: vec2f };
+  actInfo: u32, actTime: u32, actTarget: vec2f,
+  // x: how far it is drawn as tissue among its kin (the share of a kin contact it touches, eased: tightEased), y spare
+  ease: u32 };
 // a newborn and its mother: one species, or a mutant daughter and the species she came from
 fn budKin(a: Genome, b: Genome) -> bool { return a.serial == b.serial || a.parent == b.serial || b.parent == a.serial; }
 // Per-cell biological tempo multiplier (0.72..1.56, skewed so some cells and interactions linger noticeably slower)
@@ -5203,7 +5207,9 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     for (var j = start + l; j < end; j += 256u) {
       let q = parts[j];
       let isStone = q.kind == STONE || q.kind == FRAMBOID;
-      let want = select(q.kind >= FIRST_LIFE || isStone, isStone, k == 4u);
+      // (a dead cell's ghost too, while it is drawn: its neighbors' walls against it give way as it fades, vsPoint)
+      let ghost = q.kind == HUSK && q.age < WITHER_T * 1.6 && (q.info & 15u) != 11u;
+      let want = select(q.kind >= FIRST_LIFE || isStone || ghost, isStone || ghost, k == 4u);
       if (!want) { continue; }
       var d = q.pos - center;
       d -= world * round(d / world);
@@ -5348,13 +5354,17 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       paceEased = fw.y;
       // the springs of its shape keep the world's pace (dtA: real time at the cells' motion's rate, Engine._animTick:
       // none while paused, so a paused cell holds its pose); whether a record is fresh stays in real time (dt)
-      // (at most 0.5 s, fifteen substeps of 1/30: a hitch at 4x would take the springs past stable)
-      let dtA = min(dt * bitcast<f32>(views.count[0].z), 0.5);
+      // (no faster than real time: sped up with the world, the springs ring 2-4x as fast, a crowd's cells quivering; at
+      // most 0.5 s, fifteen substeps of 1/30)
+      let dtA = min(dt * min(bitcast<f32>(views.count[0].z), 1.0), 0.5);
       if (dtA > 0.0) {
         pack = select(mix(was.pack, pack, 1.0 - exp(-dtA / 0.3)), was.pack, birth);
         let prev = unpack2x16float(was.vel);
         let prevRaw = unpack2x16float(was.rawVel);
-        vel = mix(prev, p.vel, 1.0 - exp(-dtA / 0.065));
+        // (eased over 0.065 s of the world's time, and at least 0.15 s of real time: a crowd's pushes swap a
+        // cell's velocity every tick, which at 2x and faster the frames show each one of; the heading, bends and knocks
+        // below follow this, so a jostled cell no longer wags)
+        vel = mix(prev, p.vel, 1.0 - exp(-min(dtA / 0.065, dt / 0.15)));
         let speed = length(vel);
         let speedR = speed / max(radius, 1e-4);
         let targetPace = 1.0 - exp(-speedR * 0.25);
@@ -5381,7 +5391,9 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         // Unsmoothed velocity impulse catches crisp bounces, knocks and sudden target reversals
         let dvRaw = (p.vel - prevRaw) / max(radius, 1e-4);
         let dvSmooth = (vel - prev) / (dtA * max(radius, 1e-4));
-        let dv = dvSmooth * 0.55 + (dvRaw / max(dtA, 0.012)) * 0.45;
+        // (a raw knock counts only where the cell is not crowded: among others its velocity rattles every tick)
+        let rawShare = 0.45 * (1.0 - smoothstep(0.15, 0.45, pack));
+        let dv = dvSmooth * (1.0 - rawShare) + (dvRaw / max(dtA, 0.012)) * rawShare;
         let knock = length(dv);
         let axis2 = 2.0 * atan2z(dv.y, dv.x);
         let push = (0.28 * compliance) * (1.0 - exp(-knock / 48.0)) * vec2f(cos(axis2), sin(axis2));
@@ -5391,7 +5403,7 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
 
         // Visual position spring follow-through: absorbs sharp 1-tick steering flips into smooth curved arcs
         // (zero lag during steady swimming; disabled for bonded cells so tissue walls never separate)
-        let dvWorld = prevRaw - p.vel;
+        let dvWorld = mix(prev - vel, prevRaw - p.vel, rawShare / 0.45);
         let freeK = select(1.0, 0.15, bonded);
         let kick = clamp(length(dvWorld), 0.0, 3.0 * radius / max(dtA, 0.016));
         if (kick > 1e-4 && freeK > 0.0) {
@@ -5403,7 +5415,8 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         let hs = dtA / subs;
         var ang = faceAng0;
         let velAng = aimAng;
-        let angDriveK = angK * (0.25 + 0.75 * turnDrive);
+        // (a cell barely moving keeps its heading: a jostled one's velocity points every way, and steered by it, it wagged)
+        let angDriveK = angK * (0.04 + 0.96 * turnDrive);
         let followScale = 0.45 / max(speedR, 0.4) * smoothstep(0.35, 1.8, speedR);
         let vMax = 0.28 * radius * freeK;
         // Per-cell viscoelastic tempo: some cells flex/rebound more languidly while others snap back briskly
@@ -5457,7 +5470,8 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     // What has just happened to it, read from how it changed since it was last seen (in sim time).
     let same = was.id == p.id;
     var sdt = 1e3;
-    if (same) { sdt = simNow - was.simT; if (sdt < 0.0) { sdt += SIM_WRAP; } }
+    // (the moment drawn may step back a little, where drawing in between begins or ends: none, not a wrap's whole clock)
+    if (same) { sdt = simNow - was.simT; if (sdt < -0.5 * SIM_WRAP) { sdt += SIM_WRAP; } sdt = max(sdt, 0.0); }
     // seen a moment ago (not a record from when it was last in view)
     let recent = same && dt < 0.5;
     let full = p.energy / max(g.reproE, 0.01);
@@ -5609,13 +5623,30 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     } else if (!same) {
       actInfo = 0u; actAge = 0.0; actDur = 0.0; actTarget = vec2f(0.0);
     }
+    // How far it is drawn as tissue (vsPoint's tile.x, times its species' tightness): each kin contact counts as it nears,
+    // whole by the time they press (0.85 of their radii's sum) and none from 1.2 (vsPoint's reach, where a cut no longer
+    // shows), eased over a fifth of a second of the motion's clock, so a cell that loses or gains its last kin neighbor
+    // (one dying, one drifting past, a list of six taken by a closer stranger) eases between its own shape and the wall's
+    var kinW = 0.0;
+    for (var c = 0u; c < TOUCH_N; c++) {
+      let j = best[c];
+      if (j == NONE) { break; }
+      let q = parts[j];
+      if (q.kind != p.kind) { continue; }
+      var d = q.pos - p.pos;
+      d -= world * round(d / world);
+      kinW += 1.0 - smoothstep(0.85, 1.2, length(d) / (0.085 * (si + drawnSize(q))));
+    }
+    let tightT = min(kinW, 1.0);
+    let dtE = min(dt * bitcast<f32>(views.count[0].z), 0.5);
+    let tight = select(tightT, mix(unpack2x16float(was.ease).x, tightT, 1.0 - exp(-dtE / 0.2)), same && recent && !born);
     sway[slot] = Sway(p.id, pack2x16float(vel), pack2x16float(bend), now,
       pack2x16float(squash), pack2x16float(rate), pack2x16float(face), pack,
       look, simNow, pack2x16float(vec2f(fed, seenE)), pack2x16float(shift),
       pack2x16float(ev), pack2x16float(vec2f(sleep, markSize)), anchor,
       pack2x16float(rawVel), pack2x16float(vec2f(faceOmega, paceEased)), pack2x16float(bend2),
       pack2x16float(pear), pack2x16float(pearV), pack2x16float(visOff), pack2x16float(visVel), mealCol,
-      actInfo, pack2x16float(vec2f(actAge, actDur)), actTarget);
+      actInfo, pack2x16float(vec2f(actAge, actDur)), actTarget, pack2x16float(vec2f(tight, 0.0)));
   }
 }
 
@@ -6349,12 +6380,16 @@ fn drawnPos(p: Particle) -> vec2f {
 struct Ghost { kind: u32, role: u32, how: u32, t: f32, face: vec2f, pack: f32, fed: f32, strikeAt: f32, cause: u32, engulfed: bool };
 fn ghostOf(p: Particle) -> Ghost {
   var gh = Ghost(0u, 0u, 0u, 1.0, vec2f(1.0, 0.0), 0.0, 0.0, 0.0, 0u, false);
-  if (p.kind != HUSK || p.age >= WITHER_T * 1.6 || (p.info & 15u) == 11u) { return gh; }
+  // (a carcass eaten while its ghost still showed is a grain of silt at once, cause 3, its record kept: drawn as the ghost
+  // swallowed, fading over EATEN_GHOST_T, rather than gone between one frame and the next)
+  let eaten = p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T;
+  if ((p.kind != HUSK && !eaten) || p.age >= WITHER_T * 1.6 || (p.info & 15u) == 11u) { return gh; }
   let st = swayAt(p.id);
   let k = st.look & 1023u;
   if (st.id != p.id || k < FIRST_LIFE) { return gh; }
   gh.how = select(0u, select(1u, 2u, (p.info & LITTER) != 0u), (p.info & 15u) == 3u);
   gh.t = p.age / (select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u) * cellTempo(p.id));
+  if (eaten) { gh.how = 1u; gh.t = p.age / EATEN_GHOST_T; }
   if (gh.t >= 1.0) { return gh; }
   gh.kind = k;
   gh.role = (st.look >> 10u) & 3u;
@@ -6363,7 +6398,7 @@ fn ghostOf(p: Particle) -> Ghost {
   gh.fed = unpack2x16float(st.fed).x;
   gh.strikeAt = f32((st.look >> 13u) & 255u) / 256.0 * TAU;
   gh.cause = (st.look >> 22u) & 15u;
-  gh.engulfed = (st.actInfo & 15u) == 5u;
+  gh.engulfed = eaten || (st.actInfo & 15u) == 5u;
   return gh;
 }
 // how far a ghost has given way to its husk
@@ -7016,15 +7051,29 @@ struct PO {
         let other = parts[index];
         let isStone = other.kind == STONE || other.kind == FRAMBOID;
         // (a bud and its mother share the neck between them, not a wall)
-        if ((!isStone && other.kind < FIRST_LIFE) || any(buds == vec3u(index))) { continue; }
-        let ratio = select(cellRadius(other, genomes[other.kind], index),
-          grainRadius(other.id, other.kind == FRAMBOID) * 0.88 * view.ppu, isStone) / px;
+        if (any(buds == vec3u(index))) { continue; }
+        // A dead cell's ghost keeps its wall as it fades into its husk, the wall drawn back as the ghost gives way (its
+        // radius shrunk with it), so a neighbor's flat side rounds out over the dying rather than at once
+        var otherKind = other.kind;
+        var ratio = 0.0;
+        if (isStone) { ratio = grainRadius(other.id, other.kind == FRAMBOID) * 0.88 * view.ppu / px; }
+        else if (other.kind >= FIRST_LIFE) { ratio = cellRadius(other, genomes[other.kind], index) / px; }
+        else {
+          let gh = ghostOf(other);
+          if (gh.kind == 0u) { continue; }
+          let keep = 1.0 - ghostFade(gh.how, gh.t);
+          if (keep <= 0.02) { continue; }
+          otherKind = gh.kind;
+          let gs = genomes[gh.kind].size * (1.0 - 0.12 * f32(gh.role));
+          ratio = view.pointSize * gs * packRoom(gh.pack, gs) * keep / px;
+        }
         let offset = wrapd(select(drawnPos(other), other.pos, isStone) - at) * view.ppu / px;
         let dist = length(offset);
         if (dist > 1.25 * (1.0 + ratio) || dist < 1e-3) { continue; }
         let r2 = 0.64 * ratio * ratio;
-        let kin = !isStone && other.kind == k;
-        kinTouch += select(0.0, 1.0, kin);
+        let kin = !isStone && otherKind == k;
+        // (kin within reach count as they near, whole once pressed: as contactGather eases them, tightEased)
+        kinTouch += select(0.0, 1.0 - smoothstep(0.85, 1.2, dist / (1.0 + ratio)), kin);
         let t = max(select(0.55, 0.35, kin), (dist * dist + 0.64 - r2) / (2.0 * dist) - 0.012);
         let foot = pack2x16float(offset * ((t + select(4.0, 0.0, kin)) / dist));
         if (n < 3u) { o.contact[n] = foot; } else { o.contact2[n - 3u] = foot; }
@@ -7034,7 +7083,11 @@ struct PO {
       }
       // a tight species' cells among their kin fill out to their shared walls: tissue
       if (g.adhesion > ${f(DEFAULT_K.adhMin)}) {
-        o.tile.x = clamp((g.adhesion - view.tightFrom) / view.tightSpan, 0.0, 1.0) * min(1.0, kinTouch);
+        // (eased by contactGather where it keeps the cell's record: a cell losing its last kin neighbor eases to its own
+        // shape rather than snapping)
+        let stE = swayOf(p);
+        let tightK = select(min(1.0, kinTouch), unpack2x16float(stE.ease).x, stE.id == p.id);
+        o.tile.x = clamp((g.adhesion - view.tightFrom) / view.tightSpan, 0.0, 1.0) * tightK;
       }
       o.jelly.x = 1.0 / sqrt(1.0 - 0.7 * min(lost, 0.45));
       extent *= o.jelly.x;
@@ -14273,7 +14326,9 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   let cur = evPool[l];
   if (cur.ev != 0u) {
     var age = eu.simT - cur.startT;
-    if (age < 0.0) { age += SIM_WRAP; }
+    // (eu.simT is the moment drawn, which may step back a little where drawing in between begins or ends)
+    if (age < -0.5 * SIM_WRAP) { age += SIM_WRAP; }
+    age = max(age, 0.0);
     if (age >= cur.dur || age > 10.0) { evPool[l].ev = 0u; }
   }
   workgroupBarrier();
@@ -14453,7 +14508,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
   let e = evPoolR[ii];
   if (e.ev == 0u) { return o; }
   var age = eu.simT - e.startT;
-  if (age < 0.0) { age += SIM_WRAP; }
+  if (age < -0.5 * SIM_WRAP) { age += SIM_WRAP; }
+  age = max(age, 0.0);
   let u = age / max(e.dur, 0.05);
   if (u <= 0.0 || u >= 1.0) { return o; }
 

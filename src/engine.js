@@ -3462,7 +3462,9 @@ class Engine {
       if (mainDetail) rect(0, cam.x, cam.y, W / (2 * cam.ppu), H / (2 * cam.ppu));
       else if (loupeLod) rect(0, loupe.cx, loupe.cy, LOUPE_FIELD * loupe.r / loupe.ppu, LOUPE_FIELD * loupe.r / loupe.ppu);
       if (specLod) rect(1, specimen.cx, specimen.cy, specimen.w / (2 * specimen.ppu), specimen.h / (2 * specimen.ppu));
-      u[16] = gw; u[17] = gh; new Float32Array(u.buffer)[18] = time; new Float32Array(u.buffer)[19] = this.simTime % 4096;
+      // (u[19]: the moment drawn, behind the last step's end when drawn in between: the records' sim-time clocks, a lunge's or a
+      // meal's, run on with the drawing, not by whole steps, so at 0.25x a lunge glides rather than jumping every fourth frame)
+      u[16] = gw; u[17] = gh; new Float32Array(u.buffer)[18] = time; new Float32Array(u.buffer)[19] = (this.simTime + (this._shownLag ?? 0)) % 4096;
       // a share of the grid cells search for contacts each frame, in turn (fx.contactsEvery: half, or a quarter;
       // contactGather), while the cells gathered stay those of the frame before (and the world the same); the rest
       // take back theirs, kept by id and carried through the steps between (touchCarry, over these grid cells; u[11]
@@ -3498,7 +3500,7 @@ class Engine {
         const ef = new Float32Array(this.eventData), eu = new Uint32Array(this.eventData);
         const evReset = this._evGen !== this.worldGeneration ? 1 : 0;
         this._evGen = this.worldGeneration;
-        ef[0] = gw; ef[1] = gh; ef[2] = this.simTime % 4096; ef[3] = time;
+        ef[0] = gw; ef[1] = gh; ef[2] = (this.simTime + (this._shownLag ?? 0)) % 4096; ef[3] = time;
         eu[4] = this._noteAt() >>> 2; eu[5] = evReset; eu[6] = 0; eu[7] = 0;
         d.queue.writeBuffer(this.b.eventU, 0, this.eventData);
         pass.setPipeline(this.cpEventSync);
