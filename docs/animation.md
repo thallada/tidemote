@@ -118,7 +118,12 @@ grow). It used to vanish in a frame and the grain appear at the stone cache's ne
 `CALCIFIED` in its cause bits (any reef grain's are nonzero) and for `CALCIFY_T` (1.4 s of the world's time) is drawn as
 its cell turning to stone (`ghostOf`, how 3; `vsStone` leaves the grain out till then): it stills and clears, its wall
 thickens into a pale mineral shell, crystals glint through it as they form, and it takes on the stone's own color, lit
-as a grain is, settling to the grain's size; its neighbors' walls meet it as they met the cell. It holds that last look
+as a grain is, settling into the grain's form: drawn out along the grain's own axis to its aspect (`calcForm`, from
+`grainReach`: vsPoint's squash, area kept, so a spicule's needle or a pennate valve's boat is met by a cell drawn out
+the same way, a centric valve by a disc) and sized to its area; its neighbors' walls meet it as they met the cell. (An
+outline of the grain's own, each kind's as `mineralSurf` lays it, blended in cellColor, was tried: it widened the
+neck-less cell pipelines on an Adreno 630 by 4-5 registers, the ellipse there by 1.3; the vertex shader's squash costs
+the fragments nothing.) It holds that last look
 until the stone cache shows the grain beneath it (`calcShown`: the oldest of the cache's last lightings drawn once the
 grain was old enough, as a crumbling grain's silt is timed), then fades over `CALCIFY_FADE` (0.4 s) to reveal it.
 

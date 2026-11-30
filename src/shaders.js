@@ -6504,6 +6504,16 @@ fn calcShown(a: f32) -> f32 {
   }
   return shown;
 }
+// The form a calcifying cell settles into, its grain's (grainReach, as vsStone's quad: how far it reaches along its own
+// axis and across it, in its radius): x its axis's angle, y the squash that draws a round cell out to the grain's aspect
+// (cellColor's, area kept), z the radius of a disc of its area over the grain's radius; a ghost settles into it
+// (spriteOf's size, vsPoint's squash), so the grain shown beneath it at the end, a spicule's needle or a valve's disc,
+// fits it rather than a round blob
+fn calcForm(id: u32) -> vec3f {
+  let H = grainSeed(id);
+  let e = max(grainReach(grainKind(id, true, false), H, false) * 0.9, vec2f(0.05));
+  return vec3f(H.x * TAU, 0.5 * log(e.x / e.y), sqrt(e.x * e.y));
+}
 // a calcifying ghost's t as its stages: x how far turned to stone, y how far faded away (ghostOf)
 fn calcStage(t: f32) -> vec2f { return vec2f(min(2.0 * t, 1.0), max(2.0 * t - 1.0, 0.0)); }
 // How far a cell stranded on the drying mud has dried out (0..1): it shrivels, browns and darkens (spriteOf)
@@ -6606,7 +6616,7 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     if (dead) {
       size *= packRoom(gh.pack, size);
       // (calcifying, it settles to its grain's size)
-      if (gh.how == 3u) { size = mix(size, grainRadius(p.id, false) / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
+      if (gh.how == 3u) { size = mix(size, grainRadius(p.id, false) * calcForm(p.id).z / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
       a.fed = gh.fed;
     } else {
       size *= packFit(p, ii, size);
@@ -7009,6 +7019,15 @@ struct PO {
     }
     extent *= (1.0 + 0.3 * pace) * (1.0 + 0.52 * max(abs(o.jelly.z), abs(o.jelly.w))) * exp(length(o.squash.xy) + 0.35 * length(o.morph.zw));
   }
+  if (ghost && gh.how == 3u) {
+    // calcifying: drawn out to its grain's aspect along the grain's axis as it settles (calcForm; the squash compresses
+    // along its axis, so it lies across the grain's when the grain is long, along it when wide)
+    let cf = calcForm(p.id);
+    let sq = cf.y * smoothstep(0.35, 1.0, calcStage(gh.t).x);
+    let ax = vec2f(cos(cf.x), sin(cf.x));
+    o.squash = vec4f(select(vec2f(-ax.y, ax.x), ax, sq < 0.0) * abs(sq), o.squash.zw);
+    extent = max(extent, 1.35 * exp(abs(sq)));
+  }
   if (ghost) {
     // room for the husk it becomes, scalded membrane blebs, and lytic cytoplasmic rupture
     extent = max(extent, 1.35 * max(view.pointSize * 0.62, 0.9) / px);
@@ -7177,7 +7196,7 @@ struct PO {
           otherKind = gh.kind;
           let gs = genomes[gh.kind].size * (1.0 - 0.12 * f32(gh.role));
           var gr = gs * packRoom(gh.pack, gs);
-          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
+          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) * calcForm(other.id).z / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
           ratio = view.pointSize * gr * keep / px;
         }
         let offset = wrapd(select(drawnPos(other), other.pos, isStone) - at) * view.ppu / px;
