@@ -176,6 +176,18 @@ world or after its growth). Swim lab (12-cell filament and 20-cell tree, five ge
 most within 2%, the extremes 0.41 to 0.46 and 0.24 to 0.21 units/s, none broken. Gates read the same at 1/60 s
 steps and 6 ticks.
 
+### Still pairs that would not part (2026-11-30)
+
+The same failure in a body that does not beat: a still tree's mother and daughter (Cedreorn skoughithum, a
+producer with a holdfast, advect 0.11) sat nearly on top of each other, 15 of 531 of its bonded pairs overlapped for
+all of 10 s in the reported world. `lifeMain`'s tissue blend (each cell taking on `tissue` × dt of its partners'
+mean velocity) read their velocity from the step's start, before the tick's drag, and blended it into this cell's
+after drag: at a holdfast's drag a cell keeps about 15% of its speed a tick, so of contact's parting push each kept
+0.8 × 0.15 of its own and took 0.2 of its partner's, the other way, and the pair drew together. `holdfast` 1 (0
+pairs) or `tissue` 0 (0) parted them; `growStiff`, `beatMix`, `bodyHold` and `treeBond` did not. Its partners'
+velocity is now taken after the tick's drag (`vP * fr0`; a coarse step drags the partners' carried velocity each
+tick too). No pair stays overlapped.
+
 ### A beat at will (2026-11-23)
 
 Before, every body of a beating species beat all the time at its genes' amplitude, so a whole species

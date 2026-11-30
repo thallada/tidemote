@@ -1528,11 +1528,17 @@ ${w ? `  if (sub) { bondF += bendOn(i, gr) * ${f(K.growStiff)}; mSwim = select(n
       // the step's start, a pair swung past each other each step: 1 - 2a a tick, compounded -0.5 at 6
       // ticks, where 1/60 s steps leave 0.05). Taken as two bodies sharing momentum, as contactMain's
       // viscosity: their center keeps its velocity and the relative velocity decays by 1 - a (1 + 1/n).
+      // Its partners' motion as this tick's drag leaves it, as this cell's own is: blended with their velocity from
+      // the step's start, before drag, an anchored pair (a holdfast keeps some 15% of its speed a tick) pressed together
+      // took on each other's push in full while their own was all but gone, and contact's parting came out drawing them
+      // together: a mother and daughter of a still tree sat on top of each other (as beatPull's blend once did a
+      // beating tree's, docs/growth.md, Pairs that would not part).
       if (coarse) {
+        vT *= fr0;
         let c = (vel + vT * nP) / (1.0 + nP);
         let u = (vel - vT) * max(0.0, 1.0 - a * (1.0 + 1.0 / nP));
         vel = c + u * (nP / (1.0 + nP)); vT = c - u / (1.0 + nP);
-      } else { vel = mix(vel, vP, a); }
+      } else { vel = mix(vel, vP * fr0, a); }
     }
     // stone is solid to everything but the calcifiers that build it, which settle on their own reef
     vel += ${F('stoneF')} * (${f(K.stoneWall)} * (1.0 - g.calcify) * h);
