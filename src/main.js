@@ -6957,6 +6957,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         paused: state.paused || !step.steps,
         simDt: step.dt,
         steps: step.steps,
+        // the cells' own motion (flagella, shapes, insides) at the world's pace: still while paused (Engine._animTick)
+        animRate: state.paused ? 0 : state.phase === 'running' ? state.speed : 1,
         time: now / 1000,
         dpr,
         selId: sel ? sel.id : NONE,

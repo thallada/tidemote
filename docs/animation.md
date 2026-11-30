@@ -61,6 +61,18 @@ darkfield ribbon pass (`vsFlagellum` / `fsFlagellum`), supporting single and twi
 - **Metachronal cilia:** peripheral cilia in `cellColor` modulate beat amplitude and wave speed with
   swimming pace, turning, and thermal torpor.
 
+## The motion's clock: the world's pace
+
+A cell's own motion runs on a clock of its own, `Engine.animTime` (`_animTick`), not on real time: the page
+gives each frame the world's speed (`animRate`: 0 while paused), eased over a tenth of a second and capped at
+`ANIM_RATE_MAX` (4x; faster, a beat only blurs). Flagella beat on it (`FlagU.anim`; a paused one is held
+mid-beat, not started afresh), cell shapes flow, cilia beat, insides stream, cells pulse and bonds and jelly
+stream on it (`view.anim`), and `contactGather`'s shape springs (heading, bend, squash, pear, the follow-through)
+step by real time times that rate (`dtA`), so a paused cell holds its pose and a slowed one moves slowly. Real
+time (`view.time`) stays for what belongs to the viewer: a selection's pulse, a new species' sparkle, the
+dither, the water's murk, and whether a record is fresh. Paused, two frames 0.5 s apart differ only by the
+water's noise.
+
 ## Procedural interaction and death mechanics
 
 `EVENT_WGSL` (`eventSync` + `vsEvent` / `fsEvent`) reads the observational in-view `NOTE_*` event ring in

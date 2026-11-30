@@ -5346,15 +5346,19 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       let fw = unpack2x16float(was.faceW);
       faceOmega = fw.x;
       paceEased = fw.y;
-      if (dt > 0.0) {
-        pack = select(mix(was.pack, pack, 1.0 - exp(-dt / 0.3)), was.pack, birth);
+      // the springs of its shape keep the world's pace (dtA: real time at the cells' motion's rate, Engine._animTick:
+      // none while paused, so a paused cell holds its pose); whether a record is fresh stays in real time (dt)
+      // (at most 0.5 s, fifteen substeps of 1/30: a hitch at 4x would take the springs past stable)
+      let dtA = min(dt * bitcast<f32>(views.count[0].z), 0.5);
+      if (dtA > 0.0) {
+        pack = select(mix(was.pack, pack, 1.0 - exp(-dtA / 0.3)), was.pack, birth);
         let prev = unpack2x16float(was.vel);
         let prevRaw = unpack2x16float(was.rawVel);
-        vel = mix(prev, p.vel, 1.0 - exp(-dt / 0.065));
+        vel = mix(prev, p.vel, 1.0 - exp(-dtA / 0.065));
         let speed = length(vel);
         let speedR = speed / max(radius, 1e-4);
         let targetPace = 1.0 - exp(-speedR * 0.25);
-        paceEased = mix(paceEased, targetPace, 1.0 - exp(-dt / 0.11));
+        paceEased = mix(paceEased, targetPace, 1.0 - exp(-dtA / 0.11));
 
         // Second-order angular spring for heading: smooth rotational inertia with organic follow-through
         let faceAng0 = atan2z(face.y, face.x);
@@ -5376,8 +5380,8 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         let angC = 2.0 * 0.78 * sqrt(angK);
         // Unsmoothed velocity impulse catches crisp bounces, knocks and sudden target reversals
         let dvRaw = (p.vel - prevRaw) / max(radius, 1e-4);
-        let dvSmooth = (vel - prev) / (dt * max(radius, 1e-4));
-        let dv = dvSmooth * 0.55 + (dvRaw / max(dt, 0.012)) * 0.45;
+        let dvSmooth = (vel - prev) / (dtA * max(radius, 1e-4));
+        let dv = dvSmooth * 0.55 + (dvRaw / max(dtA, 0.012)) * 0.45;
         let knock = length(dv);
         let axis2 = 2.0 * atan2z(dv.y, dv.x);
         let push = (0.28 * compliance) * (1.0 - exp(-knock / 48.0)) * vec2f(cos(axis2), sin(axis2));
@@ -5389,14 +5393,14 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         // (zero lag during steady swimming; disabled for bonded cells so tissue walls never separate)
         let dvWorld = prevRaw - p.vel;
         let freeK = select(1.0, 0.15, bonded);
-        let kick = clamp(length(dvWorld), 0.0, 3.0 * radius / max(dt, 0.016));
+        let kick = clamp(length(dvWorld), 0.0, 3.0 * radius / max(dtA, 0.016));
         if (kick > 1e-4 && freeK > 0.0) {
           visVel += (dvWorld / max(length(dvWorld), 1e-6)) * (kick * 0.24 * freeK);
         }
 
         // Sub-stepped semi-implicit Euler (<= 1/30 s) keeps all second-order springs unconditionally stable
-        let subs = min(ceil(dt * 30.0), 15.0);
-        let hs = dt / subs;
+        let subs = min(ceil(dtA * 30.0), 15.0);
+        let hs = dtA / subs;
         var ang = faceAng0;
         let velAng = aimAng;
         let angDriveK = angK * (0.25 + 0.75 * turnDrive);
@@ -5722,6 +5726,9 @@ struct View {
   // the simulation's clock (sim.time) at the last step's end, and the moment drawn against it (0 or less: drawn between
   // steps), for a jelly's burst drawn smoothly between its clock's counts (tearDrawn)
   simT: f32, shownLag: f32,
+  // the cells' own motion's clock (Engine._animTick): their shapes' flow, insides, cilia and bonds' streaming keep the
+  // world's pace on it (still while paused, up to 4x); view.time stays the real time (pulses, freshness, dither)
+  anim: f32,
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> parts: array<Particle>;
@@ -6147,11 +6154,11 @@ fn shapeBake(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid
   textureStore(shapeOut, tile * SHAPE_TILE + x, clamp(sd, vec4f(-1.0), vec4f(1.0)));
   if (all(x == vec2u(0u))) { textureStore(shapePlanOut, tile, vec4u(plans, 0u, 0u, 0u)); }
 }
-// bodySD(q, plan, s, view.time) of a cell of kind, from its tile: past the tile's edge, the edge's plus the way out
+// bodySD(q, plan, s, view.anim) of a cell of kind, from its tile: past the tile's edge, the edge's plus the way out
 fn shapeAt(q: vec2f, kind: u32, plan: u32, s: vec2f) -> f32 {
   var p = q;
   if (plan == 0u || plan > 11u) {
-    let turn = view.time * 0.23 / (3.0 + floor(s.x * 3.0));
+    let turn = view.anim * 0.23 / (3.0 + floor(s.x * 3.0));
     let cs = vec2f(cos(turn), sin(turn));
     p = vec2f(q.x * cs.x - q.y * cs.y, q.x * cs.y + q.y * cs.x);
   }
@@ -6197,22 +6204,22 @@ fn cellOutline(uv: vec2f, dir: vec2f, radius: f32, seed: f32,
   motion.x += pear.y * 0.24 * (motion.y * motion.y - 0.25);
   // Area-preserving shears, with each cell's own phase (held where it lies still).
   let give = 1.0 - traits.z * 0.7;
-  let flowing = seed * TAU + view.time * (0.20 + traits.y * 0.18) * give;
+  let flowing = seed * TAU + view.anim * (0.20 + traits.y * 0.18) * give;
   let held = seed * TAU;
   var q = motion;
   let shearA = mix(0.055, 0.088, give);
   q.x += shearA * mix(sin(q.y * 3.8 + flowing), sin(q.y * 3.8 + held), rest.x) + (s.y - 0.5) * 0.18 * q.y;
   q.y += (shearA * 0.88) * mix(sin(q.x * 4.2 + flowing * 1.3), sin(q.x * 4.2 + held * 1.3), rest.x);
   // and a moving one ripples, a wave running back along its body and growing toward the rear
-  q.y += pc * 0.085 * give * sin(q.x * 4.2 + seed * 40.0 + view.time * 5.0) * (0.3 + 0.7 * smoothstep(0.5, -0.8, q.x));
+  q.y += pc * 0.085 * give * sin(q.x * 4.2 + seed * 40.0 + view.anim * 5.0) * (0.3 + 0.7 * smoothstep(0.5, -0.8, q.x));
   let a = atan2z(q.y, q.x);
-  let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.time * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
+  let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.anim * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
   // (teeth only where fine detail shows: elsewhere their pow was taken to be multiplied by 0)
   let fl = select(fineLOD(radius), 0.0, SMALL);
   var teeth = 0.0;
   if (fl > 0.0) { teeth = traits.w * fl * 0.018 * pow(max(0.0, cos(a * 17.0 + seed * 11.0)), 6.0); }
   var sd = 0.0;
-  if (SHAPE_ATLAS) { sd = shapeAt(q, kind, shape, s); } else { sd = bodySD(q, shape, s, view.time, traits.z); }
+  if (SHAPE_ATLAS) { sd = shapeAt(q, kind, shape, s); } else { sd = bodySD(q, shape, s, view.anim, traits.z); }
   if (rest.y > 0.0) { sd = mix(sd, length(q) - sqrt(bodyArea(shape, s)), 0.9 * smoothstep(0.0, 1.0, rest.y)); }
   return CellOutline(sd - ripple - teeth * (1.0 - rest.y), q);
 }
@@ -6477,7 +6484,7 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     let warmth = ${shownWarmth('waterTempAt(p.pos)', 'g', 'it')};
     let th = ${shownThermal('g', 'warmth')};
     // a torpid cell's pulse stops and it dims, cold blue
-    if (!th.torpid) { b *= 1.0 + (1.0 - sleep) * (1.0 - select(0.0, gh.t, dead)) * g.pulse * 0.6 * sin(view.time * (0.8 + g.pulse * 4.0) + f32(p.id % 1024u) * 0.37); }
+    if (!th.torpid) { b *= 1.0 + (1.0 - sleep) * (1.0 - select(0.0, gh.t, dead)) * g.pulse * 0.6 * sin(view.anim * (0.8 + g.pulse * 4.0) + f32(p.id % 1024u) * 0.37); }
     // a birth (or a waking) flashes, seen from afar; up close a newborn is seen budding and growing
     // instead, with a soft glow, and a cell waking from a cyst does not flash
     if (!dead && (cause == 9u || cause == WOKE)) { b *= 1.0 + max(0.0, 1.0 - p.age * 2.5) * mix(BIRTH_FLASH, select(0.0, 0.35, a.born), select(0.0, close, a.seen)); }
@@ -7772,7 +7779,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       if (abs(sd) < 0.13) {
         if (insides > 0.5 && i.geom.x > 6.0) {
           let suRim = pcgHash(p.id ^ 0x517cc1b7u);
-          let rip = vec2f(sin(view.time * 0.42 + seed * TAU), cos(view.time * 0.37 - seed * TAU)) * (0.08 * calmRim);
+          let rip = vec2f(sin(view.anim * 0.42 + seed * TAU), cos(view.anim * 0.37 - seed * TAU)) * (0.08 * calmRim);
           let mn = dfNoise4(q * 3.8 + rip, suRim);
           along = clamp(0.24 + 0.98 * mn.r + 0.24 * (mn.a - 0.5), 0.10, 1.38);
           microBead = mn.a;
@@ -7830,7 +7837,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       if (rpx < 7.5) {
         let shareS = max(haze - bodyFloor, 0.0) * given;
         let cphS = seed * TAU;
-        let qS = gq * 2.6 + vec2f(sin(view.time * 0.55 + cphS), cos(view.time * 0.48 - cphS)) * (0.18 * calm);
+        let qS = gq * 2.6 + vec2f(sin(view.anim * 0.55 + cphS), cos(view.anim * 0.48 - cphS)) * (0.18 * calm);
         let nS = dfValNoise(qS + vec2f(seed * 9.0, seed * 17.0), su);
         let hollow = mix(0.72, 1.34, rho2 * 0.55 + 0.45 * nS);
         let hznS = dim * (haze - shareS) * hollow;
@@ -7872,7 +7879,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let crA = cos(cph); let srA = sin(cph);
         let qRot = vec2f(gq.x * crA - gq.y * srA, gq.x * srA + gq.y * crA);
         let lightRot = vec2f(TO_LIGHT.x * crA - TO_LIGHT.y * srA, TO_LIGHT.x * srA + TO_LIGHT.y * crA);
-        let tSim = view.time * (0.10 + 0.90 * coldSlow);
+        let tSim = view.anim * (0.10 + 0.90 * coldSlow);
         let s8 = sin(tSim * 0.58 + cph);
         let c8 = cos(tSim * 0.58 + cph);
         let swAng = (0.42 * metab * s8 + 0.30 * mealAmt * cos(tSim * 2.1 + cph)) * (1.0 - rho);
@@ -8085,7 +8092,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             }
           }
           if (photo > 0.15 && sunV > 0.05) {
-            let caustS = 0.5 + 0.5 * sin(view.time * 2.2 + cph + qRot.x * 6.0 - qRot.y * 5.0);
+            let caustS = 0.5 + 0.5 * sin(view.anim * 2.2 + cph + qRot.x * 6.0 - qRot.y * 5.0);
             let pGlow = photo * sunV * (0.16 * nClump + 0.16 * caustS) * evK;
             lc += pGlow * 0.68;
             extraRgb += vec3f(1.00, 0.95, 0.72) * pGlow * 0.24;
@@ -8112,7 +8119,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             extraRgb += vec3f(0.84, 0.95, 1.00) * (max(novel, isNewborn * 0.55) * exp(-rho2 * 3.0) * (0.45 + 0.75 * nClump) * 0.32 + nucG) * inside;
           }
           if (i.tile.x > 0.15 && pressed > -0.18) {
-            let kinBand = smoothstep(-0.18, -0.01, pressed) * (0.55 + 0.45 * sin(view.time * 0.9 + cph));
+            let kinBand = smoothstep(-0.18, -0.01, pressed) * (0.55 + 0.45 * sin(view.anim * 0.9 + cph));
             extraRgb += vec3f(1.00, 0.93, 0.72) * i.tile.x * kinBand * nClump * inside * 0.24;
           }
         }
@@ -8125,7 +8132,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let pcCilia = max(pace, 0.0);
       let ciliaTempo = mix(0.72, 1.38, fract(seed * 7.31));
       let ciliaSpeed = (0.55 + 4.8 * pcCilia) * ciliaTempo * (1.0 - 0.82 * i.tile.z);
-      let beat = view.time * ciliaSpeed + seed * TAU;
+      let beat = view.anim * ciliaSpeed + seed * TAU;
       let flank = select(-1.0, 1.0, sin(a) >= 0.0);
       // Metachronal ciliary waves sweep rearward along both flanks, faster on the outer edge of turns
       let mWave = a * 23.0 + sin(a * 5.0 - beat * flank) + bend.x * 2.2 * sin(a);
@@ -8569,7 +8576,7 @@ fn bondReach(e: BondEnds, ways: vec4f) -> vec2f {
     let mm = max(length(m), 0.05);
     let plan = choosePlan(g, roleOf(c.info));
     var r = 0.6;
-    for (var k = 0u; k < 2u; k++) { r = clamp(r - bodySD(m * r, plan, s, view.time, g.calcify) / mm, 0.15, 1.6); }
+    for (var k = 0u; k < 2u; k++) { r = clamp(r - bodySD(m * r, plan, s, view.anim, g.calcify) / mm, 0.15, 1.6); }
     if (j == 0u) { reach.x = r * rpx / view.ppu; } else { reach.y = r * rpx / view.ppu; }
   }
   return reach;
@@ -8959,8 +8966,8 @@ fn bondVtxNet(s: BondSeg) -> BondLook {
 }
 // a strand's slow wave across itself (-1..1 times its amplitude), pinned at its ends: t the way along, h a hash
 fn netWave(t: f32, h: f32) -> f32 {
-  return sin(3.14159265 * t) * (0.65 * sin(TAU * t * (1.0 + 1.5 * h) + h * 30.0 + view.time * 0.3)
-    + 0.35 * sin(TAU * t * (2.3 + h) + h * 11.0 - view.time * 0.21));
+  return sin(3.14159265 * t) * (0.65 * sin(TAU * t * (1.0 + 1.5 * h) + h * 30.0 + view.anim * 0.3)
+    + 0.35 * sin(TAU * t * (2.3 + h) + h * 11.0 - view.anim * 0.21));
 }
 @vertex fn vsBridge(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> BO {
   var o: BO;
@@ -9047,9 +9054,9 @@ fn netWave(t: f32, h: f32) -> f32 {
     let dirF = select(-1.0, 1.0, fl >= 0.0);
     let spd = 0.45 + 2.5 * absF;
     let wA = i.along.y;
-    let ph1 = wA * 23.0 - dirF * spd * view.time + i.flow.z * TAU;
-    let ph2 = wA * 37.3 - dirF * (spd * 1.18) * view.time + i.flow.z * 19.3;
-    let ph3 = wA * 61.7 - dirF * (spd * 0.87) * view.time + i.flow.z * 41.1;
+    let ph1 = wA * 23.0 - dirF * spd * view.anim + i.flow.z * TAU;
+    let ph2 = wA * 37.3 - dirF * (spd * 1.18) * view.anim + i.flow.z * 19.3;
+    let ph3 = wA * 61.7 - dirF * (spd * 0.87) * view.anim + i.flow.z * 41.1;
     let s1 = sin(ph1); let c1 = cos(ph1);
     let s2 = sin(ph2); let c2 = cos(ph2);
     let s3 = sin(ph3);
@@ -9100,14 +9107,14 @@ fn bondFragBridge(i: BO) -> vec4f {
     let flare = mix(pinch, BRIDGE_FLARE * ends, neck);
     // (living, so never even: each side its own flare by the pair's hash, its edge flowing slowly along it)
     let way = sign(ys);
-    let flow = 1.0 + 0.25 * sin(x / max(0.22 * ends, 1.0) + h * 40.0 + way * 1.9 - view.time * 0.35)
-      + 0.1 * sin(x / max(0.08 * ends, 1.0) + h * 13.0 - way * 0.7 + view.time * 0.2);
+    let flow = 1.0 + 0.25 * sin(x / max(0.22 * ends, 1.0) + h * 40.0 + way * 1.9 - view.anim * 0.35)
+      + 0.1 * sin(x / max(0.08 * ends, 1.0) + h * 13.0 - way * 0.7 + view.anim * 0.2);
     let w = (pinch + (flare - pinch) * exp(-max(d, 0.0) / (BRIDGE_REACH * ends))) * (1.0 + 0.3 * (fract(h * 7.3) * 2.0 - 1.0) * way) * flow;
     let soft = max(0.5, 0.25 * w);
     let inside = (1.0 - smoothstep(w - soft, w + 0.5, y)) * smoothstep(-0.4 * ends, -0.1 * ends, d) * neck;
     let rim = smoothstep(w - 2.0 * soft, w - 0.3, y);
     let lit = 0.35 + 0.65 * sqr(max(dot(i.across * sign(i.side), TO_LIGHT), 0.0));
-    let stream = 1.0 + 0.5 * cellGrain(vec2f((x - view.time * 0.4 * ends) / max(0.12 * ends, 1.0), y / max(0.12 * ends, 1.0)), 7u);
+    let stream = 1.0 + 0.5 * cellGrain(vec2f((x - view.anim * 0.4 * ends) / max(0.12 * ends, 1.0), y / max(0.12 * ends, 1.0)), 7u);
     c += (bridgeTint(i.col) * (BRIDGE_RIM * rim * lit) + i.col * (BRIDGE_BODY * stream * (1.0 - rim))) * (view.pointGain * inside);
     cover = 0.22 * inside * lod;
   }
@@ -9216,7 +9223,7 @@ fn bondFragNet(i: BO) -> vec4f {
     let kh = renderHash(u32(h * 8388608.0) ^ (k * 0x85ebca6bu));
     let way = select(-1.0, 1.0, (k & 1u) == 0u);
     // the train's clock: a burst (under half of each beat), then a rest
-    let beat = view.time * (0.35 + 0.4 * kh) + kh * 7.0;
+    let beat = view.anim * (0.35 + 0.4 * kh) + kh * 7.0;
     let moved = (floor(beat) + smoothstep(0.0, 0.45, fract(beat))) * NET_STEP * way;
     let u = (i.along.y - moved) / NET_SPACING;
     let cell = floor(u);
@@ -9619,7 +9626,7 @@ fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx:
   let mp = wp - disp;
   // Rotated non-commensurate second octave breaks any tile periodicity in milkiness, fibrils, and rim undulation
   let rotM = mat2x2f(0.80, -0.60, 0.60, 0.80);
-  let drift = vec2f(sin(view.time * 0.14), cos(view.time * 0.11)) * 0.012;
+  let drift = vec2f(sin(view.anim * 0.14), cos(view.anim * 0.11)) * 0.012;
   let n0 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, mp * 0.85 + drift, 0.0);
   let warp = (n0.gb - 0.5) * 0.095;
   let n1 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, (rotM * mp) * 2.13 + warp - drift * 0.6, 0.0);
@@ -9686,8 +9693,8 @@ fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx:
       let speckMask = smoothstep(3.5, 13.0, sOrg) * smoothstep(210.0, 480.0, view.ppu);
       if (speckMask > 0.005) {
         let mpW = mp + warp * 0.28;
-        speckFine = jellySpeckLayer(mpW, 26.0, view.time, 0x9e3779b9u, 0.30, 1.05, view.ppu) * speckMask;
-        speckSoft = jellySpeckLayer(rotM * mpW, 12.5, view.time * 0.65, 0x517cc1b7u, 0.16, 2.5, view.ppu) * speckMask;
+        speckFine = jellySpeckLayer(mpW, 26.0, view.anim, 0x9e3779b9u, 0.30, 1.05, view.ppu) * speckMask;
+        speckSoft = jellySpeckLayer(rotM * mpW, 12.5, view.anim * 0.65, 0x517cc1b7u, 0.16, 2.5, view.ppu) * speckMask;
       }
 
       hairline = (0.19 * line + 0.042 * lamina) * lit;
@@ -13803,6 +13810,7 @@ struct FlagU {
   waves: array<vec4f, 4>,
   wavePh: vec4f,
   weather: vec4f, // x: current gain, y: flow scale, z: simClockT, w: viewPointSize
+  anim: vec4f, // x: the cells' own motion's clock (Engine._animTick): a flagellum beats at the world's pace
 };
 struct Flagellum {
   id: u32, time: f32, phase: f32, effort: f32,
@@ -13881,7 +13889,9 @@ fn flagWrap(d: vec2f, world: vec2f) -> vec2f { return d - world * round(d / worl
 fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) l: u32) {
   let r = flagCellRange(wg);
   let world = vec2f(fu.grid.xy);
-  let now = bitcast<f32>(fu.grid.z);
+  // now: the motion's clock, which stands still while the world is paused; rt: real time, which the sway records keep
+  let now = fu.anim.x;
+  let rt = bitcast<f32>(fu.grid.z);
   for (var i = r.x + l; i < r.y; i += 64u) {
     let p = parts[i];
     if (p.kind < FIRST_LIFE) { continue; }
@@ -13908,7 +13918,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let amoeboidShape = shapeCls == 0u || shapeCls == 2u || shapeCls == 3u;
     if ((spHash % 10u) < 3u || (amoeboidShape && effSwim < 0.85)) { continue; }
     let st = flagSwayAt(p.id);
-    let hasSt = st.id == p.id && abs(fract((now - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
+    let hasSt = st.id == p.id && abs(fract((rt - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
     let sleep = select(0.0, unpack2x16float(st.sleep).x, hasSt);
     if (sleep > 0.92) { continue; }
 
@@ -13940,7 +13950,8 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let was = flagella[slot];
     var dt = now - was.time;
     if (dt < 0.0) { dt += SIM_WRAP; }
-    let fresh = was.id != p.id || dt <= 0.0 || dt > 0.45;
+    // (paused, the clock stands: dt 0 holds the flagellum as it was, mid-beat)
+    let fresh = was.id != p.id || dt > 0.45;
 
     var nodes: array<vec2f, 6>;
     nodes[0] = vec2f(0.0);
@@ -13969,7 +13980,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 
       // Low-Reynolds-number elastohydrodynamic update (RFT anisotropic drag + water current advection + active wave)
       let subs = min(ceil(dt * 60.0), 4.0);
-      let hs = dt / subs;
+      let hs = dt / max(subs, 1.0);
       let waveK = 1.25 + 0.45 * (f32((spHash >> 16u) & 255u) / 255.0);
       let baseAng = atan2z(-dir.y, -dir.x);
       let fluidBase = flagFlowAt(rootPos, now);

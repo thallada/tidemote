@@ -107,6 +107,8 @@ const FLOOR_MS = 2;
 
 // the real-time clock's period on the GPU (= SIM_WRAP in ANIM_WGSL, which the sway pass corrects for)
 const REAL_WRAP = 4096;
+// the fastest the cells' own motion runs, in times real time (_animTick)
+const ANIM_RATE_MAX = 4;
 
 // The draw's view uniforms (struct View in DRAW_WGSL) into data (VIEW_BYTES): the view (cam, its size in pixels W × H,
 // dpr, the real time, the selected cell, whether cells show their insides, culled, splat, lit, split) and the world it shows
@@ -114,7 +116,7 @@ const REAL_WRAP = 4096;
 // water's light, the sky, the simulated clock, the hand's lamp; crumble: how long ago in sim time the stone cache the view is
 // served from was drawn and lit, its last eight lightings newest first, for grains crumbling, crumbleAt; none where stone is
 // drawn every frame; bond: the kind every bond is drawn as, K.bondLook). Engine._writeView, and the card page's studio.
-export function viewWords(data, K, { cam, W, H, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w) {
+export function viewWords(data, K, { cam, W, H, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w) {
   const ppu = cam.ppu;
   // a cell keeps one world size at every zoom, so zooming in only resolves it
   const pointSize = Math.max(1.1 * dpr, 0.085 * ppu);
@@ -158,6 +160,8 @@ export function viewWords(data, K, { cam, W, H, dpr, time, selId, detail = true,
   // the simulation's clock at the last step's end (sim.time), and the moment drawn against it (a jelly's burst drawn
   // smoothly between its clock's counts: tearDrawn)
   v[80] = w.simT ?? 0; v[81] = w.shownLag ?? 0;
+  // the cells' own motion's clock (Engine._animTick; real time where none is kept)
+  v[82] = anim;
 }
 
 /** Seamless 64x64 RGBA8 tileable noise (R: N1, GB: analytical 2D gradient of N1, A: N2) for DRAW_WGSL cell interiors. */
@@ -471,11 +475,11 @@ class Engine {
     // physics-based low-Reynolds-number flagella (compute solver + tapered Catmull-Rom ribbon pass)
     this.flagModule = shader({ code: FLAGELLA_WGSL, label: 'flagella' });
     this.cpFlagella = cPipe({ layout: 'auto', compute: { module: this.flagModule, entryPoint: 'flagellaStep' }, label: 'flagellaStep' });
-    b.flagU = d.createBuffer({ size: 176, usage: U.UNIFORM | U.COPY_DST });
+    b.flagU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST });
     b.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
     b.flagList = d.createBuffer({ size: FLAG_MAX_DRAW * 16, usage: U.STORAGE });
     b.flagArgs = d.createBuffer({ size: 16, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
-    this.flagData = new ArrayBuffer(176);
+    this.flagData = new ArrayBuffer(192);
     this._flagOn = false;
     this._flagGen = -1;
     // procedural biological interaction & death FX (EVENT_WGSL: reads in-view ledger events, injects Sway impulses, draws darkfield FX)
@@ -2479,8 +2483,9 @@ class Engine {
    * 1) and finished before the next frame's (or by _finishHalf, before anything else reads or steps the world), so
    * each frame holds about half its GPU time; both frames draw the last finished step (docs/fast-forward.md, Split).
    */
-  frame({ target = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps = 1, time = 0, dpr = 1, selId = 0xffffffff, loupe = null, specimen = null, hold = null, split = false }) {
+  frame({ target = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps = 1, time = 0, dpr = 1, selId = 0xffffffff, loupe = null, specimen = null, hold = null, split = false, animRate = null }) {
     const d = this.device;
+    this._animTick(time, animRate ?? (paused ? 0 : 1));
     const generation = this.worldGeneration;
     const b = this.b;
     const N = this.count;
@@ -3069,7 +3074,7 @@ class Engine {
   // detail: resolve cells as they grow on screen (false keeps the distant sprite at every zoom)
   _writeView(buf, data, cam, W, H, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble, trails = 0) {
     const clk = this._clock();
-    viewWords(data, this.K, { cam, W, H, dpr, time, selId, detail, culled, splat, lit, split, crumble, trails }, {
+    viewWords(data, this.K, { cam, W, H, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails }, {
       grid: this.grid, exposure: this.settings.exposure, focus: this.focus, level: this.K.pond ? this.level : 1,
       interiors: this.fx.interiors, tide: this.tide, tidePh: clk.tidePh, season: this.season, ambient: this.ambient,
       sky: this.K.pond ? this.sky : 1, t: clk.t, hand: this.hand, wraps: Math.floor(this.simTime / SIM_CLOCK), simT: clk.t, shownLag: this._shownLag ?? 0 });
@@ -3303,6 +3308,18 @@ class Engine {
     }
     return this._murk.o.flatMap(([ox, oy]) => [wrap(cam.x + ox, gw), wrap(cam.y + oy, gh)]).concat([0, 0]);
   }
+  // The cells' own motion (their shapes' flow, their insides, cilia, flagella, bonds' streaming: view.anim, FlagU.anim)
+  // runs on a clock of its own that keeps the world's pace: still while it is paused, slower below 1x, faster above,
+  // up to ANIM_RATE_MAX (beyond, a beat would only blur). rate: the world's speed (the page's; 0 paused); eased over
+  // a tenth of a second so a change of speed bends the beat rather than jerking it. Wraps as real time does.
+  _animTick(realT, rate) {
+    const dt = this._animAt == null ? 0 : Math.min(0.1, Math.max(0, realT - this._animAt));
+    this._animAt = realT;
+    const want = Math.min(ANIM_RATE_MAX, Math.max(0, rate));
+    this._animRate = this._animRate == null ? want : want + (this._animRate - want) * Math.exp(-dt / 0.1);
+    if (this._animRate < 1e-3 && want === 0) this._animRate = 0;
+    this.animTime = ((this.animTime ?? 0) + dt * this._animRate) % REAL_WRAP;
+  }
   _render(enc, { target, cam, time: realT, dpr, selId, loupe, specimen, tsBegin, tsEnd }) {
     const d = this.device;
     this._fadeFx(realT);
@@ -3456,6 +3473,8 @@ class Engine {
       u[3] = key === this._gatherKey ? this.fx.contactsEvery : 0;
       u[11] = this._gatherT ?? 0;
       this._gatherKey = key; this._gatherT = u[18];
+      // (count[0].z: the rate the cells' own motion runs at, which contactGather's shape springs keep; outside the key)
+      new Float32Array(u.buffer)[10] = this._animRate ?? 1;
       this._carry = [Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1];
       d.queue.writeBuffer(this.b.inbondU, 0, u);
       const maxPs = Math.max(mainDetail ? ps : 0, loupeLod ? new Float32Array(this.viewDataL)[7] : 0, specLod ? new Float32Array(this.viewDataS)[7] : 0);
@@ -3494,7 +3513,7 @@ class Engine {
         fi.set(u, 0);
         ff.set(this.waves, 20);
         ff.set(clk.wavePh, 36);
-        ff[40] = this.turb; ff[41] = this.K.flow; ff[42] = clk.t; ff[43] = maxPs;
+        ff[40] = this.turb; ff[41] = this.K.flow; ff[42] = clk.t; ff[43] = maxPs; ff[44] = this.animTime ?? time;
         d.queue.writeBuffer(this.b.flagU, 0, this.flagData);
         d.queue.writeBuffer(this.b.flagArgs, 0, new Uint32Array([26, 0, 0, 0]));
         pass.setPipeline(this.cpFlagella);
