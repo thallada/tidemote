@@ -138,7 +138,9 @@ thick soft glow, which read as clay or plastic. So (the membrane and the dark bo
   table per plan at 8 and 18 pixels, calibrated by the render test; vsPoint packs it above the area it hands the
   fragment, `geom.y`, so no fragment switches on the plan). The light holds as cells resolve: within 15% of the distant
   sprite for every plan up to 18 px.
-- A small cell is a bright ring round a dark middle. From 2.8 px a radius to 7 the line takes the body's light until
+- A cell just resolved from its sprite is a bright ring round a dark middle, and gives its light back to its fill by 7 px
+  a radius (`ring`, 2026-11-30: held to the insides, a mat at a middle zoom read dark inside bright rims, unlike its
+  color from afar or up close; the user asked for the real color there). Up to then the line takes the body's light until
   the body is down to its floor (0.2 of the even fill unpigmented, 0.3 pigmented), its share of the whole by the plan's
   outline again (`bodyEdge`, recalibrated for it by the render test's ratios at 8 and 18 px), so the light holds
   exactly while the body darkens. While the cell is small the line is mostly the species' own color (85%), turning to

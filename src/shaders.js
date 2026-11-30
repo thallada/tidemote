@@ -7925,7 +7925,10 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let edge = mix(e8, code - 64.0 * e8, smoothstep(8.0, 18.0, i.geom.x)) * 0.04;
       let closeMem = smoothstep(14.0, 38.0, i.geom.x) * insides;
       let take = RIM_TAKE * edge * wm * rimType * (1.0 + closeMem * (0.14 + 0.18 * wallStiff));
-      let ring = (1.0 - bodyFloor) * smoothstep(2.8, 7.0, i.geom.x) * (1.0 - given);
+      // (a cell a few pixels across, just resolved from its sprite, is mostly its ring of light, as a darkfield shows it; the
+      // ring hands its light back to the fill by 7 px, where the cell is seen whole, so a mat at a middle zoom keeps its
+      // color rather than going dark inside bright rims between the sprites' look and the insides')
+      let ring = (1.0 - bodyFloor) * smoothstep(2.8, 3.5, i.geom.x) * (1.0 - smoothstep(3.5, 7.0, i.geom.x)) * (1.0 - given);
       let wall = max(CELL_RIM * smoothstep(2.8, 12.0, i.geom.x), ring / take) * (1.0 + 0.5 * novel) * dim;
       let wall2 = CELL_RIM2 * max(clamp(g.calcify, 0.0, 1.0), sleep) * inside * dim;
       let flat = smoothstep(-w, w, pressed - membraneSD);
