@@ -6575,9 +6575,14 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
 fn splatMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) l: u32) {
   if (l == 0u) { atomicStore(&quadN, 0u); }
   workgroupBarrier();
-  let i = gid.x;
+  // (every particle, or a culled view's: those of the grid rows in view, as listMain takes them)
+  let culled = view.culled == 1u;
+  var i = gid.x;
   var slot = NONE;
-  if (i < arrayLength(&parts)) { slot = splatOne(i); }
+  if (i < select(arrayLength(&parts), segs[0].y, culled)) {
+    if (culled) { i = cullIndex(i); }
+    slot = splatOne(i);
+  }
   workgroupBarrier();
   if (l == 0u) { quadBase = atomicAdd(&quadW[1], atomicLoad(&quadN)); }
   let base = workgroupUniformLoad(&quadBase);
@@ -6593,26 +6598,31 @@ fn splatOne(i: u32) -> u32 {
   let sp = spriteOf(p, i);
   if (sp.px <= 0.0) { return NONE; }
   if (sp.px > view.splat) { return atomicAdd(&quadN, 1u); }
-  if (any(abs(d) > view.res * 0.5 + vec2f(1.0))) { return NONE; }
-  let area = 3.14159265 * sp.px * sp.px * spriteMean(sp.shape) * SPLAT_FIX;
-  let light = vec4f(sp.col, SPRITE_COVER) * area;
-  let living = select(0.0, dot(light.rgb, vec3f(0.2126, 0.7152, 0.0722)), p.kind >= FIRST_LIFE);
-  let f = view.res * 0.5 + d - 0.5;
-  let c = vec2i(floor(f));
-  let t = f - floor(f);
+  // Its profile (spriteFalloff) at each pixel center its quad would cover, as fsPointSmall shades it (the quad sp.px
+  // times its footprint each way, the profile at the pixel's offset over sp.px): the same light and coverage in the
+  // same pixels, so a view drawn either way is the same. (Its integral laid on four pixels by bilinear weights lit
+  // more of them, each less: where the coverage piles past 1, as a crowd's does under trails, the composite averages
+  // it, and the view jumped a few percent, 4-8% on Exposure, as a zoom crossed between splatting and drawing.)
+  let hw = sp.px * select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+  if (any(abs(d) > view.res * 0.5 + vec2f(hw + 1.0))) { return NONE; }
+  let at0 = view.res * 0.5 + d;
+  let lo = vec2i(ceil(at0 - hw - 0.5));
+  let hi = vec2i(floor(at0 + hw - 0.5));
+  let living = p.kind >= FIRST_LIFE;
   let size = vec2i(view.res);
-  for (var k = 0u; k < 4u; k++) {
-    let o = vec2i(i32(k & 1u), i32(k >> 1u));
-    let at = c + o;
-    if (any(at < vec2i(0)) || any(at >= size)) { continue; }
-    let w = select(1.0 - t.x, t.x, o.x == 1) * select(1.0 - t.y, t.y, o.y == 1);
-    let q = u32(at.y * size.x + at.x) * 5u;
-    let e = light * w;
-    atomicAdd(&splatW[q], u32(e.r + 0.5));
-    atomicAdd(&splatW[q + 1u], u32(e.g + 0.5));
-    atomicAdd(&splatW[q + 2u], u32(e.b + 0.5));
-    atomicAdd(&splatW[q + 3u], u32(e.a + 0.5));
-    atomicAdd(&splatW[q + 4u], u32(living * w + 0.5));
+  for (var y = max(lo.y, 0); y <= min(hi.y, size.y - 1); y++) {
+    for (var x = max(lo.x, 0); x <= min(hi.x, size.x - 1); x++) {
+      let far = spriteFalloff((vec2f(f32(x), f32(y)) + 0.5 - at0) / sp.px, sp.shape & 255u);
+      if (far <= 0.0) { continue; }
+      let e = vec4f(sp.col * far, far * SPRITE_COVER) * SPLAT_FIX;
+      let q = u32(y * size.x + x) * 5u;
+      atomicAdd(&splatW[q], u32(e.r + 0.5));
+      atomicAdd(&splatW[q + 1u], u32(e.g + 0.5));
+      atomicAdd(&splatW[q + 2u], u32(e.b + 0.5));
+      atomicAdd(&splatW[q + 3u], u32(e.a + 0.5));
+      // (the living's coverage: their share of the pixel, for the living's layer)
+      if (living) { atomicAdd(&splatW[q + 4u], u32(e.a + 0.5)); }
+    }
   }
   return NONE;
 }
@@ -6717,13 +6727,14 @@ struct SmallPO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @locatio
   let c = vec4f(i.col * far, far * SPRITE_COVER);
   return PointOut(c, c * select(0.0, 1.0, (i.shape & 256u) != 0u));
 }
-// (the living's share of their light goes to the living's layer too, uncovered: the composite still lays the scene's
-// sprites as they were, and the scene's light (sceneLit) tells the living from the matter)
+// (the living's share of the pixel, by coverage, goes to the living's layer too, light and coverage, as fsPointSmall's
+// living sprites write theirs: the composite reads the living's coverage there (cellShare, their shadows, the specks
+// they hide), which, left out, differed from a drawn view's too)
 @fragment fn fsSplat(@builtin(position) at: vec4f) -> PointOut {
   let q = (u32(at.y) * u32(view.res.x) + u32(at.x)) * 5u;
   let c = vec4f(f32(splatR[q]), f32(splatR[q + 1u]), f32(splatR[q + 2u]), f32(splatR[q + 3u])) / SPLAT_FIX;
-  let share = clamp(f32(splatR[q + 4u]) / max(dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)) * SPLAT_FIX, 1e-6), 0.0, 1.0);
-  return PointOut(c, vec4f(c.rgb * share, 0.0));
+  let share = clamp(f32(splatR[q + 4u]) / max(f32(splatR[q + 3u]), 1.0), 0.0, 1.0);
+  return PointOut(c, c * share);
 }
 
 struct PO {

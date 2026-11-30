@@ -1293,7 +1293,7 @@ class Engine {
   _splatBGs() {
     const d = this.device, b = this.b;
     if (!b.splat || !b.parts) return;
-    this.splatBG = d.createBindGroup({ layout: this.cpSplat.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [13, b.splat], [15, b.quads]]
+    this.splatBG = d.createBindGroup({ layout: this.cpSplat.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [13, b.splat], [15, b.quads]]
       .map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
     this.splatDrawBG = d.createBindGroup({ layout: this.main.splat.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: b.view } }, { binding: 14, resource: { buffer: b.splat } }] });
     this.listBG = d.createBindGroup({ layout: this.cpList.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [15, b.quads], [18, b.smallArgs], [19, b.small]]
@@ -3330,7 +3330,10 @@ class Engine {
     // seeing most of the world with particles a pixel or so across, it splats those (splatMain), where
     // there are enough of them to pay for the buffer it clears and adds in (a quarter as many as pixels)
     const ps = Math.max(1.1 * dpr, 0.085 * cam.ppu);
-    const splat = !plain && !culled[0] && this.settings.nodes && ps <= SPLAT_PX && this.count >= W * H / 4 ? SPLAT_PX : 0;
+    // (culled or not: once fewer than half the world's grid rows were in view, culling turned splatting off and the
+    // sprites were drawn as points from then on, which they light a little differently, a jump in the view's brightness
+    // as a zoom passed that point, a few percent on Short trails, 4% on Exposure; a culled view splats its rows)
+    const splat = !plain && this.settings.nodes && ps <= SPLAT_PX && this.count >= W * H / 4 ? SPLAT_PX : 0;
     // otherwise each sprite in view is sized once and those drawn small take a slim pipeline (listMain); not until the
     // full and bare point pipelines have landed (_compileLate): the lean one drawing in their place would draw the
     // full one's count of a list it does not read, and none of the cells resolved past interiorLOD
@@ -3362,7 +3365,8 @@ class Engine {
       d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0]));
       this._clear(enc, this.b.splat, 0, W * H * 20);
       const pass = enc.beginComputePass({ timestampWrites: tsBegin() });
-      pass.setPipeline(this.cpSplat); pass.setBindGroup(0, this.splatBG); pass.dispatchWorkgroups(Math.ceil(this.count / 256));
+      pass.setPipeline(this.cpSplat); pass.setBindGroup(0, this.splatBG);
+      if (culled[0]) pass.dispatchWorkgroupsIndirect(this.cull[0].args, 48); else pass.dispatchWorkgroups(Math.ceil(this.count / 256));
       pass.end();
     }
     // The simulation's existing indirect args contain the living instance count. Only rendering
