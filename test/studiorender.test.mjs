@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 
 // The card page's studio (src/studiorender.js): a species drawn alone on a device of its own, with only the
 // pipelines that takes, its cells where the frame puts them, and a clear refusal where there is no GPU.
-test('the card page\'s studio draws a species alone with two pipelines, and says when there is no GPU', { timeout: 120_000 }, async (t) => {
+test('the card page\'s studio draws a species alone with three pipelines (cells, bonds, finish), and says when there is no GPU', { timeout: 120_000 }, async (t) => {
   const { studioPortrait, STUDIO_SIZE } = await import('../src/studiorender.js');
   const { archetypeGenome, writeGenome, readGenome, roleColor, packUnorm } = await import('../src/genome.js');
   const { portraitCells } = await import('../src/studio.js');
@@ -55,7 +55,7 @@ test('the card page\'s studio draws a species alone with two pipelines, and says
   steps.length = 0;
   const px = await studioPortrait(words, g, portraitCells(g, null), (s) => steps.push(s));
   assert.deepEqual(steps, ['gpu', 'compile', 'draw']);
-  assert.deepEqual(made.sort(), ['fsPlain', 'fsPoint'], 'only the studio\'s pipelines');
+  assert.deepEqual(made.sort(), ['fsBridge', 'fsPlain', 'fsPoint'], 'only the studio\'s pipelines');
   assert.deepEqual(errors, []);
   assert.equal(px.w, STUDIO_SIZE); assert.equal(px.h, STUDIO_SIZE); assert.equal(px.data.length, STUDIO_SIZE ** 2 * 4);
   // its cells in the middle of the frame, where a card shows it; the water about them dark

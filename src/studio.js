@@ -1,9 +1,9 @@
 // A mini-card's portrait drawn alone (docs/hand.md): a species' cells laid out still, as its body holds them (by its
 // bonds) or, unbonded, a few side by side, framed to fill what a card shows of its portrait, as records the engine
 // draws as it draws a body in the water (setStudio: struct Particle, vsStudio). Pure.
-import { FIRST_LIFE } from './shaders.js';
+import { FIRST_LIFE, STUDIO_N, DEFAULT_K } from './shaders.js';
 import { cellRadius } from './fmt.js';
-import { packUnorm, roleColor } from './genome.js';
+import { packUnorm, roleColor, bondKindLike } from './genome.js';
 
 // what a mini-card shows of its portrait (a plate's middle band, as page.css crops it): its share across and down
 export const SHOWN = [0.6, 0.38];
@@ -82,6 +82,24 @@ export function records(cells, pos, at) {
   return f;
 }
 
+const NONE = 0xffffffff;
+/**
+ * What the engine's bonds' pass reads of a portrait (vsBridge, drawn as in the water): each cell's bonds it keeps as
+ * intent's z and w (a later cell keeps an earlier one, as a tree's daughter keeps her mother; each bond once, at most
+ * two a cell), x and y none (no packing); and the species' bonds' kind as bondKinds reckons it on the GPU (bondSp:
+ * its own kind, a tail's strand in bit 8 and its kind from bit 9): { intent (Uint32Array, STUDIO_N records), sp }.
+ */
+export function studioBonds(g, cells) {
+  const intent = new Uint32Array(STUDIO_N * 4);
+  for (let i = 0; i < STUDIO_N; i++) { intent[i * 4 + 2] = NONE; intent[i * 4 + 3] = NONE; }
+  const kept = cells.map(() => []);
+  for (const [i, j] of bondsOf(cells)) if (j < STUDIO_N) kept[j].push(i);
+  kept.forEach((k, j) => { if (j < STUDIO_N) { intent[j * 4 + 2] = k[0] ?? NONE; intent[j * 4 + 3] = k[1] ?? NONE; } });
+  const tree = g.grow?.[0] >= 0.5;
+  const tail = !tree && (g.adhesion || 0) > DEFAULT_K.adhMin && (g.tail?.[0] ?? 0) > 0;
+  const sp = (bondKindLike(g, g) | (tail ? 1 << 8 : 0) | ((g.beat?.[0] > 0 ? 5 : 4) << 9)) >>> 0;
+  return { intent, sp };
+}
 // A body as a card carries it (cabinet.js): each cell's role and its bonds to the cells before it (at most
 // BODY_BONDS), its first BODY_MAX cells (the portrait's middle: more would make its QR code's modules smaller); where
 // it lies is left to layOut.
@@ -102,11 +120,11 @@ export const portraitCells = (g, body) => (body
 /**
  * A portrait's scene: cells [{ e, a, col, info, partners, at? }] of genome g (cells with a place keep it, the rest are
  * laid out by their bonds) framed to fill what a card shows of a size-pixel portrait centered on c ([x, y], world
- * units): { parts (records), ppu }.
+ * units): { parts (records), ppu, bonds (studioBonds) }.
  */
 export function stage(g, cells, size, c) {
   const r = cells.map((x) => cellRadius({ role: (x.info >> 4) & 3 }, g, 1));
   const pos = cells[0]?.at ? cells.map((x) => x.at) : layOut(cells.map((x, i) => ({ r: r[i], partners: x.partners })));
   const f = frameCells(pos, r, size);
-  return { parts: records(cells, pos, [c[0] - f.cx, c[1] - f.cy]), ppu: f.ppu };
+  return { parts: records(cells, pos, [c[0] - f.cx, c[1] - f.cy]), ppu: f.ppu, bonds: studioBonds(g, cells) };
 }

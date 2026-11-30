@@ -145,8 +145,8 @@ it. The body (`bodyOf`) is the middle of the one its portrait shows, its first `
 healthy in their roles' colors (`roleColor`) and laid out by their bonds (`layOut`); a single-celled species carries
 none and is drawn as a few newborns. A card keeps the body it was made with (the cabinet's `body`); a species' card
 not yet kept, its last portrait's (`fulls`). With a body the code is version 12 (13 with the longest name and home).
-The studio makes only the three pipelines that takes (`organDirs`, `vsStudio` with `fsPoint`, `fsPlain` reading the
-cells' light alone: no stone) on a device of its own, gone once the portrait is read back; the line under the card
+The studio makes only the pipelines that takes (`organDirs`, `vsStudio` with `fsPoint`, `vsBridge` with `fsBridge` for
+its bonds, `fsPlain` reading the cells' light alone: no stone) on a device of its own, gone once the portrait is read back; the line under the card
 says each stage, or, with an alert, why its sigil stands in (its hint the error). The world starts, its shaders
 compiling, only once the card is put aside, and the card goes into the cabinet as it was drawn by then.
 `test/linked.test.mjs` drives the page as built (the card at once, the stages, the portrait swapped in, its QR code
@@ -188,7 +188,9 @@ cells the pipette holds (its largest body, laid out by its bonds, `layOut`; else
 held, a few newborns of its genome). The cells are set still in the close-up in place of the world (`eng.setStudio`,
 `specimen.studio`) and drawn as a body in the water is (`vsStudio`: each fused to its bonded partners, pressed flat
 against the cells it touches, a tight species' cells filling out to their walls as tissue, from the studio's own
-cells, their partners packed in `id`), framed to fill the middle a mini-card shows (`SHOWN`) of a 1280 px square. So a
+cells, their partners packed in `id`), their bonds by the world's bonds' pass over buffers of the portrait's own
+(`studioBonds`: the bonds each cell keeps, a later cell its earlier partners, and the species' bonds' kind; drawn as
+strips up close, as in the water: a net's strands, a bridge's neck, a tree's stalks), framed to fill the middle a mini-card shows (`SHOWN`) of a 1280 px square. So a
 mat comes out a mat and a filament a filament, and the frame never misses its subject. The card shows the middle of
 the same square (`PORTRAIT_SHOWN` of its width, the portrait box's shape). Portraits from the world (a frame of the
 close-up aimed at its best member, the rest dimmed) were tried first and dropped: the subject had moved or been taken

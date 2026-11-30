@@ -510,6 +510,17 @@ class Engine {
     b.studioParts = d.createBuffer({ size: STUDIO_N * P_BYTES, usage: U.STORAGE | U.COPY_DST });
     b.studioGenomes = d.createBuffer({ size: (FIRST_LIFE + 1) * G_BYTES, usage: U.STORAGE | U.COPY_DST });
     this.studioN = 0;
+    // and its bonds, drawn by the world's bonds' pass (vsBridge) over these in place of the world's: the bonds each cell
+    // keeps (intent), its cells in order (livingList), the species' bonds' kind and every kind shown (focus: studioBonds),
+    // and no records (sway: every id NONE, so each cell is as it lies)
+    b.studioIntent = d.createBuffer({ size: STUDIO_N * 16, usage: U.STORAGE | U.COPY_DST });
+    b.studioLiving = d.createBuffer({ size: STUDIO_N * 4, usage: U.STORAGE | U.COPY_DST });
+    d.queue.writeBuffer(b.studioLiving, 0, Uint32Array.from({ length: STUDIO_N }, (_, i) => i));
+    b.studioFocus = d.createBuffer({ size: (BOND_SP_AT + MAXK) * 4, usage: U.STORAGE | U.COPY_DST });
+    b.studioSway = d.createBuffer({ size: 64 * SWAY_BYTES, usage: U.STORAGE, mappedAtCreation: true });
+    new Uint32Array(b.studioSway.getMappedRange()).fill(0xffffffff);
+    b.studioSway.unmap();
+    this.studioBridgeBG = null;
     this.postModule = shader({ code: POST_WGSL, label: 'post' });
 
     const cp = (mod, entryPoint) => cPipe({ layout: 'auto', compute: { module: mod, entryPoint }, label: entryPoint });
@@ -900,6 +911,7 @@ class Engine {
       if (this.main.bridge && !this.sceneBG[0].bridge) this.sceneBG.forEach((s, k) => { s.bridge = mk.lineBG(this.main.bridge, views[k], k, true); });
       if (this.main.tube && !this.tubeBG) this.tubeBG = mk.bufs(this.main.tube, [[0, b.view], [1, b.tubeParts], [2, b.tubeGenomes]], this._shapeEntries());
       if (this.pStudio && !this.studioBG) this.studioBG = mk.bufs(this.pStudio, [[0, b.viewS], [1, b.studioParts], [2, b.studioGenomes]], this._shapeEntries());
+      if (this.main.bridge && !this.studioBridgeBG) this.studioBridgeBG = mk.studioBridgeBG(this.main.bridge);
     }
   }
 
@@ -1059,8 +1071,12 @@ class Engine {
     this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
     const bufs = (pipe, list, more = []) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
     // the pipelines that may land late (_rebindLate makes theirs, now for those landed, the rest as they land)
-    this._mk = { pointBG, lineBG, bufs };
-    this.tubeBG = this.studioBG = null;
+    // (a portrait's bonds: the bonds' pass over the studio's buffers, setStudio)
+    const studioBridgeBG = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+      [0, b.viewS], [1, b.studioParts], [2, b.studioGenomes], [3, b.studioIntent], [4, b.studioLiving], [5, b.studioFocus],
+      [9, b.studioSway], [11, b.thermal], [12, this.cull[2].segs]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+    this._mk = { pointBG, lineBG, bufs, studioBridgeBG };
+    this.tubeBG = this.studioBG = this.studioBridgeBG = null;
     this._rebindLate();
     const verr = await d.popErrorScope();
     const oerr = await d.popErrorScope();
@@ -2303,9 +2319,16 @@ class Engine {
    * records laid out as struct Particle (kind FIRST_LIFE, still; in id the cells each is bonded to, vsStudio), and
    * their genome's words (G_WORDS).
    */
-  setStudio(parts, n, genome) {
+  setStudio(parts, n, genome, bonds = null) {
     const d = this.device;
     this.studioN = Math.min(n, STUDIO_N);
+    // (its bonds: studioBonds; every kind shown in its focus words, its own bonds' kind at its slot)
+    const focus = new Uint32Array(BOND_SP_AT + MAXK);
+    focus.fill(0xffffffff, 0, MAXK / 32);
+    focus.fill(0xff, BOND_SP_AT, BOND_SP_AT + MAXK);
+    if (bonds) { focus[BOND_SP_AT + FIRST_LIFE] = bonds.sp; d.queue.writeBuffer(this.b.studioIntent, 0, bonds.intent); }
+    else d.queue.writeBuffer(this.b.studioIntent, 0, new Uint32Array(STUDIO_N * 4).fill(0xffffffff).map((x, i) => (i % 4 < 2 ? 0 : x)));
+    d.queue.writeBuffer(this.b.studioFocus, 0, focus);
     // (all of the buffer: vsStudio looks through every record for the cells each touches, the rest none)
     const all = new Float32Array(STUDIO_N * P_BYTES / 4);
     all.set(parts.subarray(0, this.studioN * P_BYTES / 4));
@@ -3635,7 +3658,11 @@ class Engine {
       if (!specimen.studio) this._jellyField(enc, 2, this.viewDataS);
       let pass = scenePass(this.specView);
       // (the studio: its own cells alone, on no stone)
-      if (specimen.studio) { pass.setPipeline(this.pStudio); pass.setBindGroup(0, this.studioBG); pass.draw(4, this.studioN); }
+      if (specimen.studio) {
+        // (its bonds under its cells, as the scene draws the world's: those up close enough to be drawn as strips)
+        if (this.studioBridgeBG && new Float32Array(this.viewDataS)[7] > 6) { pass.setPipeline(this.main.bridge); pass.setBindGroup(0, this.studioBridgeBG); pass.draw(30, this.studioN); }
+        pass.setPipeline(this.pStudio); pass.setBindGroup(0, this.studioBG); pass.draw(4, this.studioN);
+      }
       else this._drawScene(pass, this.viewDataS, 2);
       pass.end();
       if (specimen.studio) enc.beginRenderPass({ colorAttachments: this.specStoneView.slice(0, 2).map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })) }).end();

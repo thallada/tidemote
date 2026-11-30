@@ -2276,8 +2276,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // its species' cells (genome words; cells [{ e, a, col, info, partners }]) laid out still: its pixels
   // (cells with a place, at: [x, y], as they lay in the water, keep it; the rest are laid out by their bonds)
   function takeStudio(words, cells) {
-    const [W, H] = eng.grid, { parts, ppu } = stage(genomeOfWords(words), cells, PORTRAIT, [W / 2, H / 2]);
-    eng.setStudio(parts, cells.length, Uint32Array.from(words));
+    const [W, H] = eng.grid, { parts, ppu, bonds } = stage(genomeOfWords(words), cells, PORTRAIT, [W / 2, H / 2]);
+    eng.setStudio(parts, cells.length, Uint32Array.from(words), bonds);
     if (portraitJob) portraitJob.resolve(null);
     return new Promise((resolve) => { portraitJob = { studio: true, cx: W / 2, cy: H / 2, size: PORTRAIT, ppu, resolve, at: performance.now() }; });
   }

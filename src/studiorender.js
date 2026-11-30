@@ -1,9 +1,10 @@
 // A species' portrait drawn on the GPU without a world (docs/hand.md, The cabinet): the card page's (a card's link
-// opened) studio. Only what drawing a still species alone takes: its cells (vsStudio, fsPoint: the engine's studio)
-// and the close-up's finish (fsPlain), two pipelines of the page's many, on a device of its own that is gone once the
-// portrait is read back. The cells are drawn as the engine draws a mini-card's portrait (setStudio), on no stone, so
-// fsPlain reads their light alone.
-import { DRAW_WGSL, POST_WGSL, DEFAULT_K, FIRST_LIFE, G_BYTES, P_BYTES, STUDIO_N } from './shaders.js';
+// opened) studio. Only what drawing a still species alone takes: its cells (vsStudio, fsPoint: the engine's studio),
+// its bonds (vsBridge, fsBridge) and the close-up's finish (fsPlain), three pipelines of the page's many, on a device
+// of its own that is gone once the portrait is read back. The cells are drawn as the engine draws a mini-card's portrait (setStudio), on no stone, so
+// fsPlain reads their light alone; their bonds by the world's bonds' pass (vsBridge, fsBridge) over buffers of the
+// portrait's own (studioBonds), as the engine draws a mini-card's.
+import { DRAW_WGSL, POST_WGSL, DEFAULT_K, FIRST_LIFE, G_BYTES, P_BYTES, STUDIO_N, BOND_SP_AT, MAXK, SWAY_BYTES } from './shaders.js';
 import { viewWords, makeNoiseTex, VIEW_BYTES, POST_WORDS, POST_LOOK, HDR } from './engine.js';
 import { DARKFIELD, packLook } from './look.js';
 import { stage } from './studio.js';
@@ -32,19 +33,22 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
     step('compile');
     const mod = (code, label) => d.createShaderModule({ code, label });
     const draw = mod(DRAW_WGSL, 'draw'), post = mod(POST_WGSL, 'post');
-    const [cellsP, plain] = await Promise.all([
+    const additive = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
+    const [cellsP, plain, bondsP] = await Promise.all([
       d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-strip' },
         vertex: { module: draw, entryPoint: 'vsStudio' },
         // (its own genomes, so its own outlines: bodySD, not the main view's shape atlas, which it binds empty)
         fragment: { module: draw, entryPoint: 'fsPoint', constants: { SHAPE_ATLAS: 0 }, targets: [{ format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } }] } }),
       d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-list' },
         vertex: { module: post, entryPoint: 'vsFull' }, fragment: { module: post, entryPoint: 'fsPlain', targets: [{ format: 'rgba8unorm' }] } }),
+      d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-strip' },
+        vertex: { module: draw, entryPoint: 'vsBridge' }, fragment: { module: draw, entryPoint: 'fsBridge', targets: [{ format: HDR, blend: additive }] } }),
     ]);
 
     step('draw');
     const S = STUDIO_SIZE, U = GPUBufferUsage, T = GPUTextureUsage;
     const buf = (size, usage, data) => { const b = d.createBuffer({ size, usage: usage | U.COPY_DST }); if (data) d.queue.writeBuffer(b, 0, data); return b; };
-    const { parts, ppu } = stage(g, cells, S, [GRID[0] / 2, GRID[1] / 2]);
+    const { parts, ppu, bonds } = stage(g, cells, S, [GRID[0] / 2, GRID[1] / 2]);
     // (all of the parts buffer: vsStudio looks through every record for the cells each touches, the rest none)
     const all = new Float32Array(STUDIO_N * P_BYTES / 4);
     all.set(parts.subarray(0, all.length));
@@ -62,6 +66,17 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
       view: buf(VIEW_BYTES, U.UNIFORM, view), post: buf(POST_WORDS * 4, U.UNIFORM, pd),
       parts: buf(all.byteLength, U.STORAGE, all), genomes: buf(genome.byteLength, U.STORAGE, genome),
     };
+    // the bonds' pass's own: the bonds each cell keeps, its cells in order, its bonds' kind (every kind shown), no records,
+    // and an empty field of heat and of culled rows (neither read here)
+    const focus = new Uint32Array(BOND_SP_AT + MAXK);
+    focus.fill(0xffffffff, 0, MAXK / 32);
+    focus.fill(0xff, BOND_SP_AT, BOND_SP_AT + MAXK);
+    focus[BOND_SP_AT + FIRST_LIFE] = bonds.sp;
+    const bb = {
+      intent: buf(bonds.intent.byteLength, U.STORAGE, bonds.intent), living: buf(STUDIO_N * 4, U.STORAGE, Uint32Array.from({ length: STUDIO_N }, (_, i) => i)),
+      focus: buf(focus.byteLength, U.STORAGE, focus), sway: buf(64 * SWAY_BYTES, U.STORAGE, new Uint32Array(64 * SWAY_BYTES / 4).fill(0xffffffff)),
+      thermal: buf(4096 * 16, U.STORAGE), segs: buf(256, U.STORAGE),
+    };
     const noise = makeNoiseTex(d);
     const lit = d.createTexture({ size: [S, S], format: HDR, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
     const out = d.createTexture({ size: [S, S], format: 'rgba8unorm', usage: T.RENDER_ATTACHMENT | T.COPY_SRC });
@@ -71,6 +86,12 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
     const enc = d.createCommandEncoder();
     let pass = enc.beginRenderPass({ colorAttachments: [{ view: lit.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
     const none = (format) => d.createTexture({ size: [1, 1], format, usage: T.TEXTURE_BINDING }).createView();
+    // (its bonds under its cells, up close enough to be strips at the portrait's scale, as the engine's)
+    if (Math.max(1.1, 0.085 * ppu) > 6) {
+      pass.setPipeline(bondsP);
+      pass.setBindGroup(0, group(bondsP, [[0, b.view], [1, b.parts], [2, b.genomes], [3, bb.intent], [4, bb.living], [5, bb.focus], [9, bb.sway], [11, bb.thermal], [12, bb.segs]]));
+      pass.draw(30, cells.length);
+    }
     pass.setPipeline(cellsP); pass.setBindGroup(0, group(cellsP, [[0, b.view], [1, b.parts], [2, b.genomes],
       [21, none('rgba8snorm')], [22, d.createSampler()], [23, none('r32uint')], [29, noise.view], [30, noise.sampler]]));
     pass.draw(4, cells.length); pass.end();
