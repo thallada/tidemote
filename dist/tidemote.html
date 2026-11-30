@@ -2384,7 +2384,7 @@ struct U { peak: f32, w: f32, h: f32, _p: f32 }
   var G_BYTES = 224;
   var G_WORDS = 56;
   var LITE_BYTES = 32;
-  var SWAY_BYTES = 112;
+  var SWAY_BYTES = 120;
   var FLAG_SLOTS = 65536;
   var FLAG_BYTES = 48;
   var FLAG_MAX_DRAW = 16384;
@@ -2978,6 +2978,8 @@ const WOKE = ${WOKE}u;
 fn cystSlot(gi: u32) -> u32 { return META_DEATH + select(57u + gi, 58u + gi, gi >= 3u); }
 const STONE = ${STONE}u;
 const FRAMBOID = ${FRAMBOID}u;
+// a grain of stone a calcifying cell's skeleton just became (its cause bits; ANIM_WGSL, CALCIFY_T)
+const CALCIFIED = 14u;
 const NONE = 0xffffffffu;
 const SIM_CLOCK = ${SIM_CLOCK}.0;
 // the seconds from b to a on the GPU's clock (modulo SIM_CLOCK), between -SIM_CLOCK/2 and SIM_CLOCK/2
@@ -3921,11 +3923,17 @@ ${w ? `  if (sub) { bondF += bendOn(i, gr) * ${f(K2.growStiff)}; mSwim = select(
       // the step's start, a pair swung past each other each step: 1 - 2a a tick, compounded -0.5 at 6
       // ticks, where 1/60 s steps leave 0.05). Taken as two bodies sharing momentum, as contactMain's
       // viscosity: their center keeps its velocity and the relative velocity decays by 1 - a (1 + 1/n).
+      // Its partners' motion as this tick's drag leaves it, as this cell's own is: blended with their velocity from
+      // the step's start, before drag, an anchored pair (a holdfast keeps some 15% of its speed a tick) pressed together
+      // took on each other's push in full while their own was all but gone, and contact's parting came out drawing them
+      // together: a mother and daughter of a still tree sat on top of each other (as beatPull's blend once did a
+      // beating tree's, docs/growth.md, Pairs that would not part).
       if (coarse) {
+        vT *= fr0;
         let c = (vel + vT * nP) / (1.0 + nP);
         let u = (vel - vT) * max(0.0, 1.0 - a * (1.0 + 1.0 / nP));
         vel = c + u * (nP / (1.0 + nP)); vT = c - u / (1.0 + nP);
-      } else { vel = mix(vel, vP, a); }
+      } else { vel = mix(vel, vP * fr0, a); }
     }
     // stone is solid to everything but the calcifiers that build it, which settle on their own reef
     vel += ${F("stoneF")} * (${f(K2.stoneWall)} * (1.0 - g.calcify) * h);
@@ -6516,7 +6524,8 @@ ${cellWGSL(K2, false, "act")}
   // calcifying cells that settled leave their skeleton as stone, in their own color, mostly where
   // stone already is, so reefs grow outward from rock and from the rare place one starts
   if (kind == HUSK && g.calcify > 0.0 && rnd(&s) < ${f(K2.reefs)} * g.calcify * (1.0 - g.advect) * select(${f(K2.nucleate)}, 1.0, ${SENSE.stoneN} >= 1.0)) {
-    kind = STONE; E = ${f(K2.stoneLife)} * (0.5 + rnd(&s)); vel = vec2f(0.0);
+    kind = STONE; E = ${f(K2.stoneLife)} * (0.5 + rnd(&s)); vel = vec2f(0.0); age = 0.0;
+    info = (info & 0xfffffff0u) | CALCIFIED;
   }
   // the child's generation, and in a tree her turn and branch order
   var childGen = ((genOf(p.info) + 1u) & 255u) << 14u;
@@ -6975,6 +6984,13 @@ fn watchArgs() {
   var ANIM_WGSL = (
     /* wgsl */
     `
+// A contact kept in touch: its particle's index; in the top four bits how far it is let in (0..15): a new one rises a
+// gathering at a time, so a neighbor gained presses in rather than appearing at once, and one no longer among the six
+// nearest is kept where a slot is free, marked leaving (TOUCH_LEAVING), falling a gathering at a time till it is gone,
+// so a neighbor lost lets go rather than vanishing (vsPoint draws each wall that far in)
+const TOUCH_IDX = 0x07ffffffu;
+const TOUCH_LEAVING = 0x08000000u;
+const TOUCH_AGE_MAX = 15u;
 // a newborn buds out of its mother and grows to full size; the neck between them pinches off
 const BIRTH_T = 0.9;
 // a cell curling up into a cyst, or waking from one
@@ -6987,6 +7003,14 @@ const DIGEST_T = 1.6;
 const GULP_T = 0.4;
 // a cell that starved, aged or scalded withers into its husk; one killed bursts
 const WITHER_T = 1.6;
+// A calcifying cell's skeleton left as stone (lifeMain, K.reefs) is marked CALCIFIED in its cause bits (COMMON; any
+// reef grain's are nonzero), and for CALCIFY_T sim seconds it is drawn as the cell turning to stone (ghostOf, how 3): still,
+// clearing, its wall a mineral shell, crystals glinting, settling to the grain's size and color; vsStone leaves the
+// grain out till then, and the ghost holds its last look till the stone cache shows the grain (view.crumble)
+const CALCIFY_T = 1.4;
+const CALCIFY_FADE = 0.4;
+// how long a carcass eaten as its ghost showed is drawn being swallowed (ghostOf), sim seconds
+const EATEN_GHOST_T = 0.5;
 const BURST_T = 0.9;
 // a husk eaten (or rotted) away shrinks into the silt it leaves
 const EATEN_T = 0.6;
@@ -7017,7 +7041,9 @@ const LOOK_NOVEL = 0x200000u;
 struct Sway { id: u32, vel: u32, bend: u32, time: f32, squash: u32, rate: u32, face: u32, pack: f32,
   look: u32, simT: f32, fed: u32, shift: u32, ev: u32, sleep: u32, anchor: vec2f,
   rawVel: u32, faceW: u32, bend2: u32, pear: u32, pearV: u32, visOff: u32, visVel: u32, mealCol: u32,
-  actInfo: u32, actTime: u32, actTarget: vec2f };
+  actInfo: u32, actTime: u32, actTarget: vec2f,
+  // x: how far it is drawn as tissue among its kin (the share of a kin contact it touches, eased: tightEased), y spare
+  ease: u32 };
 // a newborn and its mother: one species, or a mutant daughter and the species she came from
 fn budKin(a: Genome, b: Genome) -> bool { return a.serial == b.serial || a.parent == b.serial || b.parent == a.serial; }
 // Per-cell biological tempo multiplier (0.72..1.56, skewed so some cells and interactions linger noticeably slower)
@@ -7438,13 +7464,23 @@ fn touchCarry(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index)
   let r = cellRange(wg);
   for (var i = r.x + l; i < r.y; i += 64u) {
     let q = parts[i];
-    if (q.kind < FIRST_LIFE) { continue; }
-    let slot = keptSlot(q.id);
+    // (a dead cell's record too while its ghost is drawn, whenever it was last gathered: its ghost reads its contacts,
+    // which without following the sorts would name whatever particles came to lie at their old places)
+    let ghost = (q.kind == HUSK && q.age < WITHER_T * 1.6) || (q.kind == SILT && (q.info & 15u) == 3u && q.age < EATEN_GHOST_T);
+    if (q.kind < FIRST_LIFE && !ghost) { continue; }
+    var slot = NONE;
+    if (!ghost) { slot = keptSlot(q.id); }
+    else {
+      let n = arrayLength(&sway);
+      let b = swaySlot2(q.id, n);
+      slot = select(select(NONE, b, sway[b].id == q.id), q.id % n, sway[q.id % n].id == q.id);
+    }
     if (slot == NONE) { continue; }
     for (var c = 0u; c < TOUCH_N; c++) {
-      let j = touch[slot * TOUCH_N + c];
-      if (j == NONE) { break; }
-      touch[slot * TOUCH_N + c] = select(NONE, sortedAt(aux[j]), j < arrayLength(&aux));
+      let t = touch[slot * TOUCH_N + c];
+      if (t == NONE) { break; }
+      let j = t & TOUCH_IDX;
+      touch[slot * TOUCH_N + c] = select(NONE, sortedAt(aux[j]) | (t & ~TOUCH_IDX), j < arrayLength(&aux));
     }
   }
 }
@@ -7546,7 +7582,9 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     for (var j = start + l; j < end; j += 256u) {
       let q = parts[j];
       let isStone = q.kind == STONE || q.kind == FRAMBOID;
-      let want = select(q.kind >= FIRST_LIFE || isStone, isStone, k == 4u);
+      // (a dead cell's ghost too, while it is drawn: its neighbors' walls against it give way as it fades, vsPoint)
+      let ghost = q.kind == HUSK && q.age < WITHER_T * 1.6 && (q.info & 15u) != 11u;
+      let want = select(q.kind >= FIRST_LIFE || isStone || ghost, isStone || ghost, k == 4u);
       if (!want) { continue; }
       var d = q.pos - center;
       d -= world * round(d / world);
@@ -7601,10 +7639,24 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     let home = select(vec2i(0), nearBin(pd), binned);
     // (not searching, every cell's own from the last gathering, keptSlot found them all, carried through the sorts since
     // by touchCarry)
-    if (!search) { for (var c = 0u; c < TOUCH_N; c++) { best[c] = touch[slot * TOUCH_N + c]; } }
+    // Its contacts as last kept (its own record's row): a search prefers them (each counted 15% nearer), so a cell between
+    // two neighbors at about one distance does not trade one for the other with each jostle, a wall coming and going; and
+    // each keeps its age (TOUCH_IDX)
+    let mine = sway[slot].id == p.id;
+    var prevI: array<u32, TOUCH_N>;
+    var prevA: array<u32, TOUCH_N>;
+    var prevL: array<bool, TOUCH_N>;
+    for (var c = 0u; c < TOUCH_N; c++) {
+      let t = select(NONE, touch[slot * TOUCH_N + c], mine);
+      prevI[c] = select(t & TOUCH_IDX, NONE, t == NONE);
+      prevA[c] = select(t >> 28u, 0u, t == NONE);
+      prevL[c] = t != NONE && (t & TOUCH_LEAVING) != 0u;
+    }
+    // (not searching, the same contacts, the leaving ones among them)
+    if (!search) { for (var c = 0u; c < TOUCH_N; c++) { best[c] = select(prevI[c], NONE, prevL[c]); } }
     for (var ring = 0; ring < select(0, select(1, NEAR_BINS, binned), search); ring++) {
-      // every bin in this ring is at least ring - 1 bins away
-      if (f32(ring - 1) * NEAR_BIN >= key[TOUCH_N - 1u] * reach) { break; }
+      // every bin in this ring is at least ring - 1 bins away (a contact kept may win from up to 1/0.85 of the sixth's)
+      if (f32(ring - 1) * NEAR_BIN >= min(key[TOUCH_N - 1u] / 0.85, 1.0) * reach) { break; }
       for (var dy = -ring; dy <= ring; dy++) {
         let y = home.y + dy;
         if (y < 0 || y >= NEAR_BINS) { continue; }
@@ -7615,14 +7667,16 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
           if (x < 0 || x >= NEAR_BINS) { continue; }
           // nothing in a bin farther than its sixth contact can replace it
           let lo = vec2f(f32(x), f32(y)) * NEAR_BIN - 1.125;
-          if (binned && length(pd - clamp(pd, lo, lo + NEAR_BIN)) >= key[TOUCH_N - 1u] * reach) { continue; }
+          if (binned && length(pd - clamp(pd, lo, lo + NEAR_BIN)) >= min(key[TOUCH_N - 1u] / 0.85, 1.0) * reach) { continue; }
           let b = u32(y * NEAR_BINS + x);
           for (var s = atomicLoad(&binAt[b]); s < atomicLoad(&binAt[b + 1u]); s++) {
             let e = nearSorted[s];
             let j = nearKey[e] >> 9u;
             if (j == i) { continue; }
             let d = unpack2x16snorm(nearPos[e]) * 2.0 - pd;
-            let k = length(d) / (0.085 * 1.3 * (si + f32(nearKey[e] & 511u) / 128.0));
+            var k = length(d) / (0.085 * 1.3 * (si + f32(nearKey[e] & 511u) / 128.0));
+            if (k >= 1.0) { continue; }
+            if (any(vec3u(prevI[0], prevI[1], prevI[2]) == vec3u(j)) || any(vec3u(prevI[3], prevI[4], prevI[5]) == vec3u(j))) { k *= 0.85; }
             if (k >= key[TOUCH_N - 1u]) { continue; }
             var c = TOUCH_N - 1u;
             for (; c > 0u && key[c - 1u] > k; c--) { key[c] = key[c - 1u]; best[c] = best[c - 1u]; }
@@ -7632,7 +7686,35 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         }
       }
     }
-    for (var c = 0u; c < TOUCH_N; c++) { touch[slot * TOUCH_N + c] = best[c]; }
+    // The contacts kept: the nearest, each rising a step (a cell first seen has no history to ease from: whole at once),
+    // and those no longer among them, falling a step (gone at 0). Six are kept, those furthest let in first (a new one
+    // before a leaving one alike): where all six are full a leaving wall keeps its place over a new one not yet shown,
+    // which waits for it to let go; one wall gives way to the other over the gatherings rather than in a frame.
+    var cand: array<u32, 12>;
+    var candA: array<u32, 12>;
+    var nc = 0u;
+    for (var c = 0u; c < TOUCH_N; c++) {
+      if (best[c] == NONE) { continue; }
+      var age = select(TOUCH_AGE_MAX, 0u, mine);
+      for (var q = 0u; q < TOUCH_N; q++) { if (prevI[q] == best[c]) { age = min(prevA[q] + 1u, TOUCH_AGE_MAX); } }
+      cand[nc] = best[c]; candA[nc] = age * 2u + 1u; nc++;
+    }
+    for (var q = 0u; q < TOUCH_N; q++) {
+      if (prevI[q] == NONE || prevA[q] <= 1u || prevI[q] >= arrayLength(&parts)) { continue; }
+      var kept = false;
+      for (var c = 0u; c < TOUCH_N; c++) { kept = kept || best[c] == prevI[q]; }
+      if (kept) { continue; }
+      cand[nc] = prevI[q] | TOUCH_LEAVING; candA[nc] = (prevA[q] - 1u) * 2u; nc++;
+    }
+    for (var c = 0u; c < TOUCH_N; c++) {
+      // the one let in furthest of those left (its rank: age, a new one ahead of a leaving one of the same age)
+      var bi = 12u;
+      var ba = 0u;
+      for (var e = 0u; e < nc; e++) { if (cand[e] != NONE && (bi == 12u || candA[e] > ba)) { bi = e; ba = candA[e]; } }
+      var t = NONE;
+      if (bi < 12u) { t = cand[bi] | ((candA[bi] >> 1u) << 28u); cand[bi] = NONE; }
+      touch[slot * TOUCH_N + c] = t;
+    }
 
     let simNow = bitcast<f32>(views.grid.w);
     let g = genomes[p.kind];
@@ -7689,15 +7771,23 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       let fw = unpack2x16float(was.faceW);
       faceOmega = fw.x;
       paceEased = fw.y;
-      if (dt > 0.0) {
-        pack = select(mix(was.pack, pack, 1.0 - exp(-dt / 0.3)), was.pack, birth);
+      // the springs of its shape keep the world's pace (dtA: real time at the cells' motion's rate, Engine._animTick:
+      // none while paused, so a paused cell holds its pose); whether a record is fresh stays in real time (dt)
+      // (no faster than real time: sped up with the world, the springs ring 2-4x as fast, a crowd's cells quivering; at
+      // most 0.5 s, fifteen substeps of 1/30)
+      let dtA = min(dt * min(bitcast<f32>(views.count[0].z), 1.0), 0.5);
+      if (dtA > 0.0) {
+        pack = select(mix(was.pack, pack, 1.0 - exp(-dtA / 0.3)), was.pack, birth);
         let prev = unpack2x16float(was.vel);
         let prevRaw = unpack2x16float(was.rawVel);
-        vel = mix(prev, p.vel, 1.0 - exp(-dt / 0.065));
+        // (eased over 0.065 s of the world's time, and at least 0.15 s of real time: a crowd's pushes swap a
+        // cell's velocity every tick, which at 2x and faster the frames show each one of; the heading, bends and knocks
+        // below follow this, so a jostled cell no longer wags)
+        vel = mix(prev, p.vel, 1.0 - exp(-min(dtA / 0.065, dt / 0.15)));
         let speed = length(vel);
         let speedR = speed / max(radius, 1e-4);
         let targetPace = 1.0 - exp(-speedR * 0.25);
-        paceEased = mix(paceEased, targetPace, 1.0 - exp(-dt / 0.11));
+        paceEased = mix(paceEased, targetPace, 1.0 - exp(-dtA / 0.11));
 
         // Second-order angular spring for heading: smooth rotational inertia with organic follow-through
         let faceAng0 = atan2z(face.y, face.x);
@@ -7719,8 +7809,10 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         let angC = 2.0 * 0.78 * sqrt(angK);
         // Unsmoothed velocity impulse catches crisp bounces, knocks and sudden target reversals
         let dvRaw = (p.vel - prevRaw) / max(radius, 1e-4);
-        let dvSmooth = (vel - prev) / (dt * max(radius, 1e-4));
-        let dv = dvSmooth * 0.55 + (dvRaw / max(dt, 0.012)) * 0.45;
+        let dvSmooth = (vel - prev) / (dtA * max(radius, 1e-4));
+        // (a raw knock counts only where the cell is not crowded: among others its velocity rattles every tick)
+        let rawShare = 0.45 * (1.0 - smoothstep(0.15, 0.45, pack));
+        let dv = dvSmooth * (1.0 - rawShare) + (dvRaw / max(dtA, 0.012)) * rawShare;
         let knock = length(dv);
         let axis2 = 2.0 * atan2z(dv.y, dv.x);
         let push = (0.28 * compliance) * (1.0 - exp(-knock / 48.0)) * vec2f(cos(axis2), sin(axis2));
@@ -7730,19 +7822,20 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
 
         // Visual position spring follow-through: absorbs sharp 1-tick steering flips into smooth curved arcs
         // (zero lag during steady swimming; disabled for bonded cells so tissue walls never separate)
-        let dvWorld = prevRaw - p.vel;
+        let dvWorld = mix(prev - vel, prevRaw - p.vel, rawShare / 0.45);
         let freeK = select(1.0, 0.15, bonded);
-        let kick = clamp(length(dvWorld), 0.0, 3.0 * radius / max(dt, 0.016));
+        let kick = clamp(length(dvWorld), 0.0, 3.0 * radius / max(dtA, 0.016));
         if (kick > 1e-4 && freeK > 0.0) {
           visVel += (dvWorld / max(length(dvWorld), 1e-6)) * (kick * 0.24 * freeK);
         }
 
         // Sub-stepped semi-implicit Euler (<= 1/30 s) keeps all second-order springs unconditionally stable
-        let subs = min(ceil(dt * 30.0), 15.0);
-        let hs = dt / subs;
+        let subs = min(ceil(dtA * 30.0), 15.0);
+        let hs = dtA / subs;
         var ang = faceAng0;
         let velAng = aimAng;
-        let angDriveK = angK * (0.25 + 0.75 * turnDrive);
+        // (a cell barely moving keeps its heading: a jostled one's velocity points every way, and steered by it, it wagged)
+        let angDriveK = angK * (0.04 + 0.96 * turnDrive);
         let followScale = 0.45 / max(speedR, 0.4) * smoothstep(0.35, 1.8, speedR);
         let vMax = 0.28 * radius * freeK;
         // Per-cell viscoelastic tempo: some cells flex/rebound more languidly while others snap back briskly
@@ -7796,7 +7889,8 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     // What has just happened to it, read from how it changed since it was last seen (in sim time).
     let same = was.id == p.id;
     var sdt = 1e3;
-    if (same) { sdt = simNow - was.simT; if (sdt < 0.0) { sdt += SIM_WRAP; } }
+    // (the moment drawn may step back a little, where drawing in between begins or ends: none, not a wrap's whole clock)
+    if (same) { sdt = simNow - was.simT; if (sdt < -0.5 * SIM_WRAP) { sdt += SIM_WRAP; } sdt = max(sdt, 0.0); }
     // seen a moment ago (not a record from when it was last in view)
     let recent = same && dt < 0.5;
     let full = p.energy / max(g.reproE, 0.01);
@@ -7948,13 +8042,30 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     } else if (!same) {
       actInfo = 0u; actAge = 0.0; actDur = 0.0; actTarget = vec2f(0.0);
     }
+    // How far it is drawn as tissue (vsPoint's tile.x, times its species' tightness): each kin contact counts as it nears,
+    // whole by the time they press (0.85 of their radii's sum) and none from 1.2 (vsPoint's reach, where a cut no longer
+    // shows), eased over a fifth of a second of the motion's clock, so a cell that loses or gains its last kin neighbor
+    // (one dying, one drifting past, a list of six taken by a closer stranger) eases between its own shape and the wall's
+    var kinW = 0.0;
+    for (var c = 0u; c < TOUCH_N; c++) {
+      let j = best[c];
+      if (j == NONE) { break; }
+      let q = parts[j];
+      if (q.kind != p.kind) { continue; }
+      var d = q.pos - p.pos;
+      d -= world * round(d / world);
+      kinW += 1.0 - smoothstep(0.85, 1.2, length(d) / (0.085 * (si + drawnSize(q))));
+    }
+    let tightT = min(kinW, 1.0);
+    let dtE = min(dt * bitcast<f32>(views.count[0].z), 0.5);
+    let tight = select(tightT, mix(unpack2x16float(was.ease).x, tightT, 1.0 - exp(-dtE / 0.2)), same && recent && !born);
     sway[slot] = Sway(p.id, pack2x16float(vel), pack2x16float(bend), now,
       pack2x16float(squash), pack2x16float(rate), pack2x16float(face), pack,
       look, simNow, pack2x16float(vec2f(fed, seenE)), pack2x16float(shift),
       pack2x16float(ev), pack2x16float(vec2f(sleep, markSize)), anchor,
       pack2x16float(rawVel), pack2x16float(vec2f(faceOmega, paceEased)), pack2x16float(bend2),
       pack2x16float(pear), pack2x16float(pearV), pack2x16float(visOff), pack2x16float(visVel), mealCol,
-      actInfo, pack2x16float(vec2f(actAge, actDur)), actTarget);
+      actInfo, pack2x16float(vec2f(actAge, actDur)), actTarget, pack2x16float(vec2f(tight, 0.0)));
   }
 }
 
@@ -8057,6 +8168,9 @@ struct View {
   // the simulation's clock (sim.time) at the last step's end, and the moment drawn against it (0 or less: drawn between
   // steps), for a jelly's burst drawn smoothly between its clock's counts (tearDrawn)
   simT: f32, shownLag: f32,
+  // the cells' own motion's clock (Engine._animTick): their shapes' flow, insides, cilia and bonds' streaming keep the
+  // world's pace on it (still while paused, up to 4x); view.time stays the real time (pulses, freshness, dither)
+  anim: f32,
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> parts: array<Particle>;
@@ -8482,11 +8596,11 @@ fn shapeBake(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid
   textureStore(shapeOut, tile * SHAPE_TILE + x, clamp(sd, vec4f(-1.0), vec4f(1.0)));
   if (all(x == vec2u(0u))) { textureStore(shapePlanOut, tile, vec4u(plans, 0u, 0u, 0u)); }
 }
-// bodySD(q, plan, s, view.time) of a cell of kind, from its tile: past the tile's edge, the edge's plus the way out
+// bodySD(q, plan, s, view.anim) of a cell of kind, from its tile: past the tile's edge, the edge's plus the way out
 fn shapeAt(q: vec2f, kind: u32, plan: u32, s: vec2f) -> f32 {
   var p = q;
   if (plan == 0u || plan > 11u) {
-    let turn = view.time * 0.23 / (3.0 + floor(s.x * 3.0));
+    let turn = view.anim * 0.23 / (3.0 + floor(s.x * 3.0));
     let cs = vec2f(cos(turn), sin(turn));
     p = vec2f(q.x * cs.x - q.y * cs.y, q.x * cs.y + q.y * cs.x);
   }
@@ -8532,22 +8646,22 @@ fn cellOutline(uv: vec2f, dir: vec2f, radius: f32, seed: f32,
   motion.x += pear.y * 0.24 * (motion.y * motion.y - 0.25);
   // Area-preserving shears, with each cell's own phase (held where it lies still).
   let give = 1.0 - traits.z * 0.7;
-  let flowing = seed * TAU + view.time * (0.20 + traits.y * 0.18) * give;
+  let flowing = seed * TAU + view.anim * (0.20 + traits.y * 0.18) * give;
   let held = seed * TAU;
   var q = motion;
   let shearA = mix(0.055, 0.088, give);
   q.x += shearA * mix(sin(q.y * 3.8 + flowing), sin(q.y * 3.8 + held), rest.x) + (s.y - 0.5) * 0.18 * q.y;
   q.y += (shearA * 0.88) * mix(sin(q.x * 4.2 + flowing * 1.3), sin(q.x * 4.2 + held * 1.3), rest.x);
   // and a moving one ripples, a wave running back along its body and growing toward the rear
-  q.y += pc * 0.085 * give * sin(q.x * 4.2 + seed * 40.0 + view.time * 5.0) * (0.3 + 0.7 * smoothstep(0.5, -0.8, q.x));
+  q.y += pc * 0.085 * give * sin(q.x * 4.2 + seed * 40.0 + view.anim * 5.0) * (0.3 + 0.7 * smoothstep(0.5, -0.8, q.x));
   let a = atan2z(q.y, q.x);
-  let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.time * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
+  let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.anim * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
   // (teeth only where fine detail shows: elsewhere their pow was taken to be multiplied by 0)
   let fl = select(fineLOD(radius), 0.0, SMALL);
   var teeth = 0.0;
   if (fl > 0.0) { teeth = traits.w * fl * 0.018 * pow(max(0.0, cos(a * 17.0 + seed * 11.0)), 6.0); }
   var sd = 0.0;
-  if (SHAPE_ATLAS) { sd = shapeAt(q, kind, shape, s); } else { sd = bodySD(q, shape, s, view.time, traits.z); }
+  if (SHAPE_ATLAS) { sd = shapeAt(q, kind, shape, s); } else { sd = bodySD(q, shape, s, view.anim, traits.z); }
   if (rest.y > 0.0) { sd = mix(sd, length(q) - sqrt(bodyArea(shape, s)), 0.9 * smoothstep(0.0, 1.0, rest.y)); }
   return CellOutline(sd - ripple - teeth * (1.0 - rest.y), q);
 }
@@ -8561,7 +8675,10 @@ fn swayOf(p: Particle) -> Sway {
 // Where this cell's contacts begin in touch (kept row for row with its record, contactGather), or NONE without a
 // record of just now.
 fn touchRow(p: Particle) -> u32 {
-  if (swayOf(p).id != p.id) { return NONE; }
+  // (a living cell's only as gathered this frame, whose indices are this frame's; a ghost's as touchCarry follows them)
+  let st = swayAt(p.id);
+  if (st.id != p.id || (p.kind >= FIRST_LIFE && st.time != view.time)) { return NONE; }
+  if (p.kind < FIRST_LIFE && ghostOf(p).kind == 0u) { return NONE; }
   let n = arrayLength(&sway);
   return select(swaySlot2(p.id, n), p.id % n, sway[p.id % n].id == p.id) * 6u;
 }
@@ -8677,12 +8794,22 @@ fn drawnPos(p: Particle) -> vec2f {
 struct Ghost { kind: u32, role: u32, how: u32, t: f32, face: vec2f, pack: f32, fed: f32, strikeAt: f32, cause: u32, engulfed: bool };
 fn ghostOf(p: Particle) -> Ghost {
   var gh = Ghost(0u, 0u, 0u, 1.0, vec2f(1.0, 0.0), 0.0, 0.0, 0.0, 0u, false);
-  if (p.kind != HUSK || p.age >= WITHER_T * 1.6 || (p.info & 15u) == 11u) { return gh; }
+  // (a carcass eaten while its ghost still showed is a grain of silt at once, cause 3, its record kept: drawn as the ghost
+  // swallowed, fading over EATEN_GHOST_T, rather than gone between one frame and the next)
+  let eaten = p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T;
+  let calc = stoneGhost(p);
+  if ((p.kind != HUSK && !eaten && !calc) || (p.age >= WITHER_T * 1.6 && !calc) || (p.info & 15u) == 11u) { return gh; }
+  // (calcifying: the ghost until the stone cache shows the grain beneath it, then fading over CALCIFY_FADE to reveal it)
+  var shownAgo = -1.0;
+  if (calc) { shownAgo = calcShown(p.age); if (shownAgo >= CALCIFY_FADE) { return gh; } }
   let st = swayAt(p.id);
   let k = st.look & 1023u;
   if (st.id != p.id || k < FIRST_LIFE) { return gh; }
   gh.how = select(0u, select(1u, 2u, (p.info & LITTER) != 0u), (p.info & 15u) == 3u);
   gh.t = p.age / (select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u) * cellTempo(p.id));
+  if (eaten) { gh.how = 1u; gh.t = p.age / EATEN_GHOST_T; }
+  // (its t: the first half turning to stone, the second fading once the grain shows: calcStage)
+  if (calc) { gh.how = 3u; gh.t = min(0.5 * min(p.age / CALCIFY_T, 1.0) + 0.5 * max(shownAgo, 0.0) / CALCIFY_FADE, 0.999); }
   if (gh.t >= 1.0) { return gh; }
   gh.kind = k;
   gh.role = (st.look >> 10u) & 3u;
@@ -8691,11 +8818,45 @@ fn ghostOf(p: Particle) -> Ghost {
   gh.fed = unpack2x16float(st.fed).x;
   gh.strikeAt = f32((st.look >> 13u) & 255u) / 256.0 * TAU;
   gh.cause = (st.look >> 22u) & 15u;
-  gh.engulfed = (st.actInfo & 15u) == 5u;
+  gh.engulfed = eaten || (st.actInfo & 15u) == 5u;
   return gh;
 }
 // how far a ghost has given way to its husk
-fn ghostFade(how: u32, t: f32) -> f32 { return select(smoothstep(0.5, 1.0, t), smoothstep(0.25, 0.85, t), how == 1u); }
+fn ghostFade(how: u32, t: f32) -> f32 {
+  // (a calcifying cell becomes its grain of stone, not a husk)
+  if (how == 3u) { return 0.0; }
+  return select(smoothstep(0.5, 1.0, t), smoothstep(0.25, 0.85, t), how == 1u);
+}
+// a grain of stone that may be drawn as its cell calcifying (ghostOf decides)
+fn stoneGhost(p: Particle) -> bool { return p.kind == STONE && (p.info & 15u) == CALCIFIED && p.age < CALCIFY_T + 4.0; }
+// How long ago (sim seconds) the stone cache first showed a calcified grain of age a (vsStone draws it from CALCIFY_T), or
+// -1 while it does not: the oldest of its last lightings (view.crumble, newest first) drawn once the grain was that old;
+// a view with no cache (the loupe, the close-up) draws it live
+fn calcShown(a: f32) -> f32 {
+  if (view.crumble[0].x < 0.0) { return select(-1.0, a - CALCIFY_T, a >= CALCIFY_T); }
+  var shown = -1.0;
+  var last = -1.0;
+  for (var k = 0u; k < 8u; k++) {
+    let c = view.crumble[k >> 1u];
+    let r = select(c.xy, c.zw, (k & 1u) == 1u);
+    if (r.x < last || a - r.x < CALCIFY_T) { break; }
+    shown = r.y;
+    last = r.x;
+  }
+  return shown;
+}
+// The form a calcifying cell settles into, its grain's (grainReach, as vsStone's quad: how far it reaches along its own
+// axis and across it, in its radius): x its axis's angle, y the squash that draws a round cell out to the grain's aspect
+// (cellColor's, area kept), z the radius of a disc of its area over the grain's radius; a ghost settles into it
+// (spriteOf's size, vsPoint's squash), so the grain shown beneath it at the end, a spicule's needle or a valve's disc,
+// fits it rather than a round blob
+fn calcForm(id: u32) -> vec3f {
+  let H = grainSeed(id);
+  let e = max(grainReach(grainKind(id, true, false), H, false) * 0.9, vec2f(0.05));
+  return vec3f(H.x * TAU, 0.5 * log(e.x / e.y), sqrt(e.x * e.y));
+}
+// a calcifying ghost's t as its stages: x how far turned to stone, y how far faded away (ghostOf)
+fn calcStage(t: f32) -> vec2f { return vec2f(min(2.0 * t, 1.0), max(2.0 * t - 1.0, 0.0)); }
 // How far a cell stranded on the drying mud has dried out (0..1): it shrivels, browns and darkens (spriteOf)
 fn dryShown(p: Particle) -> f32 {
   if (view.level >= 1.0) { return 0.0; }
@@ -8783,7 +8944,7 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
   // stone cache still shows it whole
   var ct = 99.0;
   if (k == SILT && (cause == 7u || cause == 13u)) { ct = crumbleAt(p); }
-  if (ct < 0.0) { return Sprite(vec3f(0.0), 14u, 0.0, 0.0, k, live, a, gh); }
+  if (ct < 0.0 || (k == STONE && gh.kind == 0u)) { return Sprite(vec3f(0.0), 14u, 0.0, 0.0, k, live, a, gh); }
   if (k >= FIRST_LIFE || gh.kind != 0u) {
     let dead = gh.kind != 0u;
     kind = select(k, gh.kind, dead);
@@ -8795,6 +8956,8 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     a.fed = p.energy / max(g.reproE, 0.01);
     if (dead) {
       size *= packRoom(gh.pack, size);
+      // (calcifying, it settles to its grain's size)
+      if (gh.how == 3u) { size = mix(size, grainRadius(p.id, false) * calcForm(p.id).z / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
       a.fed = gh.fed;
     } else {
       size *= packFit(p, ii, size);
@@ -8812,7 +8975,7 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     let warmth = ${shownWarmth("waterTempAt(p.pos)", "g", "it")};
     let th = ${shownThermal("g", "warmth")};
     // a torpid cell's pulse stops and it dims, cold blue
-    if (!th.torpid) { b *= 1.0 + (1.0 - sleep) * (1.0 - select(0.0, gh.t, dead)) * g.pulse * 0.6 * sin(view.time * (0.8 + g.pulse * 4.0) + f32(p.id % 1024u) * 0.37); }
+    if (!th.torpid) { b *= 1.0 + (1.0 - sleep) * (1.0 - select(0.0, gh.t, dead)) * g.pulse * 0.6 * sin(view.anim * (0.8 + g.pulse * 4.0) + f32(p.id % 1024u) * 0.37); }
     // a birth (or a waking) flashes, seen from afar; up close a newborn is seen budding and growing
     // instead, with a soft glow, and a cell waking from a cyst does not flash
     if (!dead && (cause == 9u || cause == WOKE)) { b *= 1.0 + max(0.0, 1.0 - p.age * 2.5) * mix(BIRTH_FLASH, select(0.0, 0.35, a.born), select(0.0, close, a.seen)); }
@@ -8916,9 +9079,14 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
 fn splatMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) l: u32) {
   if (l == 0u) { atomicStore(&quadN, 0u); }
   workgroupBarrier();
-  let i = gid.x;
+  // (every particle, or a culled view's: those of the grid rows in view, as listMain takes them)
+  let culled = view.culled == 1u;
+  var i = gid.x;
   var slot = NONE;
-  if (i < arrayLength(&parts)) { slot = splatOne(i); }
+  if (i < select(arrayLength(&parts), segs[0].y, culled)) {
+    if (culled) { i = cullIndex(i); }
+    slot = splatOne(i);
+  }
   workgroupBarrier();
   if (l == 0u) { quadBase = atomicAdd(&quadW[1], atomicLoad(&quadN)); }
   let base = workgroupUniformLoad(&quadBase);
@@ -8927,33 +9095,38 @@ fn splatMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocatio
 // one particle: splatted, or a slot in this workgroup's share of the quad list (NONE: neither)
 fn splatOne(i: u32) -> u32 {
   let p = parts[i];
-  if (p.kind == STONE || p.kind == FRAMBOID) { return NONE; }
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { return NONE; }
   let d = wrapd(p.pos - view.cam) * view.ppu;
   // as vsPoint culls an unresolved sprite
   if (view.pointSize <= 6.0 && any(abs(d) > view.res * 0.5 + vec2f(60.0))) { return NONE; }
   let sp = spriteOf(p, i);
   if (sp.px <= 0.0) { return NONE; }
   if (sp.px > view.splat) { return atomicAdd(&quadN, 1u); }
-  if (any(abs(d) > view.res * 0.5 + vec2f(1.0))) { return NONE; }
-  let area = 3.14159265 * sp.px * sp.px * spriteMean(sp.shape) * SPLAT_FIX;
-  let light = vec4f(sp.col, SPRITE_COVER) * area;
-  let living = select(0.0, dot(light.rgb, vec3f(0.2126, 0.7152, 0.0722)), p.kind >= FIRST_LIFE);
-  let f = view.res * 0.5 + d - 0.5;
-  let c = vec2i(floor(f));
-  let t = f - floor(f);
+  // Its profile (spriteFalloff) at each pixel center its quad would cover, as fsPointSmall shades it (the quad sp.px
+  // times its footprint each way, the profile at the pixel's offset over sp.px): the same light and coverage in the
+  // same pixels, so a view drawn either way is the same. (Its integral laid on four pixels by bilinear weights lit
+  // more of them, each less: where the coverage piles past 1, as a crowd's does under trails, the composite averages
+  // it, and the view jumped a few percent, 4-8% on Exposure, as a zoom crossed between splatting and drawing.)
+  let hw = sp.px * select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+  if (any(abs(d) > view.res * 0.5 + vec2f(hw + 1.0))) { return NONE; }
+  let at0 = view.res * 0.5 + d;
+  let lo = vec2i(ceil(at0 - hw - 0.5));
+  let hi = vec2i(floor(at0 + hw - 0.5));
+  let living = p.kind >= FIRST_LIFE;
   let size = vec2i(view.res);
-  for (var k = 0u; k < 4u; k++) {
-    let o = vec2i(i32(k & 1u), i32(k >> 1u));
-    let at = c + o;
-    if (any(at < vec2i(0)) || any(at >= size)) { continue; }
-    let w = select(1.0 - t.x, t.x, o.x == 1) * select(1.0 - t.y, t.y, o.y == 1);
-    let q = u32(at.y * size.x + at.x) * 5u;
-    let e = light * w;
-    atomicAdd(&splatW[q], u32(e.r + 0.5));
-    atomicAdd(&splatW[q + 1u], u32(e.g + 0.5));
-    atomicAdd(&splatW[q + 2u], u32(e.b + 0.5));
-    atomicAdd(&splatW[q + 3u], u32(e.a + 0.5));
-    atomicAdd(&splatW[q + 4u], u32(living * w + 0.5));
+  for (var y = max(lo.y, 0); y <= min(hi.y, size.y - 1); y++) {
+    for (var x = max(lo.x, 0); x <= min(hi.x, size.x - 1); x++) {
+      let far = spriteFalloff((vec2f(f32(x), f32(y)) + 0.5 - at0) / sp.px, sp.shape & 255u);
+      if (far <= 0.0) { continue; }
+      let e = vec4f(sp.col * far, far * SPRITE_COVER) * SPLAT_FIX;
+      let q = u32(y * size.x + x) * 5u;
+      atomicAdd(&splatW[q], u32(e.r + 0.5));
+      atomicAdd(&splatW[q + 1u], u32(e.g + 0.5));
+      atomicAdd(&splatW[q + 2u], u32(e.b + 0.5));
+      atomicAdd(&splatW[q + 3u], u32(e.a + 0.5));
+      // (the living's coverage: their share of the pixel, for the living's layer)
+      if (living) { atomicAdd(&splatW[q + 4u], u32(e.a + 0.5)); }
+    }
   }
   return NONE;
 }
@@ -8988,7 +9161,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
   if (i < select(arrayLength(&parts), segs[0].y, culled)) {
     if (culled) { i = cullIndex(i); }
     let p = parts[i];
-    if (p.kind != STONE && p.kind != FRAMBOID) {
+    if ((p.kind != STONE || stoneGhost(p)) && p.kind != FRAMBOID) {
       let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
       // (as vsPoint culls an unresolved sprite)
       if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
@@ -9058,13 +9231,14 @@ struct SmallPO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @locatio
   let c = vec4f(i.col * far, far * SPRITE_COVER);
   return PointOut(c, c * select(0.0, 1.0, (i.shape & 256u) != 0u));
 }
-// (the living's share of their light goes to the living's layer too, uncovered: the composite still lays the scene's
-// sprites as they were, and the scene's light (sceneLit) tells the living from the matter)
+// (the living's share of the pixel, by coverage, goes to the living's layer too, light and coverage, as fsPointSmall's
+// living sprites write theirs: the composite reads the living's coverage there (cellShare, their shadows, the specks
+// they hide), which, left out, differed from a drawn view's too)
 @fragment fn fsSplat(@builtin(position) at: vec4f) -> PointOut {
   let q = (u32(at.y) * u32(view.res.x) + u32(at.x)) * 5u;
   let c = vec4f(f32(splatR[q]), f32(splatR[q + 1u]), f32(splatR[q + 2u]), f32(splatR[q + 3u])) / SPLAT_FIX;
-  let share = clamp(f32(splatR[q + 4u]) / max(dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)) * SPLAT_FIX, 1e-6), 0.0, 1.0);
-  return PointOut(c, vec4f(c.rgb * share, 0.0));
+  let share = clamp(f32(splatR[q + 4u]) / max(f32(splatR[q + 3u]), 1.0), 0.0, 1.0);
+  return PointOut(c, c * share);
 }
 
 struct PO {
@@ -9108,7 +9282,7 @@ struct PO {
   o.morph = vec4f(0.0);
   let p = parts[ii];
   // stone is drawn as one field of boulders (vsStone), not grain by grain
-  if (p.kind == STONE || p.kind == FRAMBOID) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
   // (a newborn is drawn budding from its mother's side)
   let at = drawnPos(p);
   let d = wrapd(at - view.cam) * view.ppu;
@@ -9185,6 +9359,15 @@ struct PO {
       }
     }
     extent *= (1.0 + 0.3 * pace) * (1.0 + 0.52 * max(abs(o.jelly.z), abs(o.jelly.w))) * exp(length(o.squash.xy) + 0.35 * length(o.morph.zw));
+  }
+  if (ghost && gh.how == 3u) {
+    // calcifying: drawn out to its grain's aspect along the grain's axis as it settles (calcForm; the squash compresses
+    // along its axis, so it lies across the grain's when the grain is long, along it when wide)
+    let cf = calcForm(p.id);
+    let sq = cf.y * smoothstep(0.35, 1.0, calcStage(gh.t).x);
+    let ax = vec2f(cos(cf.x), sin(cf.x));
+    o.squash = vec4f(select(vec2f(-ax.y, ax.x), ax, sq < 0.0) * abs(sq), o.squash.zw);
+    extent = max(extent, 1.35 * exp(abs(sq)));
   }
   if (ghost) {
     // room for the husk it becomes, scalded membrane blebs, and lytic cytoplasmic rupture
@@ -9290,8 +9473,9 @@ struct PO {
       // (its contacts, kept beside its record: none without one of just now)
       let row = touchRow(p);
       for (var c = 0u; c < 6u && used < 3u && px >= 6.0 && NECKS; c++) {
-        let index = select(touch[row + c], NONE, row == NONE);
-        if (index == NONE) { break; }
+        let tRaw = select(touch[row + c], NONE, row == NONE);
+        if (tRaw == NONE) { break; }
+        let index = tRaw & TOUCH_IDX;
         if (index >= arrayLength(&parts) || index == picked.x || index == picked.y) { continue; }
         let q = parts[index];
         if (q.kind < FIRST_LIFE) { continue; }
@@ -9327,22 +9511,45 @@ struct PO {
       var n = 0u;
       var kinTouch = 0.0;
       for (var c = 0u; c < 6u; c++) {
-        let index = select(touch[row + c], NONE, row == NONE);
-        if (index == NONE) { break; }
+        let tRaw = select(touch[row + c], NONE, row == NONE);
+        if (tRaw == NONE) { break; }
+        let index = tRaw & TOUCH_IDX;
+        // (a contact newly kept presses in over TOUCH_AGE_MAX gatherings, about a quarter of a second)
+        let gain = smoothstep(0.0, 1.0, f32(tRaw >> 28u) / f32(TOUCH_AGE_MAX));
         if (index >= arrayLength(&parts)) { continue; }
         let other = parts[index];
-        let isStone = other.kind == STONE || other.kind == FRAMBOID;
+        // (a grain of stone still drawn as the cell calcifying into it is met as that cell's ghost)
+        let calcG = other.kind == STONE && stoneGhost(other) && ghostOf(other).kind != 0u;
+        let isStone = (other.kind == STONE || other.kind == FRAMBOID) && !calcG;
         // (a bud and its mother share the neck between them, not a wall)
-        if ((!isStone && other.kind < FIRST_LIFE) || any(buds == vec3u(index))) { continue; }
-        let ratio = select(cellRadius(other, genomes[other.kind], index),
-          grainRadius(other.id, other.kind == FRAMBOID) * 0.88 * view.ppu, isStone) / px;
+        if (any(buds == vec3u(index))) { continue; }
+        // A dead cell's ghost keeps its wall as it fades into its husk, the wall drawn back as the ghost gives way (its
+        // radius shrunk with it), so a neighbor's flat side rounds out over the dying rather than at once
+        var otherKind = other.kind;
+        var ratio = 0.0;
+        if (isStone) { ratio = grainRadius(other.id, other.kind == FRAMBOID) * 0.88 * view.ppu / px; }
+        else if (other.kind >= FIRST_LIFE) { ratio = cellRadius(other, genomes[other.kind], index) / px; }
+        else {
+          let gh = ghostOf(other);
+          if (gh.kind == 0u) { continue; }
+          let keep = 1.0 - ghostFade(gh.how, gh.t);
+          if (keep <= 0.02) { continue; }
+          otherKind = gh.kind;
+          let gs = genomes[gh.kind].size * (1.0 - 0.12 * f32(gh.role));
+          var gr = gs * packRoom(gh.pack, gs);
+          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) * calcForm(other.id).z / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
+          ratio = view.pointSize * gr * keep / px;
+        }
         let offset = wrapd(select(drawnPos(other), other.pos, isStone) - at) * view.ppu / px;
         let dist = length(offset);
         if (dist > 1.25 * (1.0 + ratio) || dist < 1e-3) { continue; }
         let r2 = 0.64 * ratio * ratio;
-        let kin = !isStone && other.kind == k;
-        kinTouch += select(0.0, 1.0, kin);
-        let t = max(select(0.55, 0.35, kin), (dist * dist + 0.64 - r2) / (2.0 * dist) - 0.012);
+        let kin = !isStone && otherKind == k;
+        // (kin within reach count as they near, whole once pressed: as contactGather eases them, tightEased)
+        kinTouch += select(0.0, 1.0 - smoothstep(0.85, 1.2, dist / (1.0 + ratio)), kin) * gain;
+        // (its wall let in from beyond the outline and the tissue's fill toward it, 1.2, to where it lies)
+        let tFull = max(select(0.55, 0.35, kin), (dist * dist + 0.64 - r2) / (2.0 * dist) - 0.012);
+        let t = mix(max(tFull, 1.2), tFull, gain);
         let foot = pack2x16float(offset * ((t + select(4.0, 0.0, kin)) / dist));
         if (n < 3u) { o.contact[n] = foot; } else { o.contact2[n - 3u] = foot; }
         n++;
@@ -9351,7 +9558,11 @@ struct PO {
       }
       // a tight species' cells among their kin fill out to their shared walls: tissue
       if (g.adhesion > ${f(DEFAULT_K.adhMin)}) {
-        o.tile.x = clamp((g.adhesion - view.tightFrom) / view.tightSpan, 0.0, 1.0) * min(1.0, kinTouch);
+        // (eased by contactGather where it keeps the cell's record: a cell losing its last kin neighbor eases to its own
+        // shape rather than snapping)
+        let stE = swayOf(p);
+        let tightK = select(min(1.0, kinTouch), unpack2x16float(stE.ease).x, stE.id == p.id);
+        o.tile.x = clamp((g.adhesion - view.tightFrom) / view.tightSpan, 0.0, 1.0) * tightK;
       }
       o.jelly.x = 1.0 / sqrt(1.0 - 0.7 * min(lost, 0.45));
       extent *= o.jelly.x;
@@ -9606,6 +9817,22 @@ fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     let lumG = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
     let paleCol = mix(c.rgb, vec3f(lumG) * vec3f(0.92, 0.96, 1.02) * 0.58, 0.68 * emptied * lod);
     c = vec4f(paleCol * mask, c.a * mask);
+  } else if (how == 3u) {
+    // Calcifying: the cytoplasm stills and clears, the wall thickens into a pale mineral shell, crystals grow through it
+    // and glint as they form, and the whole takes on the color of the stone it becomes
+    let stoneRgb = grainColor(p.id, true, false, unpack4x8unorm(p.col).rgb);
+    let stage = calcStage(t);
+    let m = smoothstep(0.05, 0.85, stage.x);
+    let rr = length(v);
+    let facet = cellGrain(v * 11.0, p.id + 61u) * 0.5 + 0.5;
+    let crystal = smoothstep(0.66, 0.92, facet) * smoothstep(0.1, 0.6, stage.x);
+    let shell = smoothstep(0.55, 0.92, rr) * (1.0 - smoothstep(0.98, 1.08, rr));
+    // (lit as a grain is, from TO_LIGHT: a rounded body brighter on that side, its rim catching the light)
+    let lit = clamp(0.5 + 0.55 * dot(v, TO_LIGHT) * (0.6 + 0.4 * rr), 0.0, 1.0);
+    let mineral = stoneRgb * c.a * (0.55 + 0.75 * lit + 0.18 * (facet - 0.5)) + vec3f(0.95, 0.92, 0.86) * shell * (0.18 + 0.4 * lit) * c.a;
+    let glint = crystal * sin(3.14159265 * smoothstep(0.1, 0.9, stage.x)) * 0.55 * c.a * lod;
+    // (once the grain shows beneath it, the ghost fades away to reveal it)
+    c = vec4f(mix(c.rgb, mineral, m) + vec3f(1.0, 0.97, 0.9) * glint, c.a) * (1.0 - smoothstep(0.0, 1.0, stage.y));
   } else {
     // Scalded (8): warm pale heat coagulation; Frozen (10): brittle icy cyan arrest
     if (dc == 8u) {
@@ -9898,8 +10125,9 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         if (!NECKS) { break; }
         if (!INTERIOR && j == 1u) { whole = max(membraneSD, reach) + 0.04 * cuts < -aa; }
         if (whole) { break; }
-        // a tile of tissue meets its partners at a shared wall, not a neck
-        if (i.tile.x > 0.5) { break; }
+        // a tile of tissue meets its partners at a shared wall, not a neck (the neck thinning away as the cell becomes
+        // tissue, 0.35 to 0.65, rather than gone at once at a half)
+        if (i.tile.x >= 0.65) { break; }
         // The partner draws itself beyond our narrow union band. Owned pixels
         // need no further outlines or interior work.
         // Deep inside, the union only darkens sd further where rim, wall and relief are all spent;
@@ -9910,7 +10138,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let offset = unpack2x16float(i.bondOffset[j - 1u]);
         let shape = unpack2x16float(i.bondFrame[j - 1u]);
         ratio = shape.x;
-        let blend = i.neck[j - 1u] * min(1.0, ratio);
+        let blend = i.neck[j - 1u] * min(1.0, ratio) * (1.0 - smoothstep(0.35, 0.65, i.tile.x));
         if (membraneSD > blend + aa) { continue; }
         let delta = i.uv - offset;
         let bound = ratio * 1.65 + blend + 0.75 / i.geom.x;
@@ -10014,7 +10242,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         q = qL;
       } else {
         let partnerSD = outline.sd * ratio;
-        let blend = i.neck[j - 1u] * min(1.0, ratio);
+        let blend = i.neck[j - 1u] * min(1.0, ratio) * (1.0 - smoothstep(0.35, 0.65, i.tile.x));
         sd = smoothUnion(sd, partnerSD, blend);
       }
     }
@@ -10096,7 +10324,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       if (abs(sd) < 0.13) {
         if (insides > 0.5 && i.geom.x > 6.0) {
           let suRim = pcgHash(p.id ^ 0x517cc1b7u);
-          let rip = vec2f(sin(view.time * 0.42 + seed * TAU), cos(view.time * 0.37 - seed * TAU)) * (0.08 * calmRim);
+          let rip = vec2f(sin(view.anim * 0.42 + seed * TAU), cos(view.anim * 0.37 - seed * TAU)) * (0.08 * calmRim);
           let mn = dfNoise4(q * 3.8 + rip, suRim);
           along = clamp(0.24 + 0.98 * mn.r + 0.24 * (mn.a - 0.5), 0.10, 1.38);
           microBead = mn.a;
@@ -10118,7 +10346,10 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let edge = mix(e8, code - 64.0 * e8, smoothstep(8.0, 18.0, i.geom.x)) * 0.04;
       let closeMem = smoothstep(14.0, 38.0, i.geom.x) * insides;
       let take = RIM_TAKE * edge * wm * rimType * (1.0 + closeMem * (0.14 + 0.18 * wallStiff));
-      let ring = (1.0 - bodyFloor) * smoothstep(2.8, 7.0, i.geom.x) * (1.0 - given);
+      // (a cell a few pixels across, just resolved from its sprite, is mostly its ring of light, as a darkfield shows it; the
+      // ring hands its light back to the fill by 7 px, where the cell is seen whole, so a mat at a middle zoom keeps its
+      // color rather than going dark inside bright rims between the sprites' look and the insides')
+      let ring = (1.0 - bodyFloor) * smoothstep(2.8, 3.5, i.geom.x) * (1.0 - smoothstep(3.5, 7.0, i.geom.x)) * (1.0 - given);
       let wall = max(CELL_RIM * smoothstep(2.8, 12.0, i.geom.x), ring / take) * (1.0 + 0.5 * novel) * dim;
       let wall2 = CELL_RIM2 * max(clamp(g.calcify, 0.0, 1.0), sleep) * inside * dim;
       let flat = smoothstep(-w, w, pressed - membraneSD);
@@ -10154,7 +10385,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       if (rpx < 7.5) {
         let shareS = max(haze - bodyFloor, 0.0) * given;
         let cphS = seed * TAU;
-        let qS = gq * 2.6 + vec2f(sin(view.time * 0.55 + cphS), cos(view.time * 0.48 - cphS)) * (0.18 * calm);
+        let qS = gq * 2.6 + vec2f(sin(view.anim * 0.55 + cphS), cos(view.anim * 0.48 - cphS)) * (0.18 * calm);
         let nS = dfValNoise(qS + vec2f(seed * 9.0, seed * 17.0), su);
         let hollow = mix(0.72, 1.34, rho2 * 0.55 + 0.45 * nS);
         let hznS = dim * (haze - shareS) * hollow;
@@ -10196,7 +10427,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let crA = cos(cph); let srA = sin(cph);
         let qRot = vec2f(gq.x * crA - gq.y * srA, gq.x * srA + gq.y * crA);
         let lightRot = vec2f(TO_LIGHT.x * crA - TO_LIGHT.y * srA, TO_LIGHT.x * srA + TO_LIGHT.y * crA);
-        let tSim = view.time * (0.10 + 0.90 * coldSlow);
+        let tSim = view.anim * (0.10 + 0.90 * coldSlow);
         let s8 = sin(tSim * 0.58 + cph);
         let c8 = cos(tSim * 0.58 + cph);
         let swAng = (0.42 * metab * s8 + 0.30 * mealAmt * cos(tSim * 2.1 + cph)) * (1.0 - rho);
@@ -10409,7 +10640,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             }
           }
           if (photo > 0.15 && sunV > 0.05) {
-            let caustS = 0.5 + 0.5 * sin(view.time * 2.2 + cph + qRot.x * 6.0 - qRot.y * 5.0);
+            let caustS = 0.5 + 0.5 * sin(view.anim * 2.2 + cph + qRot.x * 6.0 - qRot.y * 5.0);
             let pGlow = photo * sunV * (0.16 * nClump + 0.16 * caustS) * evK;
             lc += pGlow * 0.68;
             extraRgb += vec3f(1.00, 0.95, 0.72) * pGlow * 0.24;
@@ -10436,7 +10667,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             extraRgb += vec3f(0.84, 0.95, 1.00) * (max(novel, isNewborn * 0.55) * exp(-rho2 * 3.0) * (0.45 + 0.75 * nClump) * 0.32 + nucG) * inside;
           }
           if (i.tile.x > 0.15 && pressed > -0.18) {
-            let kinBand = smoothstep(-0.18, -0.01, pressed) * (0.55 + 0.45 * sin(view.time * 0.9 + cph));
+            let kinBand = smoothstep(-0.18, -0.01, pressed) * (0.55 + 0.45 * sin(view.anim * 0.9 + cph));
             extraRgb += vec3f(1.00, 0.93, 0.72) * i.tile.x * kinBand * nClump * inside * 0.24;
           }
         }
@@ -10449,7 +10680,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let pcCilia = max(pace, 0.0);
       let ciliaTempo = mix(0.72, 1.38, fract(seed * 7.31));
       let ciliaSpeed = (0.55 + 4.8 * pcCilia) * ciliaTempo * (1.0 - 0.82 * i.tile.z);
-      let beat = view.time * ciliaSpeed + seed * TAU;
+      let beat = view.anim * ciliaSpeed + seed * TAU;
       let flank = select(-1.0, 1.0, sin(a) >= 0.0);
       // Metachronal ciliary waves sweep rearward along both flanks, faster on the outer edge of turns
       let mWave = a * 23.0 + sin(a * 5.0 - beat * flank) + bend.x * 2.2 * sin(a);
@@ -10804,10 +11035,16 @@ fn bodyTangent(index: u32, exclude: u32, chord: vec2f, outgoing: bool) -> vec2f 
   if (parts[other].kind != p.kind) { return straight; }
   let offset = wrapd(parts[other].pos - p.pos) * select(1.0, -1.0, outgoing);
   let tangent = chord + offset;
-  // Sharp turnbacks stay straight; all other controls remain within the rest length.
-  if (dot(offset, chord) < -0.5 * length(offset) * len || length(tangent) < 0.001) { return straight; }
-  return normalize(tangent) * reach;
+  // Sharp turnbacks stay straight, and the bend gives way to straight gradually as the turn sharpens (from about 95° to
+  // 120°: TURN_BEND), so a cell's partners jostling about the turn ease its curve rather than snap it; all controls
+  // remain within the rest length. (Straight at once past 120°, a packed body's cells, whose two partners so often sit
+  // at 60° to each other, flipped their necks between the two shapes some 1,800 times a second across a world.)
+  let bend = smoothstep(TURN_BEND.x, TURN_BEND.y, dot(offset, chord) / max(length(offset) * len, 1e-9));
+  if (bend <= 0.0) { return straight; }
+  return mix(straight, dirz(tangent) * reach, bend);
 }
+// the cosine of the turn (the cell's other partner's way on, against the chord) where its bend is gone, and whole
+const TURN_BEND = vec2f(-0.5, -0.1);
 // What a bond's two cells are, for where it leaves them (bondAnchorX): the keeper p (at index) and its partner q (at
 // n) as drawn, their radii in pixels as drawn (cellRadius), and the chord from p to q (world units).
 struct BondEnds { p: Particle, q: Particle, index: u32, n: u32, rp: f32, rq: f32, dq: vec2f };
@@ -10856,7 +11093,10 @@ fn threadNetWays(e: BondEnds, net: bool) -> vec4f {
     let index = select(e.index, e.n, j == 1u);
     let h = bodyDirection(index, parts[index]);
     let out = select(u, -u, j == 1u);
-    let pole = h * select(-1.0, 1.0, dot(h, out) >= 0.0);
+    // (the pole on the partner's side; with the partner near square to the heading, swinging through the way toward it,
+    // POLE_SWING either side, so the thread slides round the cell rather than leaping from one pole to the other)
+    let ps = clamp(dot(h, out) / POLE_SWING, -1.0, 1.0);
+    let pole = dirz(h * ps + out * (1.0 - abs(ps)));
     let arc = THREAD_ARC * (2.0 * fract(bondPair * (5.17 + 3.71 * f32(j))) - 1.0);
     let way = select(vec2f(pole.x * cos(arc) - pole.y * sin(arc), pole.x * sin(arc) + pole.y * cos(arc)), out, net);
     if (j == 0u) { ways = vec4f(way, ways.zw); } else { ways = vec4f(ways.xy, way); }
@@ -10884,7 +11124,7 @@ fn bondReach(e: BondEnds, ways: vec4f) -> vec2f {
     let mm = max(length(m), 0.05);
     let plan = choosePlan(g, roleOf(c.info));
     var r = 0.6;
-    for (var k = 0u; k < 2u; k++) { r = clamp(r - bodySD(m * r, plan, s, view.time, g.calcify) / mm, 0.15, 1.6); }
+    for (var k = 0u; k < 2u; k++) { r = clamp(r - bodySD(m * r, plan, s, view.anim, g.calcify) / mm, 0.15, 1.6); }
     if (j == 0u) { reach.x = r * rpx / view.ppu; } else { reach.y = r * rpx / view.ppu; }
   }
   return reach;
@@ -10900,12 +11140,18 @@ fn padPole(index: u32, p: Particle, r: f32, toward: vec2f) -> vec2f {
   let g = genomes[p.kind];
   let rw = r / view.ppu;
   let pole = padPoleOf(choosePlan(g, roleOf(p.info)));
+  let edge = dirz(toward) * (rw * 0.75);
   if (pole > 0.0) {
     let dir = bodyDirection(index, p);
-    return dir * (rw * pole * bodyAspect(morphOf(g), g.swim, 0.0) * select(-1.0, 1.0, dot(dir, toward) >= 0.0));
+    // (the pole on the partner's side; with the partner near square to the heading, sliding over to the edge facing it,
+    // so the pad never leaps from one end of the cell to the other: POLE_SWING)
+    let ps = clamp(dot(dir, dirz(toward)) / POLE_SWING, -1.0, 1.0);
+    return mix(edge, dir * (rw * pole * bodyAspect(morphOf(g), g.swim, 0.0) * select(-1.0, 1.0, ps >= 0.0)), abs(ps));
   }
-  return dirz(toward) * (rw * 0.75);
+  return edge;
 }
+// how near square to its heading (the cosine) a long cell's partner turns a thread's or a pad's end from its pole
+const POLE_SWING = 0.3;
 // How far along its heading a long plan's outline reaches, of the radius before bodyAspect stretches it (bodySD:
 // desmid, spindle, slipper, bead chain, lattice), the gel centered on the tip; 0 for a plan that is not long.
 fn padPoleOf(plan: u32) -> f32 {
@@ -11094,22 +11340,27 @@ fn bondVtxThread(s: BondSeg) -> BondLook {
   l.aux = vec4f(s.side * l.halfWidth, s.len * view.ppu, dot, w);
   return l;
 }
-// A mucilage pad (Tabellaria's zig-zags, Asterionella's stars): a joint, not a line. A small, soft, slightly brighter
-// blob of clear gel on each cell's end (bondAnchorPad), the two one where the ends meet; between ends held apart, at most
-// a barely visible strand. The strip runs end to end, pushed out past each by a blob's radius (shift), and the blobs are
-// drawn per pixel (bondFragPad). aux: pixels along from p's end, across from the centerline, the length end to end,
-// and a blob's radius.
+// A mucilage pad (Tabellaria's zig-zags, Asterionella's stars): a joint, not a line. Where the cells' ends
+// (bondAnchorPad) meet, a small, soft, slightly brighter knot of clear gel between them, reaching each; as they part it
+// thins away (gone once they are PAD_PART blobs apart), and between ends held apart there is at most a barely visible
+// strand, which runs on into each cell (PAD_INSET of the smaller radius, under it), so it leaves the cell's outline
+// rather than ending at a point. (A blob on each end, kept as the cells parted, sat astride each outline as a white
+// smudge at a strand's end.) The strip runs end to end, pushed into each cell (shift), and the knot is drawn per pixel
+// (bondFragPad). aux: pixels along from p's end, across from the centerline, the length end to end, and a blob's radius.
 const PAD_BLOB = 0.15;     // a blob's radius, of the smaller cell's (never under a pixel)
 const PAD_LIGHT = 0.3;     // its light, of the cells' (pointGain)
 const PAD_STRAND = 0.08;   // the strand's, of a full far line's
+const PAD_PART = 3.0;      // the ends this many blobs apart, the knot is gone
+const PAD_INSET = 0.5;     // how far the strand runs into each cell, of the smaller radius (more than a blob)
 // mucilage is clear: its light is the cells' brightness, a faint warm grey, none of their color
 fn padGel(col: vec3f) -> vec3f { return vec3f(1.0, 0.97, 0.92) * dot(col, vec3f(0.2126, 0.7152, 0.0722)); }
 fn bondVtxPad(s: BondSeg) -> BondLook {
   let lenPx = s.len * view.ppu;
   let blob = max(1.0, PAD_BLOB * s.ends) * s.lod;
-  let out = (blob + 1.0) * (step(0.999, s.t) - step(s.t, 0.001));
+  let out = max(blob + 1.0, PAD_INSET * s.ends) * (step(0.999, s.t) - step(s.t, 0.001));
   var l: BondLook;
-  l.halfWidth = max(1.0, blob + 1.0);
+  // (wide enough for the knot while the ends are near: blob plus half the gap; else the strand's pixel)
+  l.halfWidth = select(1.5, blob + 0.5 * PAD_PART * blob + 1.0, lenPx < PAD_PART * blob);
   l.shift = dirz(s.tangent) * out;
   l.col = padGel(mix(s.colP, s.colQ, s.t)) * (s.fade * s.lod);
   l.cover = 0.0;
@@ -11263,8 +11514,8 @@ fn bondVtxNet(s: BondSeg) -> BondLook {
 }
 // a strand's slow wave across itself (-1..1 times its amplitude), pinned at its ends: t the way along, h a hash
 fn netWave(t: f32, h: f32) -> f32 {
-  return sin(3.14159265 * t) * (0.65 * sin(TAU * t * (1.0 + 1.5 * h) + h * 30.0 + view.time * 0.3)
-    + 0.35 * sin(TAU * t * (2.3 + h) + h * 11.0 - view.time * 0.21));
+  return sin(3.14159265 * t) * (0.65 * sin(TAU * t * (1.0 + 1.5 * h) + h * 30.0 + view.anim * 0.3)
+    + 0.35 * sin(TAU * t * (2.3 + h) + h * 11.0 - view.anim * 0.21));
 }
 @vertex fn vsBridge(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> BO {
   var o: BO;
@@ -11351,9 +11602,9 @@ fn netWave(t: f32, h: f32) -> f32 {
     let dirF = select(-1.0, 1.0, fl >= 0.0);
     let spd = 0.45 + 2.5 * absF;
     let wA = i.along.y;
-    let ph1 = wA * 23.0 - dirF * spd * view.time + i.flow.z * TAU;
-    let ph2 = wA * 37.3 - dirF * (spd * 1.18) * view.time + i.flow.z * 19.3;
-    let ph3 = wA * 61.7 - dirF * (spd * 0.87) * view.time + i.flow.z * 41.1;
+    let ph1 = wA * 23.0 - dirF * spd * view.anim + i.flow.z * TAU;
+    let ph2 = wA * 37.3 - dirF * (spd * 1.18) * view.anim + i.flow.z * 19.3;
+    let ph3 = wA * 61.7 - dirF * (spd * 0.87) * view.anim + i.flow.z * 41.1;
     let s1 = sin(ph1); let c1 = cos(ph1);
     let s2 = sin(ph2); let c2 = cos(ph2);
     let s3 = sin(ph3);
@@ -11404,14 +11655,14 @@ fn bondFragBridge(i: BO) -> vec4f {
     let flare = mix(pinch, BRIDGE_FLARE * ends, neck);
     // (living, so never even: each side its own flare by the pair's hash, its edge flowing slowly along it)
     let way = sign(ys);
-    let flow = 1.0 + 0.25 * sin(x / max(0.22 * ends, 1.0) + h * 40.0 + way * 1.9 - view.time * 0.35)
-      + 0.1 * sin(x / max(0.08 * ends, 1.0) + h * 13.0 - way * 0.7 + view.time * 0.2);
+    let flow = 1.0 + 0.25 * sin(x / max(0.22 * ends, 1.0) + h * 40.0 + way * 1.9 - view.anim * 0.35)
+      + 0.1 * sin(x / max(0.08 * ends, 1.0) + h * 13.0 - way * 0.7 + view.anim * 0.2);
     let w = (pinch + (flare - pinch) * exp(-max(d, 0.0) / (BRIDGE_REACH * ends))) * (1.0 + 0.3 * (fract(h * 7.3) * 2.0 - 1.0) * way) * flow;
     let soft = max(0.5, 0.25 * w);
     let inside = (1.0 - smoothstep(w - soft, w + 0.5, y)) * smoothstep(-0.4 * ends, -0.1 * ends, d) * neck;
     let rim = smoothstep(w - 2.0 * soft, w - 0.3, y);
     let lit = 0.35 + 0.65 * sqr(max(dot(i.across * sign(i.side), TO_LIGHT), 0.0));
-    let stream = 1.0 + 0.5 * cellGrain(vec2f((x - view.time * 0.4 * ends) / max(0.12 * ends, 1.0), y / max(0.12 * ends, 1.0)), 7u);
+    let stream = 1.0 + 0.5 * cellGrain(vec2f((x - view.anim * 0.4 * ends) / max(0.12 * ends, 1.0), y / max(0.12 * ends, 1.0)), 7u);
     c += (bridgeTint(i.col) * (BRIDGE_RIM * rim * lit) + i.col * (BRIDGE_BODY * stream * (1.0 - rim))) * (view.pointGain * inside);
     cover = 0.22 * inside * lod;
   }
@@ -11419,13 +11670,17 @@ fn bondFragBridge(i: BO) -> vec4f {
 }
 const BRIDGE_RIM = 0.32;  // the neck's edge light, of the cells' (pointGain): a soft glow, translucent
 const BRIDGE_BODY = 0.045; // and its inside's
-// A pad's light (bondVtxPad): a soft disc of gel at each end, brighter toward its middle, and the faint strand between.
+// A pad's light (bondVtxPad): where the ends meet a soft knot of gel between them, brighter toward its middle, thinning
+// away as they part; and the faint strand, end to end and on under each cell.
 fn bondFragPad(i: BO) -> vec4f {
   let blob = i.aux.w;
   let y = abs(i.aux.y);
-  let ends = min(length(vec2f(i.aux.x, y)), length(vec2f(i.aux.x - i.aux.z, y)));
-  let gel = (1.0 - smoothstep(0.2 * blob, blob + 0.5, ends)) * step(0.01, blob);
-  let strand = (1.0 - smoothstep(0.0, 1.0, y)) * step(0.0, i.aux.x) * step(i.aux.x, i.aux.z);
+  let len = i.aux.z;
+  // (centered between the ends, reaching past each by a blob)
+  let rj = blob + 0.5 * len;
+  let knot = (1.0 - smoothstep(blob, PAD_PART * blob, len)) * step(0.01, blob);
+  let gel = knot * (1.0 - smoothstep(0.2 * rj, rj + 0.5, length(vec2f(i.aux.x - 0.5 * len, y))));
+  let strand = 1.0 - smoothstep(0.0, 1.0, y);
   let light = PAD_LIGHT * view.pointGain * gel + PAD_STRAND * view.lineGain * strand * (1.0 - gel);
   return vec4f(i.col * light, 0.5 * gel * bondLOD(view.pointSize));
 }
@@ -11516,7 +11771,7 @@ fn bondFragNet(i: BO) -> vec4f {
     let kh = renderHash(u32(h * 8388608.0) ^ (k * 0x85ebca6bu));
     let way = select(-1.0, 1.0, (k & 1u) == 0u);
     // the train's clock: a burst (under half of each beat), then a rest
-    let beat = view.time * (0.35 + 0.4 * kh) + kh * 7.0;
+    let beat = view.anim * (0.35 + 0.4 * kh) + kh * 7.0;
     let moved = (floor(beat) + smoothstep(0.0, 0.45, fract(beat))) * NET_STEP * way;
     let u = (i.along.y - moved) / NET_SPACING;
     let cell = floor(u);
@@ -11775,8 +12030,10 @@ fn jellyFluid(vi: u32, ii: u32) -> JF {
   let i = livingAt(ii);
   if (i == NONE) { return o; }
   let p = parts[i];
-  // (the opening's alone: a pierced cell, which stays where it was pierced, the gel welling out about it and thinning)
-  if ((p.info & JELLY_PIERCED) == 0u || p.kind < FIRST_LIFE || p.kind >= MAXK || genOf(p.info) >= TEAR_FAST) { return o; }
+  // (the opening's alone: a pierced cell, which stays where it was pierced, the gel welling out about it and thinning;
+  // torn and pierced both, as a tear marks it: a tail's cell holds branch order 2 in these bits, the pierced one alone,
+  // and with a stalled clock its fluid hung about it for good, a white haze about each cell of a jelly body's tails)
+  if ((p.info & (JELLY_TORN | JELLY_PIERCED)) != (JELLY_TORN | JELLY_PIERCED) || p.kind < FIRST_LIFE || p.kind >= MAXK || genOf(p.info) >= TEAR_FAST) { return o; }
   let g = &genomes[p.kind];
   if ((*g).dev.x >= 0x80000000u || (*g).tail.w < 0.5 || (*g).photo <= 0.55) { return o; }
   let secs = tearDrawn(p.info);
@@ -11917,7 +12174,7 @@ fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx:
   let mp = wp - disp;
   // Rotated non-commensurate second octave breaks any tile periodicity in milkiness, fibrils, and rim undulation
   let rotM = mat2x2f(0.80, -0.60, 0.60, 0.80);
-  let drift = vec2f(sin(view.time * 0.14), cos(view.time * 0.11)) * 0.012;
+  let drift = vec2f(sin(view.anim * 0.14), cos(view.anim * 0.11)) * 0.012;
   let n0 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, mp * 0.85 + drift, 0.0);
   let warp = (n0.gb - 0.5) * 0.095;
   let n1 = textureSampleLevel(jellyNoiseTex, jellyNoiseSamp, (rotM * mp) * 2.13 + warp - drift * 0.6, 0.0);
@@ -11984,8 +12241,8 @@ fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx:
       let speckMask = smoothstep(3.5, 13.0, sOrg) * smoothstep(210.0, 480.0, view.ppu);
       if (speckMask > 0.005) {
         let mpW = mp + warp * 0.28;
-        speckFine = jellySpeckLayer(mpW, 26.0, view.time, 0x9e3779b9u, 0.30, 1.05, view.ppu) * speckMask;
-        speckSoft = jellySpeckLayer(rotM * mpW, 12.5, view.time * 0.65, 0x517cc1b7u, 0.16, 2.5, view.ppu) * speckMask;
+        speckFine = jellySpeckLayer(mpW, 26.0, view.anim, 0x9e3779b9u, 0.30, 1.05, view.ppu) * speckMask;
+        speckSoft = jellySpeckLayer(rotM * mpW, 12.5, view.anim * 0.65, 0x517cc1b7u, 0.16, 2.5, view.ppu) * speckMask;
       }
 
       hairline = (0.19 * line + 0.042 * lamina) * lit;
@@ -12177,6 +12434,8 @@ fn cobbleZ(seed: vec2f) -> f32 { return (0.45 + 0.55 * seed.x) * (0.62 + 0.18 * 
   o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
   let p = parts[stoneList[ii]];
   if (p.kind != STONE && p.kind != FRAMBOID) { return o; }
+  // (a skeleton just left as stone is drawn as its cell calcifying till CALCIFY_T: ghostOf)
+  if (p.kind == STONE && (p.info & 15u) == CALCIFIED && p.age < CALCIFY_T) { return o; }
   let d = wrapd(p.pos - view.cam) * view.ppu;
   let framboid = p.kind == FRAMBOID;
   // a framboid is smaller than a cobble: a few microns of crystals
@@ -16081,6 +16340,7 @@ struct FlagU {
   waves: array<vec4f, 4>,
   wavePh: vec4f,
   weather: vec4f, // x: current gain, y: flow scale, z: simClockT, w: viewPointSize
+  anim: vec4f, // x: the cells' own motion's clock (Engine._animTick): a flagellum beats at the world's pace
 };
 struct Flagellum {
   id: u32, time: f32, phase: f32, effort: f32,
@@ -16159,7 +16419,9 @@ fn flagWrap(d: vec2f, world: vec2f) -> vec2f { return d - world * round(d / worl
 fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) l: u32) {
   let r = flagCellRange(wg);
   let world = vec2f(fu.grid.xy);
-  let now = bitcast<f32>(fu.grid.z);
+  // now: the motion's clock, which stands still while the world is paused; rt: real time, which the sway records keep
+  let now = fu.anim.x;
+  let rt = bitcast<f32>(fu.grid.z);
   for (var i = r.x + l; i < r.y; i += 64u) {
     let p = parts[i];
     if (p.kind < FIRST_LIFE) { continue; }
@@ -16186,7 +16448,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let amoeboidShape = shapeCls == 0u || shapeCls == 2u || shapeCls == 3u;
     if ((spHash % 10u) < 3u || (amoeboidShape && effSwim < 0.85)) { continue; }
     let st = flagSwayAt(p.id);
-    let hasSt = st.id == p.id && abs(fract((now - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
+    let hasSt = st.id == p.id && abs(fract((rt - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
     let sleep = select(0.0, unpack2x16float(st.sleep).x, hasSt);
     if (sleep > 0.92) { continue; }
 
@@ -16218,7 +16480,8 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let was = flagella[slot];
     var dt = now - was.time;
     if (dt < 0.0) { dt += SIM_WRAP; }
-    let fresh = was.id != p.id || dt <= 0.0 || dt > 0.45;
+    // (paused, the clock stands: dt 0 holds the flagellum as it was, mid-beat)
+    let fresh = was.id != p.id || dt > 0.45;
 
     var nodes: array<vec2f, 6>;
     nodes[0] = vec2f(0.0);
@@ -16247,7 +16510,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 
       // Low-Reynolds-number elastohydrodynamic update (RFT anisotropic drag + water current advection + active wave)
       let subs = min(ceil(dt * 60.0), 4.0);
-      let hs = dt / subs;
+      let hs = dt / max(subs, 1.0);
       let waveK = 1.25 + 0.45 * (f32((spHash >> 16u) & 255u) / 255.0);
       let baseAng = atan2z(-dir.y, -dir.x);
       let fluidBase = flagFlowAt(rootPos, now);
@@ -16537,7 +16800,9 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   let cur = evPool[l];
   if (cur.ev != 0u) {
     var age = eu.simT - cur.startT;
-    if (age < 0.0) { age += SIM_WRAP; }
+    // (eu.simT is the moment drawn, which may step back a little where drawing in between begins or ends)
+    if (age < -0.5 * SIM_WRAP) { age += SIM_WRAP; }
+    age = max(age, 0.0);
     if (age >= cur.dur || age > 10.0) { evPool[l].ev = 0u; }
   }
   workgroupBarrier();
@@ -16717,7 +16982,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
   let e = evPoolR[ii];
   if (e.ev == 0u) { return o; }
   var age = eu.simT - e.startT;
-  if (age < 0.0) { age += SIM_WRAP; }
+  if (age < -0.5 * SIM_WRAP) { age += SIM_WRAP; }
+  age = max(age, 0.0);
   let u = age / max(e.dur, 0.05);
   if (u <= 0.0 || u >= 1.0) { return o; }
 
@@ -21971,7 +22237,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var SEA_U_BYTES = 16 * (SEA_CASCADES + SEA.systems.length + 4 + SEA_LAYERS);
   var FLOOR_MS = 2;
   var REAL_WRAP = 4096;
-  function viewWords(data, K2, { cam, W: W3, H: H3, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w) {
+  var ANIM_RATE_MAX = 4;
+  function viewWords(data, K2, { cam, W: W3, H: H3, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w) {
     const ppu = cam.ppu;
     const pointSize = Math.max(1.1 * dpr, 0.085 * ppu);
     const perArea = K2.density / (ppu * ppu);
@@ -22025,6 +22292,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
     v.set(w.hand.subarray(28, 32), 76);
     v[80] = w.simT ?? 0;
     v[81] = w.shownLag ?? 0;
+    v[82] = anim;
   }
   function makeNoiseTex(d) {
     const S = 64, P1 = 8, P2 = 16;
@@ -22280,11 +22548,11 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.cpCarry = cPipe({ layout: "auto", compute: { module: inbond, entryPoint: "touchCarry" }, label: "touchCarry" });
       this.flagModule = shader({ code: FLAGELLA_WGSL, label: "flagella" });
       this.cpFlagella = cPipe({ layout: "auto", compute: { module: this.flagModule, entryPoint: "flagellaStep" }, label: "flagellaStep" });
-      b.flagU = d.createBuffer({ size: 176, usage: U.UNIFORM | U.COPY_DST });
+      b.flagU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST });
       b.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
       b.flagList = d.createBuffer({ size: FLAG_MAX_DRAW * 16, usage: U.STORAGE });
       b.flagArgs = d.createBuffer({ size: 16, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
-      this.flagData = new ArrayBuffer(176);
+      this.flagData = new ArrayBuffer(192);
       this._flagOn = false;
       this._flagGen = -1;
       this.eventModule = shader({ code: EVENT_WGSL, label: "eventFx" });
@@ -22310,6 +22578,14 @@ fn evCellWhite(col: vec3f) -> vec3f {
       b.studioParts = d.createBuffer({ size: STUDIO_N * P_BYTES, usage: U.STORAGE | U.COPY_DST });
       b.studioGenomes = d.createBuffer({ size: (FIRST_LIFE + 1) * G_BYTES, usage: U.STORAGE | U.COPY_DST });
       this.studioN = 0;
+      b.studioIntent = d.createBuffer({ size: STUDIO_N * 16, usage: U.STORAGE | U.COPY_DST });
+      b.studioLiving = d.createBuffer({ size: STUDIO_N * 4, usage: U.STORAGE | U.COPY_DST });
+      d.queue.writeBuffer(b.studioLiving, 0, Uint32Array.from({ length: STUDIO_N }, (_, i) => i));
+      b.studioFocus = d.createBuffer({ size: (BOND_SP_AT + MAXK) * 4, usage: U.STORAGE | U.COPY_DST });
+      b.studioSway = d.createBuffer({ size: 64 * SWAY_BYTES, usage: U.STORAGE, mappedAtCreation: true });
+      new Uint32Array(b.studioSway.getMappedRange()).fill(4294967295);
+      b.studioSway.unmap();
+      this.studioBridgeBG = null;
       this.postModule = shader({ code: POST_WGSL, label: "post" });
       const cp = (mod, entryPoint) => cPipe({ layout: "auto", compute: { module: mod, entryPoint }, label: entryPoint });
       this.cpDefs = {
@@ -22759,6 +23035,7 @@ ${e.message}` : String(e?.message || e));
         });
         if (this.main.tube && !this.tubeBG) this.tubeBG = mk.bufs(this.main.tube, [[0, b.view], [1, b.tubeParts], [2, b.tubeGenomes]], this._shapeEntries());
         if (this.pStudio && !this.studioBG) this.studioBG = mk.bufs(this.pStudio, [[0, b.viewS], [1, b.studioParts], [2, b.studioGenomes]], this._shapeEntries());
+        if (this.main.bridge && !this.studioBridgeBG) this.studioBridgeBG = mk.studioBridgeBG(this.main.bridge);
       }
     }
     /** Clear the bond table, bodyTick's marks with it (scatterMain fills the bonds afresh each step). */
@@ -22999,8 +23276,19 @@ ${e.message}` : String(e?.message || e));
       ] });
       this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
       const bufs = (pipe2, list, more = []) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
-      this._mk = { pointBG, lineBG, bufs };
-      this.tubeBG = this.studioBG = null;
+      const studioBridgeBG = (pipe2) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [
+        [0, b.viewS],
+        [1, b.studioParts],
+        [2, b.studioGenomes],
+        [3, b.studioIntent],
+        [4, b.studioLiving],
+        [5, b.studioFocus],
+        [9, b.studioSway],
+        [11, b.thermal],
+        [12, this.cull[2].segs]
+      ].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+      this._mk = { pointBG, lineBG, bufs, studioBridgeBG };
+      this.tubeBG = this.studioBG = this.studioBridgeBG = null;
       this._rebindLate();
       const verr = await d.popErrorScope();
       const oerr = await d.popErrorScope();
@@ -23308,7 +23596,7 @@ ${e.message}` : String(e?.message || e));
     _splatBGs() {
       const d = this.device, b = this.b;
       if (!b.splat || !b.parts) return;
-      this.splatBG = d.createBindGroup({ layout: this.cpSplat.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [13, b.splat], [15, b.quads]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+      this.splatBG = d.createBindGroup({ layout: this.cpSplat.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [13, b.splat], [15, b.quads]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
       this.splatDrawBG = d.createBindGroup({ layout: this.main.splat.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: b.view } }, { binding: 14, resource: { buffer: b.splat } }] });
       this.listBG = d.createBindGroup({ layout: this.cpList.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [15, b.quads], [18, b.smallArgs], [19, b.small]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
       this.smallBG = d.createBindGroup({ layout: this.main.small.getBindGroupLayout(0), entries: [[0, b.view], [20, b.small]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
@@ -24409,9 +24697,17 @@ ${e.message}` : String(e?.message || e));
      * records laid out as struct Particle (kind FIRST_LIFE, still; in id the cells each is bonded to, vsStudio), and
      * their genome's words (G_WORDS).
      */
-    setStudio(parts, n, genome) {
+    setStudio(parts, n, genome, bonds = null) {
       const d = this.device;
       this.studioN = Math.min(n, STUDIO_N);
+      const focus = new Uint32Array(BOND_SP_AT + MAXK);
+      focus.fill(4294967295, 0, MAXK / 32);
+      focus.fill(255, BOND_SP_AT, BOND_SP_AT + MAXK);
+      if (bonds) {
+        focus[BOND_SP_AT + FIRST_LIFE] = bonds.sp;
+        d.queue.writeBuffer(this.b.studioIntent, 0, bonds.intent);
+      } else d.queue.writeBuffer(this.b.studioIntent, 0, new Uint32Array(STUDIO_N * 4).fill(4294967295).map((x, i) => i % 4 < 2 ? 0 : x));
+      d.queue.writeBuffer(this.b.studioFocus, 0, focus);
       const all = new Float32Array(STUDIO_N * P_BYTES / 4);
       all.set(parts.subarray(0, this.studioN * P_BYTES / 4));
       d.queue.writeBuffer(this.b.studioParts, 0, all);
@@ -24615,8 +24911,9 @@ ${e.message}` : String(e?.message || e));
      * 1) and finished before the next frame's (or by _finishHalf, before anything else reads or steps the world), so
      * each frame holds about half its GPU time; both frames draw the last finished step (docs/fast-forward.md, Split).
      */
-    frame({ target: target2 = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps: steps2 = 1, time = 0, dpr = 1, selId = 4294967295, loupe = null, specimen = null, hold = null, split = false }) {
+    frame({ target: target2 = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps: steps2 = 1, time = 0, dpr = 1, selId = 4294967295, loupe = null, specimen = null, hold = null, split = false, animRate = null }) {
       const d = this.device;
+      this._animTick(time, animRate ?? (paused ? 0 : 1));
       const generation = this.worldGeneration;
       const b = this.b;
       const N = this.count;
@@ -25289,7 +25586,7 @@ ${e.message}` : String(e?.message || e));
     // detail: resolve cells as they grow on screen (false keeps the distant sprite at every zoom)
     _writeView(buf, data, cam, W3, H3, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble, trails = 0) {
       const clk = this._clock();
-      viewWords(data, this.K, { cam, W: W3, H: H3, dpr, time, selId, detail, culled, splat, lit, split, crumble, trails }, {
+      viewWords(data, this.K, { cam, W: W3, H: H3, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails }, {
         grid: this.grid,
         exposure: this.settings.exposure,
         focus: this.focus,
@@ -25584,6 +25881,18 @@ ${e.message}` : String(e?.message || e));
       }
       return this._murk.o.flatMap(([ox, oy]) => [wrap2(cam.x + ox, gw), wrap2(cam.y + oy, gh)]).concat([0, 0]);
     }
+    // The cells' own motion (their shapes' flow, their insides, cilia, flagella, bonds' streaming: view.anim, FlagU.anim)
+    // runs on a clock of its own that keeps the world's pace: still while it is paused, slower below 1x, faster above,
+    // up to ANIM_RATE_MAX (beyond, a beat would only blur). rate: the world's speed (the page's; 0 paused); eased over
+    // a tenth of a second so a change of speed bends the beat rather than jerking it. Wraps as real time does.
+    _animTick(realT, rate2) {
+      const dt = this._animAt == null ? 0 : Math.min(0.1, Math.max(0, realT - this._animAt));
+      this._animAt = realT;
+      const want = Math.min(ANIM_RATE_MAX, Math.max(0, rate2));
+      this._animRate = this._animRate == null ? want : want + (this._animRate - want) * Math.exp(-dt / 0.1);
+      if (this._animRate < 1e-3 && want === 0) this._animRate = 0;
+      this.animTime = ((this.animTime ?? 0) + dt * this._animRate) % REAL_WRAP;
+    }
     _render(enc, { target: target2, cam, time: realT, dpr, selId, loupe, specimen, tsBegin, tsEnd }) {
       const d = this.device;
       this._fadeFx(realT);
@@ -25609,7 +25918,7 @@ ${e.message}` : String(e?.message || e));
       this._shapes(enc);
       const lod = this.settings.lod, loupeLod = !!loupe && lod, specLod = !!specimen && (lod || !specimen.live);
       const ps = Math.max(1.1 * dpr, 0.085 * cam.ppu);
-      const splat = !plain && !culled[0] && this.settings.nodes && ps <= SPLAT_PX && this.count >= W3 * H3 / 4 ? SPLAT_PX : 0;
+      const splat = !plain && this.settings.nodes && ps <= SPLAT_PX && this.count >= W3 * H3 / 4 ? SPLAT_PX : 0;
       const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && !!this.sceneBG[0].pointBare;
       const stale = this._stoneStale(cam, W3, H3, selId, realT);
       if (stale === 2) this._stonePart = 0;
@@ -25640,7 +25949,8 @@ ${e.message}` : String(e?.message || e));
         const pass2 = enc.beginComputePass({ timestampWrites: tsBegin() });
         pass2.setPipeline(this.cpSplat);
         pass2.setBindGroup(0, this.splatBG);
-        pass2.dispatchWorkgroups(Math.ceil(this.count / 256));
+        if (culled[0]) pass2.dispatchWorkgroupsIndirect(this.cull[0].args, 48);
+        else pass2.dispatchWorkgroups(Math.ceil(this.count / 256));
         pass2.end();
       }
       if (lod && new Float32Array(this.viewData)[7] > 6 || loupeLod || specLod) {
@@ -25726,7 +26036,7 @@ ${e.message}` : String(e?.message || e));
         u[16] = gw;
         u[17] = gh;
         new Float32Array(u.buffer)[18] = time;
-        new Float32Array(u.buffer)[19] = this.simTime % 4096;
+        new Float32Array(u.buffer)[19] = (this.simTime + (this._shownLag ?? 0)) % 4096;
         const key = `${u.subarray(0, 16).join()},${this.worldGeneration}`;
         this._gatherN = ((this._gatherN ?? 0) + 1) % 4;
         u[2] = this._gatherN;
@@ -25734,6 +26044,7 @@ ${e.message}` : String(e?.message || e));
         u[11] = this._gatherT ?? 0;
         this._gatherKey = key;
         this._gatherT = u[18];
+        new Float32Array(u.buffer)[10] = this._animRate ?? 1;
         this._carry = [Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1];
         d.queue.writeBuffer(this.b.inbondU, 0, u);
         const maxPs = Math.max(mainDetail ? ps : 0, loupeLod ? new Float32Array(this.viewDataL)[7] : 0, specLod ? new Float32Array(this.viewDataS)[7] : 0);
@@ -25757,7 +26068,7 @@ ${e.message}` : String(e?.message || e));
           this._evGen = this.worldGeneration;
           ef[0] = gw;
           ef[1] = gh;
-          ef[2] = this.simTime % 4096;
+          ef[2] = (this.simTime + (this._shownLag ?? 0)) % 4096;
           ef[3] = time;
           eu[4] = this._noteAt() >>> 2;
           eu[5] = evReset;
@@ -25779,6 +26090,7 @@ ${e.message}` : String(e?.message || e));
           ff[41] = this.K.flow;
           ff[42] = clk2.t;
           ff[43] = maxPs;
+          ff[44] = this.animTime ?? time;
           d.queue.writeBuffer(this.b.flagU, 0, this.flagData);
           d.queue.writeBuffer(this.b.flagArgs, 0, new Uint32Array([26, 0, 0, 0]));
           pass2.setPipeline(this.cpFlagella);
@@ -25897,6 +26209,11 @@ ${e.message}` : String(e?.message || e));
         if (!specimen.studio) this._jellyField(enc, 2, this.viewDataS);
         let pass2 = scenePass(this.specView);
         if (specimen.studio) {
+          if (this.studioBridgeBG && new Float32Array(this.viewDataS)[7] > 6) {
+            pass2.setPipeline(this.main.bridge);
+            pass2.setBindGroup(0, this.studioBridgeBG);
+            pass2.draw(30, this.studioN);
+          }
           pass2.setPipeline(this.pStudio);
           pass2.setBindGroup(0, this.studioBG);
           pass2.draw(4, this.studioN);
@@ -29415,6 +29732,26 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     });
     return f2;
   }
+  var NONE = 4294967295;
+  function studioBonds(g, cells) {
+    const intent = new Uint32Array(STUDIO_N * 4);
+    for (let i = 0; i < STUDIO_N; i++) {
+      intent[i * 4 + 2] = NONE;
+      intent[i * 4 + 3] = NONE;
+    }
+    const kept = cells.map(() => []);
+    for (const [i, j] of bondsOf(cells)) if (j < STUDIO_N) kept[j].push(i);
+    kept.forEach((k, j) => {
+      if (j < STUDIO_N) {
+        intent[j * 4 + 2] = k[0] ?? NONE;
+        intent[j * 4 + 3] = k[1] ?? NONE;
+      }
+    });
+    const tree = g.grow?.[0] >= 0.5;
+    const tail = !tree && (g.adhesion || 0) > DEFAULT_K.adhMin && (g.tail?.[0] ?? 0) > 0;
+    const sp = (bondKindLike(g, g) | (tail ? 1 << 8 : 0) | (g.beat?.[0] > 0 ? 5 : 4) << 9) >>> 0;
+    return { intent, sp };
+  }
   var BODY_BONDS = 3;
   var BODY_MAX = 32;
   function bodyOf2(cells) {
@@ -29427,7 +29764,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     const r = cells.map((x) => cellRadius({ role: x.info >> 4 & 3 }, g, 1));
     const pos = cells[0]?.at ? cells.map((x) => x.at) : layOut(cells.map((x, i) => ({ r: r[i], partners: x.partners })));
     const f2 = frameCells(pos, r, size);
-    return { parts: records(cells, pos, [c[0] - f2.cx, c[1] - f2.cy]), ppu: f2.ppu };
+    return { parts: records(cells, pos, [c[0] - f2.cx, c[1] - f2.cy]), ppu: f2.ppu, bonds: studioBonds(g, cells) };
   }
 
   // src/worlds.js
@@ -30041,6 +30378,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     };
     addEventListener("pointerup", end);
     addEventListener("pointercancel", end);
+    root.addEventListener("click", (e) => {
+      const b = e.detail === 0 && e.target.closest(".minicard");
+      if (b && root.contains(b)) tap(b.dataset.key);
+    });
     return { dragging: () => !!drag?.ghost };
   }
 
@@ -33189,7 +33530,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   }
 
   // src/director.js
-  var NONE = 4294967295;
+  var NONE2 = 4294967295;
   var clamp8 = (x, a, b) => x < a ? a : x > b ? b : x;
   var lerp2 = (a, b, t) => a + (b - a) * t;
   var wrapD = (d, W3) => d - W3 * Math.round(d / W3);
@@ -33349,7 +33690,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       this.rng = rng;
       this.interest = new Interest();
       this.active = false;
-      this.trackId = NONE;
+      this.trackId = NONE2;
       this.spotlights = [];
       this.visited = [];
       this.history = [];
@@ -33388,7 +33729,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       this.active = false;
       this.shot = null;
       this.planning = null;
-      this.trackId = NONE;
+      this.trackId = NONE2;
       this.lastRig = null;
       this.gen = (this.gen || 0) + 1;
     }
@@ -33417,7 +33758,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     rehome(sh, fate) {
       if (sh.rehoming) return;
       sh.rehoming = true;
-      this.trackId = NONE;
+      this.trackId = NONE2;
       const old = sh.subject.p;
       const [x, y] = this.io.predict(old, sh.subject.t);
       const [W3, H3] = this.io.world();
@@ -33446,7 +33787,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       let best = -1, bs = Infinity;
       for (let i = 0; i < count; i++) {
         const o = i * PICK_WORDS;
-        if (u32[o + 7] === skip || bonded && u32[o + 10] === NONE && u32[o + 11] === NONE) continue;
+        if (u32[o + 7] === skip || bonded && u32[o + 10] === NONE2 && u32[o + 11] === NONE2) continue;
         const d = Math.hypot(wrapD(f32[o] - x, W3), wrapD(f32[o + 1] - y, H3));
         const s = d + 2 * f32[o + 6] / (this.io.lifespan(u32[o + 4]) || 100);
         if (s < bs) {
@@ -33461,7 +33802,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     lose(fate) {
       const sh = this.shot;
       if (!sh || sh.type !== "follow") return;
-      this.trackId = NONE;
+      this.trackId = NONE2;
       const lost = { slot: sh.subject.p.kind, serial: sh.why.serial, cells: sh.why.cells, fate };
       if (sh.t < sh.flight - 2) {
         const [x, y] = this.io.predict(sh.subject.p, sh.subject.t);
@@ -33622,7 +33963,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (gen !== this.gen || !this.active) return;
         this.planning = null;
         this.shot = shot;
-        this.trackId = shot.subject ? shot.subject.id : NONE;
+        this.trackId = shot.subject ? shot.subject.id : NONE2;
         this.history.push(type);
         if (this.history.length > 12) this.history.shift();
         this.visited.push({ x: shot.target.x, y: shot.target.y, t: this.io.now() });
@@ -33729,7 +34070,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       for (let i = 0; i < count; i++) {
         const o = i * PICK_WORDS;
         if (u32[o + 4] < FIRST_LIFE) continue;
-        const bonded = u32[o + 10] !== NONE || u32[o + 11] !== NONE;
+        const bonded = u32[o + 10] !== NONE2 || u32[o + 11] !== NONE2;
         const young = clamp8(1 - f32[o + 6] / (this.io.lifespan(u32[o + 4]) || 100), 0.05, 1);
         const s = (bonded ? 2.5 : 1) * young * (0.25 + Math.min(1.5, Math.hypot(f32[o + 2], f32[o + 3]))) * (0.4 + this.rng());
         if (s > bs) {
@@ -33738,7 +34079,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         }
       }
       if (best < 0) return null;
-      return this.subjectShot(res, best, u32[best * PICK_WORDS + 10] !== NONE ? [5, 12] : [3, 7], { reasons: h.reasons });
+      return this.subjectShot(res, best, u32[best * PICK_WORDS + 10] !== NONE2 ? [5, 12] : [3, 7], { reasons: h.reasons });
     }
     // Visit a newly established species: a cell where its members are densest.
     async spotlightShot(spot) {
@@ -33766,7 +34107,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       for (let i = 0; i < count; i++) {
         const o = i * PICK_WORDS;
         if (Math.hypot(wrapD(f32[o] - cx, W3), wrapD(f32[o + 1] - cy, H3)) > 2.5) continue;
-        const bonded = u32[o + 10] !== NONE || u32[o + 11] !== NONE;
+        const bonded = u32[o + 10] !== NONE2 || u32[o + 11] !== NONE2;
         const s = (bonded ? 1 : 0) - f32[o + 6] / (this.io.lifespan(u32[o + 4]) || 100);
         if (s > ps) {
           ps = s;
@@ -33779,7 +34120,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const { u32, f32, count } = res.raw;
       const o = i * PICK_WORDS;
       const p2 = { x: f32[o], y: f32[o + 1], vx: f32[o + 2], vy: f32[o + 3], kind: u32[o + 4], energy: f32[o + 5], age: f32[o + 6], id: u32[o + 7] };
-      const tb = u32[o + 10] !== NONE || u32[o + 11] !== NONE ? traceBody(u32, f32, count, p2.id) : null;
+      const tb = u32[o + 10] !== NONE2 || u32[o + 11] !== NONE2 ? traceBody(u32, f32, count, p2.id) : null;
       const r = this.rng;
       return this.makeShot("follow", { x: p2.x, y: p2.y, w: lerp2(w0, w1, r()) }, {
         hold: lerp2(28, 55, r()),
@@ -33793,7 +34134,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
 
   // src/notes.js
   var HUSK2 = 2;
-  var NONE2 = 4294967295;
+  var NONE3 = 4294967295;
   var EV = Object.fromEntries(NOTE_EV.map((n, i) => [n, i]).filter(([n]) => n));
   var TUNE = {
     maxOn: 2,
@@ -34241,7 +34582,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (e.t >= t - 8) recent.push(e);
         if ((e.ev === "bite" || e.ev === "grazed") && band !== "wide") {
           let ak = e.akind, aid = e.aid;
-          if (aid === NONE2) {
+          if (aid === NONE3) {
             const g = this._grazerOf(e);
             if (!g) continue;
             ak = g.kind;
@@ -34260,7 +34601,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       yield;
       if (band !== "wide") {
         if (close && !fast) for (const e of recent) {
-          if (e.ev !== "kill" || e.t < t - 6 || e.aid === NONE2 || !name(e.akind) || !name(e.kind)) continue;
+          if (e.ev !== "kill" || e.t < t - 6 || e.aid === NONE3 || !name(e.akind) || !name(e.kind)) continue;
           if (!seen(e.aid) || !seen(e.id)) continue;
           const kills = cby(EV.kill, e.akind);
           out.push({
@@ -34293,14 +34634,14 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             kind: p2.kind,
             bites: p2.n,
             dead: p2.dead,
-            actor: pin ? p2.last.aid : NONE2,
-            target: pin ? p2.last.id : NONE2,
+            actor: pin ? p2.last.aid : NONE3,
+            target: pin ? p2.last.id : NONE3,
             track: pin ? [p2.last.aid] : [],
             census: p2.akind
           });
         }
         if (close && !fast) for (const e of recent) {
-          if (e.ev !== "scavenge" || e.litter || e.t < t - 5 || e.aid === NONE2 || !name(e.akind)) continue;
+          if (e.ev !== "scavenge" || e.litter || e.t < t - 5 || e.aid === NONE3 || !name(e.akind)) continue;
           if (!seen(e.aid) || !ctx.visible(e.x, e.y)) continue;
           out.push({
             type: "scavenge",
@@ -34320,7 +34661,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if ((e.ev !== "birth" || e.akind === e.kind) && e.ev !== "spark") continue;
           const c = seen(e.id);
           if (!c || !isLiving(c.kind === -1 ? e.kind : c.kind)) continue;
-          const m = e.ev === "birth" && e.aid !== NONE2 ? seen(e.aid) : null;
+          const m = e.ev === "birth" && e.aid !== NONE3 ? seen(e.aid) : null;
           out.push({
             type: e.ev === "spark" ? "spark" : "newsp",
             key: `new:${e.id}`,
@@ -34328,7 +34669,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             strength: 1,
             one: true,
             at: e.t,
-            actor: m ? e.aid : NONE2,
+            actor: m ? e.aid : NONE3,
             target: e.id,
             kind: e.kind,
             akind: e.akind,
@@ -34896,7 +35237,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!isLiving(v.kind[i])) continue;
         for (let q = 0; q < 2; q++) {
           const pid = q ? v.p2[i] : v.p1[i];
-          if (pid === NONE2) continue;
+          if (pid === NONE3) continue;
           const j = v.at.get(pid);
           if (j === void 0 || v.kind[j] !== v.kind[i]) continue;
           const a = find(i), b = find(j);
@@ -34906,7 +35247,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const root = new Int32Array(v.n), size = new Int32Array(v.n), groups = /* @__PURE__ */ new Map();
       for (let i = 0; i < v.n; i++) {
         root[i] = -1;
-        if (isLiving(v.kind[i]) && (v.p1[i] !== NONE2 || v.p2[i] !== NONE2)) {
+        if (isLiving(v.kind[i]) && (v.p1[i] !== NONE3 || v.p2[i] !== NONE3)) {
           root[i] = find(i);
           size[root[i]]++;
         }
@@ -35100,7 +35441,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       for (const i of rows) {
         mx += near(v.x[i], cx, W3);
         my += near(v.y[i], cy, H3);
-        if (v.p1[i] !== NONE2 || v.p2[i] !== NONE2) bonded++;
+        if (v.p1[i] !== NONE3 || v.p2[i] !== NONE3) bonded++;
         cs += Math.hypot(v.vx[i], v.vy[i]);
       }
       mx /= rows.length;
@@ -35261,8 +35602,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if (n.data.spot) keep.spot = n.data.spot;
           if (n.data.band) keep.band = n.data.band;
           for (const f2 of ["actor", "target", "anchor", "members", "track"]) {
-            const was = n.data[f2], alive = (id) => id == null || id === NONE2 || !!this.cell(id);
-            const ok = Array.isArray(was) ? was.length && was.every((id) => typeof id !== "number" || alive(id)) : was != null && was !== NONE2 && alive(was);
+            const was = n.data[f2], alive = (id) => id == null || id === NONE3 || !!this.cell(id);
+            const ok = Array.isArray(was) ? was.length && was.every((id) => typeof id !== "number" || alive(id)) : was != null && was !== NONE3 && alive(was);
             if (ok) keep[f2] = was;
           }
           Object.assign(n.data, c, keep);
@@ -35287,7 +35628,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!this._marked({ data: c, pins: c.anchor != null ? [c.anchor] : [] }, { ...ctx, visible: ctx.inner })) return false;
         const ahead = 2 * Math.max(ctx.speed, 0.25), cv = ctx.camVel || [0, 0], seen = (ctx.zoomIn ?? 0) > 0.05 && ctx.central ? ctx.central : ctx.visible;
         for (const id of [c.actor, c.target, c.anchor]) {
-          const p2 = id != null && id !== NONE2 ? this.cell(id) : null;
+          const p2 = id != null && id !== NONE3 ? this.cell(id) : null;
           if (p2 && !seen(p2.x + p2.vx * ahead - cv[0] * 2, p2.y + p2.vy * ahead - cv[1] * 2)) return false;
         }
         return true;
@@ -35312,7 +35653,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     _goesTo(n, ctx) {
       const d = n.data, D = ctx.dest;
       if (!D) return false;
-      const ids = [d.actor, d.target, d.anchor, ...n.track || d.track || [], ...n.pins || []].filter((id) => id != null && id !== NONE2);
+      const ids = [d.actor, d.target, d.anchor, ...n.track || d.track || [], ...n.pins || []].filter((id) => id != null && id !== NONE3);
       if (!ids.length) return false;
       const [W3, H3] = this.world();
       for (const id of ids) {
@@ -35346,7 +35687,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     _marked(n, ctx) {
       const d = n.data;
       for (const id of [d.actor, d.target, ...n.track || d.track || [], ...n.pins || []]) {
-        if (id == null || id === NONE2) continue;
+        if (id == null || id === NONE3) continue;
         const c = this.cell(id);
         if (!c || !ctx.visible(c.x, c.y)) return false;
       }
@@ -35604,7 +35945,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   var TAU3 = Math.PI * 2;
   var clamp9 = (v, a, b) => Math.max(a, Math.min(b, v));
   var ease3 = (u) => 1 - (1 - clamp9(u, 0, 1)) ** 3;
-  var NONE3 = 4294967295;
+  var NONE4 = 4294967295;
   var hashU2 = (id) => (Math.imul(id, 2654435761) >>> 0) / 4294967296;
   var RIDE_CAP = 1500;
   var TYPE2 = {
@@ -36904,7 +37245,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (d.type === "hunt") P2.keys.push({ glyph: "cross", text: tr("notes.key.killed", "KILLED"), tone: HOT });
       } else if (d.type === "graze") {
         const pts = group("g", M.rows(d.census));
-        const a = d.actor !== NONE3 ? pos(d.actor) : null, b = d.target !== NONE3 ? pos(d.target) : null;
+        const a = d.actor !== NONE4 ? pos(d.actor) : null, b = d.target !== NONE4 ? pos(d.target) : null;
         const c = a || hang(0, pts, d.akind);
         if (!c) return null;
         P2.draws.push((t) => census(pts, "plus", INK4, t, c, glyphOf(d.akind)));
@@ -36928,14 +37269,14 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         };
         P2.keys.push({ glyph: "plus", text: cellOf(nm(d.akind)), tone: INK4 });
         if (d.dead) {
-          const deaths = recent(/* @__PURE__ */ new Set(["grazed"]), d.kind, 10).filter((e) => e.akind === d.akind || e.aid === NONE3);
+          const deaths = recent(/* @__PURE__ */ new Set(["grazed"]), d.kind, 10).filter((e) => e.akind === d.akind || e.aid === NONE4);
           pips(deaths, HOT);
           if (deaths.length) P2.keys.push({ glyph: "cross", text: tr("notes.key.grazed", "GRAZED TO DEATH"), tone: HOT });
         }
       } else if (d.type === "newsp" || d.type === "spark") {
         const c = pos(d.target);
         if (!c) return null;
-        const m = d.actor !== NONE3 ? pos(d.actor) : null;
+        const m = d.actor !== NONE4 ? pos(d.actor) : null;
         P2.tone = HOT;
         if (m) {
           const verb = tr("notes.newsp.verb", "BUDS"), va = verbBox(m, c, verb, 0.22);
@@ -42026,7 +42367,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
   var CUT = 0.04;
   var EASE = { lamp: [0.35, 0.3], stage: [0.25, 0.25], dip: [0.3, 0.08] };
   var WAKE = { n: 20, every: 0.1, life: 1.2, couple: 0.6, max: 8, turn: 1.5 };
-  var NONE4 = 4294967295;
+  var NONE5 = 4294967295;
   function createHand(words, ids, { reach = REACH.def, drops }) {
     const ease4 = (v, to, [up, down], dt) => v + (to - v) * (1 - Math.exp(-dt / (Math.abs(to) > Math.abs(v) ? up : down)));
     const h = {
@@ -42056,7 +42397,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       lamp: { x: 0, y: 0, r: reach, v: 0 },
       stage: { x: 0, y: 0, r: reach, v: 0 },
       // the ridden cell and where it is steered: [x, y, strength]; the pipette's draw: [x, y, reach, speed] (the page's)
-      rider: NONE4,
+      rider: NONE5,
       will: null,
       suck: null,
       // the record: one entry per act (a tool held, or a run of taps and pricks in one place), its times simulated
@@ -42084,7 +42425,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       reset(acts = []) {
         h.up();
         h.acts = acts;
-        h.rider = NONE4;
+        h.rider = NONE5;
         h.will = null;
         h.suck = null;
         h.lamp.v = h.stage.v = h.dip = 0;
@@ -42141,7 +42482,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
        */
       steer(id, vx = 0, vy = 0, s = 0, t = null, at = null) {
         h.rider = id >>> 0;
-        h.will = h.rider === NONE4 ? null : [vx, vy, s];
+        h.will = h.rider === NONE5 ? null : [vx, vy, s];
         if (s > 0 && t != null && at) act(t, at[0], at[1], 0, "ride");
       },
       /** Ease the lamp, stage and rod toward what the hand is doing at simulated time t, and write the engine's words. */
@@ -42565,12 +42906,12 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
 
   // src/pipette.js
   var PIPE_LIMIT = 2048;
-  var NONE5 = 4294967295;
+  var NONE6 = 4294967295;
   function bodiesOf(recs) {
     const at = new Map(recs.map((r, i) => [r.id, i]));
     const near = recs.map(() => []);
     recs.forEach((r, i) => r.partners.forEach((p2) => {
-      const j = p2 !== NONE5 ? at.get(p2) : void 0;
+      const j = p2 !== NONE6 ? at.get(p2) : void 0;
       if (j != null && j !== i) {
         near[i].push(j);
         near[j].push(i);
@@ -42771,7 +43112,8 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       step("compile");
       const mod = (code, label3) => d.createShaderModule({ code, label: label3 });
       const draw = mod(DRAW_WGSL, "draw"), post = mod(POST_WGSL, "post");
-      const [cellsP, plain] = await Promise.all([
+      const additive = { color: { srcFactor: "one", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one", operation: "add" } };
+      const [cellsP, plain, bondsP] = await Promise.all([
         d.createRenderPipelineAsync({
           layout: "auto",
           primitive: { topology: "triangle-strip" },
@@ -42784,6 +43126,12 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
           primitive: { topology: "triangle-list" },
           vertex: { module: post, entryPoint: "vsFull" },
           fragment: { module: post, entryPoint: "fsPlain", targets: [{ format: "rgba8unorm" }] }
+        }),
+        d.createRenderPipelineAsync({
+          layout: "auto",
+          primitive: { topology: "triangle-strip" },
+          vertex: { module: draw, entryPoint: "vsBridge" },
+          fragment: { module: draw, entryPoint: "fsBridge", targets: [{ format: HDR, blend: additive }] }
         })
       ]);
       step("draw");
@@ -42793,7 +43141,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         if (data) d.queue.writeBuffer(b2, 0, data);
         return b2;
       };
-      const { parts, ppu } = stage(g, cells, S, [GRID3[0] / 2, GRID3[1] / 2]);
+      const { parts, ppu, bonds } = stage(g, cells, S, [GRID3[0] / 2, GRID3[1] / 2]);
       const all = new Float32Array(STUDIO_N * P_BYTES / 4);
       all.set(parts.subarray(0, all.length));
       const genome = new Uint32Array((FIRST_LIFE + 1) * G_BYTES / 4);
@@ -42826,6 +43174,18 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         parts: buf(all.byteLength, U2.STORAGE, all),
         genomes: buf(genome.byteLength, U2.STORAGE, genome)
       };
+      const focus = new Uint32Array(BOND_SP_AT + MAXK);
+      focus.fill(4294967295, 0, MAXK / 32);
+      focus.fill(255, BOND_SP_AT, BOND_SP_AT + MAXK);
+      focus[BOND_SP_AT + FIRST_LIFE] = bonds.sp;
+      const bb = {
+        intent: buf(bonds.intent.byteLength, U2.STORAGE, bonds.intent),
+        living: buf(STUDIO_N * 4, U2.STORAGE, Uint32Array.from({ length: STUDIO_N }, (_, i) => i)),
+        focus: buf(focus.byteLength, U2.STORAGE, focus),
+        sway: buf(64 * SWAY_BYTES, U2.STORAGE, new Uint32Array(64 * SWAY_BYTES / 4).fill(4294967295)),
+        thermal: buf(4096 * 16, U2.STORAGE),
+        segs: buf(256, U2.STORAGE)
+      };
       const noise = makeNoiseTex(d);
       const lit = d.createTexture({ size: [S, S], format: HDR, usage: T2.RENDER_ATTACHMENT | T2.TEXTURE_BINDING });
       const out = d.createTexture({ size: [S, S], format: "rgba8unorm", usage: T2.RENDER_ATTACHMENT | T2.COPY_SRC });
@@ -42834,6 +43194,11 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       const enc = d.createCommandEncoder();
       let pass = enc.beginRenderPass({ colorAttachments: [{ view: lit.createView(), loadOp: "clear", clearValue: [0, 0, 0, 0], storeOp: "store" }] });
       const none = (format) => d.createTexture({ size: [1, 1], format, usage: T2.TEXTURE_BINDING }).createView();
+      if (Math.max(1.1, 0.085 * ppu) > 6) {
+        pass.setPipeline(bondsP);
+        pass.setBindGroup(0, group(bondsP, [[0, b.view], [1, b.parts], [2, b.genomes], [3, bb.intent], [4, bb.living], [5, bb.focus], [9, bb.sway], [11, bb.thermal], [12, bb.segs]]));
+        pass.draw(30, cells.length);
+      }
       pass.setPipeline(cellsP);
       pass.setBindGroup(0, group(cellsP, [
         [0, b.view],
@@ -43521,7 +43886,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
   var ROW_OF = Object.fromEntries(Object.entries(EASES).map(([row, knob]) => [knob, row]));
   var PACED = { sea: "seaEvery", contacts: "contactsEvery", stone: "stoneEvery", ice: "iceScale" };
   var KNOB_OF = Object.fromEntries(Object.entries(PACED).map(([knob, row]) => [row, knob]));
-  var NONE6 = 4294967295;
+  var NONE7 = 4294967295;
   var TAU5 = Math.PI * 2;
   var genomeOfWords = (w) => {
     const u = Uint32Array.from(w);
@@ -43607,9 +43972,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "356dd7f74c4796c7") return;
+      if (localStorage.getItem(key) === "de2ff2968ce64e2f") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "356dd7f74c4796c7");
+      if (res) localStorage.setItem(key, "de2ff2968ce64e2f");
     } catch {
     }
   }
@@ -44718,7 +45083,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     }
     const focus = { key: null, label: "", pred: null, roleMask: 7, stateMode: 0, matter: [false, false, false, false, false] };
     let members = null;
-    let memberKind = NONE6;
+    let memberKind = NONE7;
     function pushFocus() {
       let kinds = null;
       if (focus.key) {
@@ -44830,7 +45195,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     function setMembers(ids, kind) {
       members = ids && ids.length ? ids : null;
       if (!members && sel) sel.box = null;
-      memberKind = members ? kind : NONE6;
+      memberKind = members ? kind : NONE7;
       pushFocus();
     }
     const GENUS_SPLIT = 0.7;
@@ -45310,7 +45675,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       if (ride.on) toggleRide(false, false);
       sel = null;
       spView = null;
-      eng.trackId = NONE6;
+      eng.trackId = NONE7;
       state.follow = false;
       if (specimen) specimen.close();
       setMembers(null);
@@ -45333,7 +45698,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         state.follow = true;
         ride.cam = createRideCam(viewShort());
       } else {
-        hand.steer(NONE6);
+        hand.steer(NONE7);
         state.follow = false;
         ride.cam = null;
         rideBody(null);
@@ -45394,7 +45759,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       if (ride.cam) ride.cam.manual = true;
     };
     async function nearestKin(kind, at, not) {
-      const res = await eng.requestPick(at, 4, NONE6, { kind });
+      const res = await eng.requestPick(at, 4, NONE7, { kind });
       const [W3, H3] = eng.grid;
       const kin = (res?.entries || []).filter((c) => c.id !== not && c.kind === kind).map((c) => ({ c, d: Math.hypot(wrapD2(c.x - at[0], W3), wrapD2(c.y - at[1], H3)) }));
       const young = kin.filter((k) => k.d < 1.2).sort((a, b) => a.c.age - b.c.age)[0];
@@ -45443,7 +45808,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       const [wx, wy] = world || toWorldShown(sx, sy);
       const p2 = pxPerWorld || cssPPU();
       const radius = Math.max(3, 40 / p2);
-      const res = await eng.requestPick([wx, wy], radius, NONE6);
+      const res = await eng.requestPick([wx, wy], radius, NONE7);
       if (!res) return;
       const [W3, H3] = eng.grid;
       let bestLife = null, bl = Infinity, bestAny = null, ba = Infinity;
@@ -45577,7 +45942,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       if (!sel || r.id !== sel.id || sel.lost) return;
       if (!r.found) {
         sel.lost = true;
-        eng.trackId = NONE6;
+        eng.trackId = NONE7;
         setMembers(null);
         story(sel.particle && sel.particle.kind === 0 ? tr("story.lost-built", "Built into a new cell by a parent nearby. Lost track.") : tr("story.lost", "Lost track."));
         return;
@@ -45828,8 +46193,8 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     let portraitJob = null;
     const PORTRAIT = 1280, THUMB = 192;
     function takeStudio(words, cells) {
-      const [W3, H3] = eng.grid, { parts, ppu: ppu2 } = stage(genomeOfWords(words), cells, PORTRAIT, [W3 / 2, H3 / 2]);
-      eng.setStudio(parts, cells.length, Uint32Array.from(words));
+      const [W3, H3] = eng.grid, { parts, ppu: ppu2, bonds } = stage(genomeOfWords(words), cells, PORTRAIT, [W3 / 2, H3 / 2]);
+      eng.setStudio(parts, cells.length, Uint32Array.from(words), bonds);
       if (portraitJob) portraitJob.resolve(null);
       return new Promise((resolve) => {
         portraitJob = { studio: true, cx: W3 / 2, cy: H3 / 2, size: PORTRAIT, ppu: ppu2, resolve, at: performance.now() };
@@ -46268,7 +46633,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       }
       if (ride.on) toggleRide(false, false);
       sel = null;
-      eng.trackId = NONE6;
+      eng.trackId = NONE7;
       state.follow = false;
       setMembers(null);
       spView = serial;
@@ -46278,7 +46643,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     }
     async function bestMember(sp, maxOut = sp.pop * 1.25 + 2048) {
       const [W3, H3] = eng.grid;
-      const res = await eng.requestPick([W3 / 2, H3 / 2], Math.hypot(W3, H3), NONE6, { kind: sp.slot, maxOut, raw: true });
+      const res = await eng.requestPick([W3 / 2, H3 / 2], Math.hypot(W3, H3), NONE7, { kind: sp.slot, maxOut, raw: true });
       if (!res || !res.raw.count) return null;
       const { u32, f32, count: n } = res.raw, x = (k) => f32[k * PICK_WORDS], y = (k) => f32[k * PICK_WORDS + 1];
       const dist = (i, j) => Math.hypot(wrapD2(x(j) - x(i), W3), wrapD2(y(j) - y(i), H3));
@@ -47597,7 +47962,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     let handBusy = false;
     async function nearCounts(a) {
       if (eng.pickReq) return null;
-      const res = await eng.requestPick([a.x, a.y], Math.max(2 * a.r, 3), NONE6);
+      const res = await eng.requestPick([a.x, a.y], Math.max(2 * a.r, 3), NONE7);
       if (!res) return null;
       const m = /* @__PURE__ */ new Map();
       for (const c of res.entries) {
@@ -47722,7 +48087,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         pull.taken.add(r.id);
         pull.drawn.delete(r.id);
       }
-      for (const r of recs) for (const q of r.partners) if (q !== NONE6 && !pull.taken.has(q)) pull.drawn.add(q);
+      for (const r of recs) for (const q of r.partners) if (q !== NONE7 && !pull.taken.has(q)) pull.drawn.add(q);
       eng.setDrawn(pull.drawn);
       pull.last = performance.now();
       if (life.lastCensus) hand.note("pipette", ...pull.tip, eng.simTime, recs.length);
@@ -47845,7 +48210,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       if (!res) return;
       let got = 0, off = 0;
       for (const x of items) {
-        const m = x.n || x.made, slot = res.slots[job.of.indexOf(x.sp)], k = slot === NONE6 ? 0 : Math.max(0, Math.min(m, res.placed - off));
+        const m = x.n || x.made, slot = res.slots[job.of.indexOf(x.sp)], k = slot === NONE7 ? 0 : Math.max(0, Math.min(m, res.placed - off));
         off += m;
         if (!k) continue;
         const run2 = x.sp;
@@ -47946,7 +48311,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         hand.tap(wx, wy, eng.simTime);
         hear("tap");
       } else if (hand.tool === "needle") {
-        const p2 = cssPPU(), res = await eng.requestPick([wx, wy], Math.max(0.5, 30 / p2), NONE6);
+        const p2 = cssPPU(), res = await eng.requestPick([wx, wy], Math.max(0.5, 30 / p2), NONE7);
         if (!res) return;
         const [W3, H3] = eng.grid;
         let best = null, bd = Math.max(isCoarse ? 36 : 14, 0.12 * p2);
@@ -50209,7 +50574,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const director = new Director({
       world: () => eng.grid,
       widths: viewWidths,
-      pick: (center, radius, opts) => eng.requestPick(center, radius, NONE6, opts),
+      pick: (center, radius, opts) => eng.requestPick(center, radius, NONE7, opts),
       predict: predictAt,
       species: (slot) => {
         const c = life.lastCensus;
@@ -51000,11 +51365,11 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         const fk = Math.min(1, dt / 200);
         eng.focusAt[0] += (fx / innerWidth - eng.focusAt[0]) * fk;
         eng.focusAt[1] += (fy / innerHeight - eng.focusAt[1]) * fk;
-        eng.trackId = sel && !sel.lost ? sel.id : NONE6;
-        eng.trackId2 = director.active ? director.trackId : NONE6;
+        eng.trackId = sel && !sel.lost ? sel.id : NONE7;
+        eng.trackId2 = director.active ? director.trackId : NONE7;
         watchNotes();
         watchMarks(performance.now());
-        eng.mindId = sel && !sel.lost && !sel.film && sel.particle.kind >= FIRST_LIFE && specimen.isOpen() && state.ui ? sel.id : NONE6;
+        eng.mindId = sel && !sel.lost && !sel.film && sel.particle.kind >= FIRST_LIFE && specimen.isOpen() && state.ui ? sel.id : NONE7;
         const cur = { x: cam.x, y: cam.y, zoom: cam.zoom, t: viewSimTime };
         const seen = inflight && shownFrame ? shownFrame : cur;
         Object.assign(cam, { x: seen.x, y: seen.y, zoom: seen.zoom });
@@ -51033,9 +51398,11 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
           paused: state.paused || !step.steps,
           simDt: step.dt,
           steps: step.steps,
+          // the cells' own motion (flagella, shapes, insides) at the world's pace: still while paused (Engine._animTick)
+          animRate: state.paused ? 0 : state.phase === "running" ? state.speed : 1,
           time: now / 1e3,
           dpr,
-          selId: sel ? sel.id : NONE6,
+          selId: sel ? sel.id : NONE7,
           loupe: L ? { x: L.sx * dpr, y: L.sy * dpr, r: L.R * dpr, ppu: L.cssPPU * dpr, cx: L.cx, cy: L.cy } : null,
           // the close-up only when the world is drawn: a canvas not given a new texture keeps its last image
           // (a portrait takes the close-up's place for one frame)
