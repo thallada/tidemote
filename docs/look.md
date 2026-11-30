@@ -236,7 +236,7 @@ tissue (0 at `tightFrom`, 1 at `tightFrom + tightSpan`):
 | 0 wall | tissue, `tight` past 0.9 (`BOND_WALL_FROM`) | nothing between the cells (as before); their flattened membranes are the bond (Walls, below) |
 | 1 bridge | a body whose cells sit close, `tight` past 0.25 | a faint pale strand a pixel wide; a fine flared neck only across a gap under a cell width (Bridges, below) |
 | 2 thread | a loose calcifier (`calcify` > 0.3, `tight` to 0.5) | a faint cool-white glass hair of one width from each cell's pole; no fused neck (Threads, below) |
-| 3 pad | long cells (desmid, spindle, slipper: `choosePlan(g, 0)`) | a small blob of clear gel on each cell's end, next to nothing between (Pads, below) |
+| 3 pad | long cells (desmid, spindle, slipper: `choosePlan(g, 0)`) | a small knot of clear gel where the cells' ends meet, next to nothing between ends apart (Pads, below) |
 | 4 hypha | a tree that does not beat (mother to daughter), or a tail that does not | an even pale strand from the mother to the daughter's back pole, a living hypha faintly tinted, a producer's wall strand clear and its daughter in a faint clear cup; no neck (Hypha and stalk, below) |
 | 5 stalk | a tree that beats, or a beating tail | a glassy hair far fainter than the bells, a sheath round a darker core up close, kinking (zig-zag or coil) as the beat contracts it; no neck (Hypha and stalk, below) |
 | 6 net | a loose eater (grazer, hunter or scavenger) | whitened strands of uneven width leaving as pseudopods, granules streaming both ways in bursts (Nets, below) |
@@ -315,10 +315,13 @@ Tabellaria and Asterionella are glued at their ends by a small pad of mucilage: 
 the drawing. `bondAnchorPad` puts each end of the bond on the cell's tip toward its partner: for a long plan
 (desmid, spindle, slipper, bead chain, lattice: `padPoleOf`, the outline's reach along the heading, stretched by
 `bodyAspect`) the pole on that side, for any other the edge facing it. `bondVtxPad` runs the strip from tip to tip,
-pushed out past each by a blob's radius (`shift`), and `bondFragPad` draws a soft disc of gel on each tip (0.13 of the
-smaller radius, never under a pixel; 0.22 of the cells' light), colorless (the cells' brightness in a faint warm
-grey: mucilage is clear, nothing glows in the cells' color). Where the ends meet the two discs are one; held apart,
-a barely visible strand (0.08 of a line) joins them, and from afar the far line is that faint too, so a pad body
+pushed on into each cell (`shift`: `PAD_INSET`, half the smaller radius, under the cell), and `bondFragPad` draws,
+where the ends meet, one soft knot of gel between them reaching past each by a blob's radius (0.15 of the smaller
+radius, never under a pixel; 0.3 of the cells' light), colorless (the cells' brightness in a faint warm grey:
+mucilage is clear, nothing glows in the cells' color). As the ends part it thins away, gone once they are `PAD_PART`
+(3) blobs apart; held apart, a barely visible strand (0.08 of a line) joins them, leaving each cell's outline from
+under it. (A disc kept on each tip as the cells parted sat astride the outline, a white smudge at the strand's end.)
+From afar the far line is that faint too, so a pad body
 reads as its cells' angles.
 
 ### Hypha and stalk

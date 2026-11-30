@@ -8753,22 +8753,27 @@ fn bondVtxThread(s: BondSeg) -> BondLook {
   l.aux = vec4f(s.side * l.halfWidth, s.len * view.ppu, dot, w);
   return l;
 }
-// A mucilage pad (Tabellaria's zig-zags, Asterionella's stars): a joint, not a line. A small, soft, slightly brighter
-// blob of clear gel on each cell's end (bondAnchorPad), the two one where the ends meet; between ends held apart, at most
-// a barely visible strand. The strip runs end to end, pushed out past each by a blob's radius (shift), and the blobs are
-// drawn per pixel (bondFragPad). aux: pixels along from p's end, across from the centerline, the length end to end,
-// and a blob's radius.
+// A mucilage pad (Tabellaria's zig-zags, Asterionella's stars): a joint, not a line. Where the cells' ends
+// (bondAnchorPad) meet, a small, soft, slightly brighter knot of clear gel between them, reaching each; as they part it
+// thins away (gone once they are PAD_PART blobs apart), and between ends held apart there is at most a barely visible
+// strand, which runs on into each cell (PAD_INSET of the smaller radius, under it), so it leaves the cell's outline
+// rather than ending at a point. (A blob on each end, kept as the cells parted, sat astride each outline as a white
+// smudge at a strand's end.) The strip runs end to end, pushed into each cell (shift), and the knot is drawn per pixel
+// (bondFragPad). aux: pixels along from p's end, across from the centerline, the length end to end, and a blob's radius.
 const PAD_BLOB = 0.15;     // a blob's radius, of the smaller cell's (never under a pixel)
 const PAD_LIGHT = 0.3;     // its light, of the cells' (pointGain)
 const PAD_STRAND = 0.08;   // the strand's, of a full far line's
+const PAD_PART = 3.0;      // the ends this many blobs apart, the knot is gone
+const PAD_INSET = 0.5;     // how far the strand runs into each cell, of the smaller radius (more than a blob)
 // mucilage is clear: its light is the cells' brightness, a faint warm grey, none of their color
 fn padGel(col: vec3f) -> vec3f { return vec3f(1.0, 0.97, 0.92) * dot(col, vec3f(0.2126, 0.7152, 0.0722)); }
 fn bondVtxPad(s: BondSeg) -> BondLook {
   let lenPx = s.len * view.ppu;
   let blob = max(1.0, PAD_BLOB * s.ends) * s.lod;
-  let out = (blob + 1.0) * (step(0.999, s.t) - step(s.t, 0.001));
+  let out = max(blob + 1.0, PAD_INSET * s.ends) * (step(0.999, s.t) - step(s.t, 0.001));
   var l: BondLook;
-  l.halfWidth = max(1.0, blob + 1.0);
+  // (wide enough for the knot while the ends are near: blob plus half the gap; else the strand's pixel)
+  l.halfWidth = select(1.5, blob + 0.5 * PAD_PART * blob + 1.0, lenPx < PAD_PART * blob);
   l.shift = dirz(s.tangent) * out;
   l.col = padGel(mix(s.colP, s.colQ, s.t)) * (s.fade * s.lod);
   l.cover = 0.0;
@@ -9078,13 +9083,17 @@ fn bondFragBridge(i: BO) -> vec4f {
 }
 const BRIDGE_RIM = 0.32;  // the neck's edge light, of the cells' (pointGain): a soft glow, translucent
 const BRIDGE_BODY = 0.045; // and its inside's
-// A pad's light (bondVtxPad): a soft disc of gel at each end, brighter toward its middle, and the faint strand between.
+// A pad's light (bondVtxPad): where the ends meet a soft knot of gel between them, brighter toward its middle, thinning
+// away as they part; and the faint strand, end to end and on under each cell.
 fn bondFragPad(i: BO) -> vec4f {
   let blob = i.aux.w;
   let y = abs(i.aux.y);
-  let ends = min(length(vec2f(i.aux.x, y)), length(vec2f(i.aux.x - i.aux.z, y)));
-  let gel = (1.0 - smoothstep(0.2 * blob, blob + 0.5, ends)) * step(0.01, blob);
-  let strand = (1.0 - smoothstep(0.0, 1.0, y)) * step(0.0, i.aux.x) * step(i.aux.x, i.aux.z);
+  let len = i.aux.z;
+  // (centered between the ends, reaching past each by a blob)
+  let rj = blob + 0.5 * len;
+  let knot = (1.0 - smoothstep(blob, PAD_PART * blob, len)) * step(0.01, blob);
+  let gel = knot * (1.0 - smoothstep(0.2 * rj, rj + 0.5, length(vec2f(i.aux.x - 0.5 * len, y))));
+  let strand = 1.0 - smoothstep(0.0, 1.0, y);
   let light = PAD_LIGHT * view.pointGain * gel + PAD_STRAND * view.lineGain * strand * (1.0 - gel);
   return vec4f(i.col * light, 0.5 * gel * bondLOD(view.pointSize));
 }
