@@ -80,7 +80,7 @@ const out = await page.evaluate(async ({ zoom, frames, speed, contacts, SW }) =>
       const slot = sw[a * SW] === id ? a : sw[b * SW] === id ? b : -1;
       if (slot >= 0 && Math.abs(swf[slot * SW + 3] - now) < 0.2) row = slot * 6;
       const drawn = new Set();
-      if (row >= 0) for (let c = 0; c < 6; c++) { const j = t[row + c]; if (j === NONE) break; if (j < N && u[j * 10 + 4] >= FIRST_LIFE) drawn.add(u[j * 10 + 7]); }
+      if (row >= 0) for (let c = 0; c < 6; c++) { if (t[row + c] === NONE) break; const j = t[row + c] & 0x07ffffff; if (j < N && u[j * 10 + 4] >= FIRST_LIFE) drawn.add(u[j * 10 + 7]); }
       if ((u[i * 10 + 9] & 15) === 9 && f[i * 10 + 6] < 0.9) {
         let slot = sw[a * SW] === id ? a : -1;
         if (slot < 0) for (let q = 0; q < swN && slot < 0; q++) if (sw[q * SW] === id) slot = q;

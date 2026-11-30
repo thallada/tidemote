@@ -4617,6 +4617,13 @@ export const LISTEN_REC = 6; // u32 words per record
 // cell's record, vsPoint and pointColor read it). Durations are in sim seconds: paused they hold, at
 // fast speeds they hurry along with the world.
 const ANIM_WGSL = /* wgsl */ `
+// A contact kept in touch: its particle's index; in the top four bits how far it is let in (0..15): a new one rises a
+// gathering at a time, so a neighbor gained presses in rather than appearing at once, and one no longer among the six
+// nearest is kept where a slot is free, marked leaving (TOUCH_LEAVING), falling a gathering at a time till it is gone,
+// so a neighbor lost lets go rather than vanishing (vsPoint draws each wall that far in)
+const TOUCH_IDX = 0x07ffffffu;
+const TOUCH_LEAVING = 0x08000000u;
+const TOUCH_AGE_MAX = 15u;
 // a newborn buds out of its mother and grows to full size; the neck between them pinches off
 const BIRTH_T = 0.9;
 // a cell curling up into a cyst, or waking from one
@@ -5099,13 +5106,23 @@ fn touchCarry(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index)
   let r = cellRange(wg);
   for (var i = r.x + l; i < r.y; i += 64u) {
     let q = parts[i];
-    if (q.kind < FIRST_LIFE) { continue; }
-    let slot = keptSlot(q.id);
+    // (a dead cell's record too while its ghost is drawn, whenever it was last gathered: its ghost reads its contacts,
+    // which without following the sorts would name whatever particles came to lie at their old places)
+    let ghost = (q.kind == HUSK && q.age < WITHER_T * 1.6) || (q.kind == SILT && (q.info & 15u) == 3u && q.age < EATEN_GHOST_T);
+    if (q.kind < FIRST_LIFE && !ghost) { continue; }
+    var slot = NONE;
+    if (!ghost) { slot = keptSlot(q.id); }
+    else {
+      let n = arrayLength(&sway);
+      let b = swaySlot2(q.id, n);
+      slot = select(select(NONE, b, sway[b].id == q.id), q.id % n, sway[q.id % n].id == q.id);
+    }
     if (slot == NONE) { continue; }
     for (var c = 0u; c < TOUCH_N; c++) {
-      let j = touch[slot * TOUCH_N + c];
-      if (j == NONE) { break; }
-      touch[slot * TOUCH_N + c] = select(NONE, sortedAt(aux[j]), j < arrayLength(&aux));
+      let t = touch[slot * TOUCH_N + c];
+      if (t == NONE) { break; }
+      let j = t & TOUCH_IDX;
+      touch[slot * TOUCH_N + c] = select(NONE, sortedAt(aux[j]) | (t & ~TOUCH_IDX), j < arrayLength(&aux));
     }
   }
 }
@@ -5264,10 +5281,24 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     let home = select(vec2i(0), nearBin(pd), binned);
     // (not searching, every cell's own from the last gathering, keptSlot found them all, carried through the sorts since
     // by touchCarry)
-    if (!search) { for (var c = 0u; c < TOUCH_N; c++) { best[c] = touch[slot * TOUCH_N + c]; } }
+    // Its contacts as last kept (its own record's row): a search prefers them (each counted 15% nearer), so a cell between
+    // two neighbors at about one distance does not trade one for the other with each jostle, a wall coming and going; and
+    // each keeps its age (TOUCH_IDX)
+    let mine = sway[slot].id == p.id;
+    var prevI: array<u32, TOUCH_N>;
+    var prevA: array<u32, TOUCH_N>;
+    var prevL: array<bool, TOUCH_N>;
+    for (var c = 0u; c < TOUCH_N; c++) {
+      let t = select(NONE, touch[slot * TOUCH_N + c], mine);
+      prevI[c] = select(t & TOUCH_IDX, NONE, t == NONE);
+      prevA[c] = select(t >> 28u, 0u, t == NONE);
+      prevL[c] = t != NONE && (t & TOUCH_LEAVING) != 0u;
+    }
+    // (not searching, the same contacts, the leaving ones among them)
+    if (!search) { for (var c = 0u; c < TOUCH_N; c++) { best[c] = select(prevI[c], NONE, prevL[c]); } }
     for (var ring = 0; ring < select(0, select(1, NEAR_BINS, binned), search); ring++) {
-      // every bin in this ring is at least ring - 1 bins away
-      if (f32(ring - 1) * NEAR_BIN >= key[TOUCH_N - 1u] * reach) { break; }
+      // every bin in this ring is at least ring - 1 bins away (a contact kept may win from up to 1/0.85 of the sixth's)
+      if (f32(ring - 1) * NEAR_BIN >= min(key[TOUCH_N - 1u] / 0.85, 1.0) * reach) { break; }
       for (var dy = -ring; dy <= ring; dy++) {
         let y = home.y + dy;
         if (y < 0 || y >= NEAR_BINS) { continue; }
@@ -5278,14 +5309,16 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
           if (x < 0 || x >= NEAR_BINS) { continue; }
           // nothing in a bin farther than its sixth contact can replace it
           let lo = vec2f(f32(x), f32(y)) * NEAR_BIN - 1.125;
-          if (binned && length(pd - clamp(pd, lo, lo + NEAR_BIN)) >= key[TOUCH_N - 1u] * reach) { continue; }
+          if (binned && length(pd - clamp(pd, lo, lo + NEAR_BIN)) >= min(key[TOUCH_N - 1u] / 0.85, 1.0) * reach) { continue; }
           let b = u32(y * NEAR_BINS + x);
           for (var s = atomicLoad(&binAt[b]); s < atomicLoad(&binAt[b + 1u]); s++) {
             let e = nearSorted[s];
             let j = nearKey[e] >> 9u;
             if (j == i) { continue; }
             let d = unpack2x16snorm(nearPos[e]) * 2.0 - pd;
-            let k = length(d) / (0.085 * 1.3 * (si + f32(nearKey[e] & 511u) / 128.0));
+            var k = length(d) / (0.085 * 1.3 * (si + f32(nearKey[e] & 511u) / 128.0));
+            if (k >= 1.0) { continue; }
+            if (any(vec3u(prevI[0], prevI[1], prevI[2]) == vec3u(j)) || any(vec3u(prevI[3], prevI[4], prevI[5]) == vec3u(j))) { k *= 0.85; }
             if (k >= key[TOUCH_N - 1u]) { continue; }
             var c = TOUCH_N - 1u;
             for (; c > 0u && key[c - 1u] > k; c--) { key[c] = key[c - 1u]; best[c] = best[c - 1u]; }
@@ -5295,7 +5328,35 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         }
       }
     }
-    for (var c = 0u; c < TOUCH_N; c++) { touch[slot * TOUCH_N + c] = best[c]; }
+    // The contacts kept: the nearest, each rising a step (a cell first seen has no history to ease from: whole at once),
+    // and those no longer among them, falling a step (gone at 0). Six are kept, those furthest let in first (a new one
+    // before a leaving one alike): where all six are full a leaving wall keeps its place over a new one not yet shown,
+    // which waits for it to let go; one wall gives way to the other over the gatherings rather than in a frame.
+    var cand: array<u32, 12>;
+    var candA: array<u32, 12>;
+    var nc = 0u;
+    for (var c = 0u; c < TOUCH_N; c++) {
+      if (best[c] == NONE) { continue; }
+      var age = select(TOUCH_AGE_MAX, 0u, mine);
+      for (var q = 0u; q < TOUCH_N; q++) { if (prevI[q] == best[c]) { age = min(prevA[q] + 1u, TOUCH_AGE_MAX); } }
+      cand[nc] = best[c]; candA[nc] = age * 2u + 1u; nc++;
+    }
+    for (var q = 0u; q < TOUCH_N; q++) {
+      if (prevI[q] == NONE || prevA[q] <= 1u || prevI[q] >= arrayLength(&parts)) { continue; }
+      var kept = false;
+      for (var c = 0u; c < TOUCH_N; c++) { kept = kept || best[c] == prevI[q]; }
+      if (kept) { continue; }
+      cand[nc] = prevI[q] | TOUCH_LEAVING; candA[nc] = (prevA[q] - 1u) * 2u; nc++;
+    }
+    for (var c = 0u; c < TOUCH_N; c++) {
+      // the one let in furthest of those left (its rank: age, a new one ahead of a leaving one of the same age)
+      var bi = 12u;
+      var ba = 0u;
+      for (var e = 0u; e < nc; e++) { if (cand[e] != NONE && (bi == 12u || candA[e] > ba)) { bi = e; ba = candA[e]; } }
+      var t = NONE;
+      if (bi < 12u) { t = cand[bi] | ((candA[bi] >> 1u) << 28u); cand[bi] = NONE; }
+      touch[slot * TOUCH_N + c] = t;
+    }
 
     let simNow = bitcast<f32>(views.grid.w);
     let g = genomes[p.kind];
@@ -6264,7 +6325,10 @@ fn swayOf(p: Particle) -> Sway {
 // Where this cell's contacts begin in touch (kept row for row with its record, contactGather), or NONE without a
 // record of just now.
 fn touchRow(p: Particle) -> u32 {
-  if (swayOf(p).id != p.id) { return NONE; }
+  // (a living cell's only as gathered this frame, whose indices are this frame's; a ghost's as touchCarry follows them)
+  let st = swayAt(p.id);
+  if (st.id != p.id || (p.kind >= FIRST_LIFE && st.time != view.time)) { return NONE; }
+  if (p.kind < FIRST_LIFE && ghostOf(p).kind == 0u) { return NONE; }
   let n = arrayLength(&sway);
   return select(swaySlot2(p.id, n), p.id % n, sway[p.id % n].id == p.id) * 6u;
 }
@@ -7008,8 +7072,9 @@ struct PO {
       // (its contacts, kept beside its record: none without one of just now)
       let row = touchRow(p);
       for (var c = 0u; c < 6u && used < 3u && px >= 6.0 && NECKS; c++) {
-        let index = select(touch[row + c], NONE, row == NONE);
-        if (index == NONE) { break; }
+        let tRaw = select(touch[row + c], NONE, row == NONE);
+        if (tRaw == NONE) { break; }
+        let index = tRaw & TOUCH_IDX;
         if (index >= arrayLength(&parts) || index == picked.x || index == picked.y) { continue; }
         let q = parts[index];
         if (q.kind < FIRST_LIFE) { continue; }
@@ -7045,8 +7110,11 @@ struct PO {
       var n = 0u;
       var kinTouch = 0.0;
       for (var c = 0u; c < 6u; c++) {
-        let index = select(touch[row + c], NONE, row == NONE);
-        if (index == NONE) { break; }
+        let tRaw = select(touch[row + c], NONE, row == NONE);
+        if (tRaw == NONE) { break; }
+        let index = tRaw & TOUCH_IDX;
+        // (a contact newly kept presses in over TOUCH_AGE_MAX gatherings, about a quarter of a second)
+        let gain = smoothstep(0.0, 1.0, f32(tRaw >> 28u) / f32(TOUCH_AGE_MAX));
         if (index >= arrayLength(&parts)) { continue; }
         let other = parts[index];
         let isStone = other.kind == STONE || other.kind == FRAMBOID;
@@ -7073,8 +7141,10 @@ struct PO {
         let r2 = 0.64 * ratio * ratio;
         let kin = !isStone && otherKind == k;
         // (kin within reach count as they near, whole once pressed: as contactGather eases them, tightEased)
-        kinTouch += select(0.0, 1.0 - smoothstep(0.85, 1.2, dist / (1.0 + ratio)), kin);
-        let t = max(select(0.55, 0.35, kin), (dist * dist + 0.64 - r2) / (2.0 * dist) - 0.012);
+        kinTouch += select(0.0, 1.0 - smoothstep(0.85, 1.2, dist / (1.0 + ratio)), kin) * gain;
+        // (its wall let in from beyond the outline and the tissue's fill toward it, 1.2, to where it lies)
+        let tFull = max(select(0.55, 0.35, kin), (dist * dist + 0.64 - r2) / (2.0 * dist) - 0.012);
+        let t = mix(max(tFull, 1.2), tFull, gain);
         let foot = pack2x16float(offset * ((t + select(4.0, 0.0, kin)) / dist));
         if (n < 3u) { o.contact[n] = foot; } else { o.contact2[n - 3u] = foot; }
         n++;
@@ -7634,8 +7704,9 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         if (!NECKS) { break; }
         if (!INTERIOR && j == 1u) { whole = max(membraneSD, reach) + 0.04 * cuts < -aa; }
         if (whole) { break; }
-        // a tile of tissue meets its partners at a shared wall, not a neck
-        if (i.tile.x > 0.5) { break; }
+        // a tile of tissue meets its partners at a shared wall, not a neck (the neck thinning away as the cell becomes
+        // tissue, 0.35 to 0.65, rather than gone at once at a half)
+        if (i.tile.x >= 0.65) { break; }
         // The partner draws itself beyond our narrow union band. Owned pixels
         // need no further outlines or interior work.
         // Deep inside, the union only darkens sd further where rim, wall and relief are all spent;
@@ -7646,7 +7717,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let offset = unpack2x16float(i.bondOffset[j - 1u]);
         let shape = unpack2x16float(i.bondFrame[j - 1u]);
         ratio = shape.x;
-        let blend = i.neck[j - 1u] * min(1.0, ratio);
+        let blend = i.neck[j - 1u] * min(1.0, ratio) * (1.0 - smoothstep(0.35, 0.65, i.tile.x));
         if (membraneSD > blend + aa) { continue; }
         let delta = i.uv - offset;
         let bound = ratio * 1.65 + blend + 0.75 / i.geom.x;
@@ -7750,7 +7821,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         q = qL;
       } else {
         let partnerSD = outline.sd * ratio;
-        let blend = i.neck[j - 1u] * min(1.0, ratio);
+        let blend = i.neck[j - 1u] * min(1.0, ratio) * (1.0 - smoothstep(0.35, 0.65, i.tile.x));
         sd = smoothUnion(sd, partnerSD, blend);
       }
     }

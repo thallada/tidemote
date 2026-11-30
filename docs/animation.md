@@ -93,6 +93,17 @@ Every change a cell's drawing makes should be eased, never a jump from one frame
   sprang round. Ghosts are gathered as contacts while drawn, and a wall against one recedes as it fades into its husk.
 - **A carcass eaten while its ghost showed** became a grain of silt at once (the scavenger's meal) and vanished; it is
   now drawn as its ghost swallowed over `EATEN_GHOST_T` (0.5 s of the world's time).
+- **A cell's contacts** (`touch`, the six nearest it is flattened against) came and went at once: among a mat's
+  cells a neighbor at about the sixth's distance traded places with another at each jostle (a set changed for 1-5% of
+  cells a frame at 1x and 2x), one lost from a full list vanished, and a dying cell's list, no longer gathered, was
+  read by its ghost for 0.2 s with indices the steps' sorts had given to other particles (walls against random cells).
+  Now a search counts the contacts already kept 15% nearer (churn down tenfold); each contact carries how far its wall is
+  let in (`TOUCH_IDX`, the top four bits: rising a gathering at a time, about a quarter of a second), one no longer among
+  the nearest stays marked leaving (`TOUCH_LEAVING`) and falls as long, and where all six are full a leaving wall keeps
+  its place over a new one not yet shown, so one gives way to the other; vsPoint draws each wall that far in (from
+  beyond the tissue's fill, 1.2). A ghost's list follows the sorts (touchCarry) while it is drawn, and a living cell's
+  is read only as gathered that frame. Walls let in or out by more than half in one frame, read back from one saved
+  world's mat (`runs/shake/touchflip.mjs`, scratch): 68 → 0 at 1x and 122 → 0 at 2x in 60 frames.
 - **The records' sim-time clocks** (a lunge's progress, the time since a bite or a meal, curling into a cyst) ran on the
   last step's time, so at 0.25x they jumped every fourth frame: a grazer's lunge, which moves it up to one and a half
   radii, hopped. They run on the moment drawn (`simTime + _shownLag`, between steps), as the event effects do.
