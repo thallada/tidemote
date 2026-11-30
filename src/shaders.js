@@ -8463,10 +8463,16 @@ fn bodyTangent(index: u32, exclude: u32, chord: vec2f, outgoing: bool) -> vec2f 
   if (parts[other].kind != p.kind) { return straight; }
   let offset = wrapd(parts[other].pos - p.pos) * select(1.0, -1.0, outgoing);
   let tangent = chord + offset;
-  // Sharp turnbacks stay straight; all other controls remain within the rest length.
-  if (dot(offset, chord) < -0.5 * length(offset) * len || length(tangent) < 0.001) { return straight; }
-  return normalize(tangent) * reach;
+  // Sharp turnbacks stay straight, and the bend gives way to straight gradually as the turn sharpens (from about 95° to
+  // 120°: TURN_BEND), so a cell's partners jostling about the turn ease its curve rather than snap it; all controls
+  // remain within the rest length. (Straight at once past 120°, a packed body's cells, whose two partners so often sit
+  // at 60° to each other, flipped their necks between the two shapes some 1,800 times a second across a world.)
+  let bend = smoothstep(TURN_BEND.x, TURN_BEND.y, dot(offset, chord) / max(length(offset) * len, 1e-9));
+  if (bend <= 0.0) { return straight; }
+  return mix(straight, dirz(tangent) * reach, bend);
 }
+// the cosine of the turn (the cell's other partner's way on, against the chord) where its bend is gone, and whole
+const TURN_BEND = vec2f(-0.5, -0.1);
 // What a bond's two cells are, for where it leaves them (bondAnchorX): the keeper p (at index) and its partner q (at
 // n) as drawn, their radii in pixels as drawn (cellRadius), and the chord from p to q (world units).
 struct BondEnds { p: Particle, q: Particle, index: u32, n: u32, rp: f32, rq: f32, dq: vec2f };
@@ -8515,7 +8521,10 @@ fn threadNetWays(e: BondEnds, net: bool) -> vec4f {
     let index = select(e.index, e.n, j == 1u);
     let h = bodyDirection(index, parts[index]);
     let out = select(u, -u, j == 1u);
-    let pole = h * select(-1.0, 1.0, dot(h, out) >= 0.0);
+    // (the pole on the partner's side; with the partner near square to the heading, swinging through the way toward it,
+    // POLE_SWING either side, so the thread slides round the cell rather than leaping from one pole to the other)
+    let ps = clamp(dot(h, out) / POLE_SWING, -1.0, 1.0);
+    let pole = dirz(h * ps + out * (1.0 - abs(ps)));
     let arc = THREAD_ARC * (2.0 * fract(bondPair * (5.17 + 3.71 * f32(j))) - 1.0);
     let way = select(vec2f(pole.x * cos(arc) - pole.y * sin(arc), pole.x * sin(arc) + pole.y * cos(arc)), out, net);
     if (j == 0u) { ways = vec4f(way, ways.zw); } else { ways = vec4f(ways.xy, way); }
@@ -8559,12 +8568,18 @@ fn padPole(index: u32, p: Particle, r: f32, toward: vec2f) -> vec2f {
   let g = genomes[p.kind];
   let rw = r / view.ppu;
   let pole = padPoleOf(choosePlan(g, roleOf(p.info)));
+  let edge = dirz(toward) * (rw * 0.75);
   if (pole > 0.0) {
     let dir = bodyDirection(index, p);
-    return dir * (rw * pole * bodyAspect(morphOf(g), g.swim, 0.0) * select(-1.0, 1.0, dot(dir, toward) >= 0.0));
+    // (the pole on the partner's side; with the partner near square to the heading, sliding over to the edge facing it,
+    // so the pad never leaps from one end of the cell to the other: POLE_SWING)
+    let ps = clamp(dot(dir, dirz(toward)) / POLE_SWING, -1.0, 1.0);
+    return mix(edge, dir * (rw * pole * bodyAspect(morphOf(g), g.swim, 0.0) * select(-1.0, 1.0, ps >= 0.0)), abs(ps));
   }
-  return dirz(toward) * (rw * 0.75);
+  return edge;
 }
+// how near square to its heading (the cosine) a long cell's partner turns a thread's or a pad's end from its pole
+const POLE_SWING = 0.3;
 // How far along its heading a long plan's outline reaches, of the radius before bodyAspect stretches it (bodySD:
 // desmid, spindle, slipper, bead chain, lattice), the gel centered on the tip; 0 for a plan that is not long.
 fn padPoleOf(plan: u32) -> f32 {
