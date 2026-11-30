@@ -2380,7 +2380,6 @@ struct U { peak: f32, w: f32, h: f32, _p: f32 }
   var TUBE_K = 16;
   var STUDIO_N = 64;
   var LOUPE_FIELD = 1.1;
-  var ORGANS = 4;
   var PICK_WORDS = 12;
   var G_BYTES = 224;
   var G_WORDS = 56;
@@ -2992,7 +2991,6 @@ const META_DIAG = ${META_DIAG}u;
 const DIAG_STRIDE = ${DIAG_STRIDE}u;
 const META_CLAIM = ${META_CLAIM}u;
 const TAU = 6.28318530718;
-const ORGANS = ${ORGANS}u;
 
 // Info: 0..3 cause, 4..5 role, 6..15 search image, 16..27 generation, 28..29 a tree cell's turn, 30..31 its branch order
 // (a packed body's tail cell: order 2, its generation counted from the tail's base).
@@ -7774,16 +7772,6 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
   }
 }
 
-// Each species' organelles scatter in their own directions, the same in every cell: found once per
-// frame here rather than at every pixel of every cell (fsPoint). Bounded by the buffer bound: the world's
-// MAXK species, or the pipette's bore's own (setTube).
-@group(0) @binding(9) var<storage, read_write> organDir: array<u32>;
-@compute @workgroup_size(64)
-fn organDirs(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x >= arrayLength(&organDir)) { return; }
-  let th = TAU * renderHash(genomes[gid.x / ORGANS].serial + (gid.x % ORGANS) * 1013u + 103u);
-  organDir[gid.x] = pack2x16snorm(vec2f(cos(th), sin(th)));
-}
 `;
   var LERP_WGSL = (
     /* wgsl */
@@ -7897,7 +7885,6 @@ fn swayAt(id: u32) -> Sway {
   if (st.id == id) { return st; }
   return sway[swaySlot2(id, n)];
 }
-@group(0) @binding(10) var<storage, read> organDir: array<u32>;
 // The water's temperature per grid cell (heatMain), for how heat shows on a cell.
 @group(0) @binding(11) var<storage, read> heatField: array<f32>;
 ${shownWater("view.world")}@group(0) @binding(12) var<storage, read> segs: array<vec2u>;
@@ -7963,7 +7950,7 @@ const SPRITE_UNTIL = 3.1;
 // listMain's plain pipeline up to this radius in pixels (not budding or sparkling): it draws the granules as the
 // insides' pipelines would (only their kinds, vesicles and blobs, ease in past it), and a bond's neck changes the
 // outline by under a pixel (0.03 of the radius)
-const PLAIN_UNTIL = 32.0;
+const PLAIN_UNTIL = 24.0;
 fn pointAt(ii: u32) -> u32 {
   if (view.splat < 0.0) {
     let n = (arrayLength(&quadR) - QUAD_HEAD) / 2u;
@@ -8020,7 +8007,7 @@ fn toClip(px: vec2f) -> vec4f { return vec4f(px.x / (view.res.x * 0.5), -px.y / 
 // Radii are in framebuffer pixels: the same LOD works in the main, loupe and specimen views.
 fn detailLOD(radius: f32) -> f32 { return smoothstep(2.8, 6.0, radius) * f32(view.detail); }
 fn bondLOD(radius: f32) -> f32 { return smoothstep(6.0, 30.0, radius) * f32(view.detail); }
-fn interiorLOD(radius: f32) -> f32 { return smoothstep(12.0, 26.0, radius); }
+fn interiorLOD(radius: f32) -> f32 { return smoothstep(5.5, 16.0, radius); }
 fn fineLOD(radius: f32) -> f32 { return smoothstep(30.0, 65.0, radius); }
 fn cellGrain(v: vec2f, id: u32) -> f32 {
   let c = vec2i(floor(v));
@@ -8202,6 +8189,8 @@ const SHAPE_R = 1.25;
 @group(0) @binding(21) var shapeTex: texture_2d<f32>;
 @group(0) @binding(22) var shapeSamp: sampler;
 @group(0) @binding(23) var shapePlans: texture_2d<u32>;
+@group(0) @binding(29) var noiseTex: texture_2d<f32>;
+@group(0) @binding(30) var noiseSamp: sampler;
 @group(0) @binding(24) var shapeOut: texture_storage_2d<rgba8snorm, write>;
 @group(0) @binding(25) var shapePlanOut: texture_storage_2d<r32uint, write>;
 // [cap, then the slots listed]; shapeArgs: shapeBake's dispatch, its third word how many are listed (so a frame
@@ -8798,9 +8787,8 @@ struct PO {
   @location(12) @interpolate(flat) squash: vec2f,
   // inflation that restores the area those planes cut off; pace through the water (0..1); bend
   @location(10) @interpolate(flat) jelly: vec3f,
-  // how far it is drawn as a tile of tissue, filling out to the walls it shares with its kin (0..1)
-  // and sim seconds since it last ate (its food vacuole drifts in from the front and is digested)
-  @location(13) @interpolate(flat) tile: vec2f,
+  // .x: tissue tile fill (0..1); .y: sim seconds since last meal; .z: torpid flag (0/1); .w: sunAt(p.pos)
+  @location(13) @interpolate(flat) tile: vec4f,
   // how wide the neck to each fused partner is (its blend, in units of the smaller radius: a bond's
   // 0.12, wider while a newborn buds off); and the cell's fullness, eased
   @location(14) @interpolate(flat) neck: vec4f,
@@ -8916,6 +8904,12 @@ struct PO {
     o.fx.x = select(an.sleep, -an.novel, an.novel > 0.0);
     if (an.novel > 0.0) { extent = max(extent, 1.5); }
     o.tile.y = an.ate;
+    // Hoist per-cell heatField & sunlight reads from fragment to vertex (runs once per cell instead of per pixel)
+    if ((view.flags & 1u) != 0u && px >= 4.0) {
+      let thV = ${shownThermal("g", "waterTempAt(p.pos)")};
+      o.tile.z = select(0.0, 1.0, thV.torpid);
+      o.tile.w = select(0.0, sunAt(p.pos), g.photo > 0.15);
+    }
     if (ghost) { o.neck.w = gh.fed; }
     if (an.mark > 0.0) { o.fx.z = an.mark; o.fx.w = an.markAt - atan2z(dir.y, dir.x); }
     // All partner storage reads and frame setup happen per vertex, never per pixel.
@@ -9292,8 +9286,6 @@ const CELL_FLOOR = 0.25;
 // a small cell's body, as the ring takes its light (unpigmented, pigmented: their pigment glows)
 const SMALL_BODY = 0.2;
 const SMALL_BODY_PHOTO = 0.3;
-// what a small cell's granules carry of its body's light above the floor (the ring keeps the rest), until 22 px
-const SMALL_POINTS = 0.25;
 // hairs and a tail
 const CELL_HAIR = 0.18;
 const CELL_TAIL = 0.25;
@@ -9302,37 +9294,141 @@ const CELL_TAIL = 0.25;
 var<private> cellHairs: f32;
 // the pale, cool white of a cell's line, hairs and tail: as bright as its color
 fn cellWhite(col: vec3f) -> vec3f { return mix(col, vec3f(dot(col, vec3f(0.2126, 0.7152, 0.0722))) * vec3f(0.89, 1.0, 1.26), 0.6); }
-// the granules' levels (grainSlot): the first shows from a cell this many pixels a radius (its lattice 2 a radius, its
-// cells 4.5 px); past this many levels on (a cell of 576 px, the lattice 64 a radius) they hold and only magnify; their
-// light against the haze they take it from (what the wall's margin and the nucleus cut from a few points against an
-// even haze, calibrated by the render test)
-const GRAIN_CELL = 9.0;
-const GRAIN_CAP = 5.99;
-const GRAIN_GAIN = 1.12;
 // a granule's tints, warm (golden) and cool (bluish), luminance 1
 const GRAIN_WARM = vec3f(1.15, 0.98, 0.75);
 const GRAIN_COOL = vec3f(0.86, 1.01, 1.22);
-// The granules, one lattice cell a pixel (cellColor; docs/look.md, Cells). The lattice of level L is 2^(L+1) cells a
-// radius in the cell's own frame, its cells 4.5 to 9 px across while it shows; each level's
-// lattice halves the one before, so a cell of one is four of the next. In every cell one child is reserved (grainSlot,
-// a cheap hash of the cell, two bits): a speck born in a cell sits where that child's middle is, so when the next level
-// takes over the reserved child carries it on, the same speck in the same place at the same size on screen, while the
-// other three children hold new granules. A speck so lives two octaves of zoom: it shows in its own cell, faint and
-// small, brightening as the cell grows, is at its brightest as the next level takes over, then in its
-// child dims as the new specks around it brighten, and is gone as the level after takes over; vesicles and blobs, too
-// broad to be carried on, rise and fade within their octave. Zooming in, granules are revealed between those already
-// shown, which stay put; zooming out, the newest go first. The two never break: as one level hands over to the next
-// nothing changes on screen.
-fn grainSlot(c: vec2i, level: u32, key: u32) -> vec2i {
-  let h = ((bitcast<u32>(c.x) * 0x9E3779B1u) ^ (bitcast<u32>(c.y) * 0x85EBCA77u) ^ (key + level * 0xC2B2AE3Du)) * 0x27D4EB2Fu;
-  return vec2i(i32(h >> 31u), i32((h >> 30u) & 1u));
+// Darkfield interior helpers: O(1) hardware-bilinear noise+gradient, world-unit Poisson scatterers, organic vacuoles & lobes.
+fn dfMixU(v: u32) -> u32 {
+  var x = v * 747796405u + 2891336453u;
+  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  return (x >> 22u) ^ x;
 }
-fn granuleHash(c: vec2i, level: u32, key: u32) -> vec4f {
-  return unpack4x8unorm(pcgHash((bitcast<u32>(c.x) * 1597334677u) ^ (bitcast<u32>(c.y) * 3812015801u) ^ (key + level * 0x9E3779B9u)));
+fn dfNoise4(p: vec2f, su: u32) -> vec4f {
+  let off = vec2f(f32(su & 0xffffu), f32(su >> 16u)) * (1.0 / 65536.0);
+  return textureSampleLevel(noiseTex, noiseSamp, p * 0.125 + off, 0.0);
 }
-// a level's draws: steep 0 (the coarsest two) every cell a speck whose brightness is an even draw cubed; 1 (from the
-// fourth) one in two a speck drawn steeply (u^8), 3 in 100 a vesicle, 15 in 100 a blob, the rest empty
-fn grainSteep(level: f32) -> f32 { return saturate(0.5 * level - 0.5); }
+fn dfValNoise(p: vec2f, su: u32) -> f32 { return dfNoise4(p, su).r; }
+fn dfTri(x: f32) -> f32 { return 1.0 - 2.0 * abs(fract(x) * 2.0 - 1.0); }
+// O(1) organic domain-warped dark vacuole pockets: returns vec2f(vacHole: 0 inside .. 1 outside, rimCrowd).
+fn dfVacuoles(q: vec2f, vScale: f32, rLo: f32, rHi: f32, su: u32, swell: f32) -> vec2f {
+  let sp = clamp(0.44 / max(sqrt(vScale), 0.5), 0.20, 0.46);
+  let u = q / sp;
+  let ci = vec2i(floor(u));
+  let h0 = dfMixU((bitcast<u32>(ci.x) * 374761393u) ^ (bitcast<u32>(ci.y) * 668265263u) ^ su);
+  if (f32(h0 & 0xffffu) * (1.0 / 65536.0) > clamp(0.46 + 0.16 * vScale, 0.25, 0.76)) { return vec2f(1.0, 0.0); }
+  let h1 = dfMixU(h0 ^ 0x9e3779b9u);
+  let hx = f32(h0 >> 16u) * (1.0 / 65536.0);
+  let hy = f32(h1 & 0xffffu) * (1.0 / 65536.0);
+  let hw = f32(h1 >> 16u) * (1.0 / 65536.0);
+  let ctr = vec2f(ci) + vec2f(0.25 + 0.50 * hx, 0.25 + 0.50 * hy);
+  let dv = (u - ctr) * sp;
+  let sx = 0.78 + 0.44 * hw;
+  let sk = (hx - 0.5) * 0.38;
+  let wv = vec2f(dv.x * sx + dv.y * sk, dv.y / sx);
+  let rv = mix(rLo, rHi, hw * hw) * swell;
+  let rn = length(wv) / max(min(rv, sp * 0.35), 1e-4);
+  let hole = smoothstep(0.60, 1.04, rn);
+  let crowd = smoothstep(0.78, 1.02, rn) * (1.0 - smoothstep(1.02, 1.48, rn));
+  return vec2f(hole, crowd);
+}
+// Single-cell lattice grain evaluation (O(1), 1-hash early reject, zero-trig Brownian simmer + jewel twinkle).
+fn dfGrainCell(u: vec2f, hSp: f32, zEff: f32, vis: f32, keepLam: f32, energyGain: f32, tailGain: f32, tSec: f32, su: u32, spread: f32, sparklePow: f32) -> vec2f {
+  let ci = vec2i(floor(u));
+  let h0 = dfMixU((bitcast<u32>(ci.x) * 374761393u) ^ (bitcast<u32>(ci.y) * 668265263u) ^ su);
+  if (f32(h0 & 0xffffu) * (1.0 / 65536.0) > keepLam) { return vec2f(0.0); }
+  let h1 = dfMixU(h0 ^ 0x9e3779b9u);
+  let rx = f32(h0 >> 16u) * (1.0 / 65536.0);
+  let ry = f32(h1 & 0xffffu) * (1.0 / 65536.0);
+  let v = f32(h1 >> 16u) * (1.0 / 65536.0);
+  let ph = (0.28 + 0.54 * rx) * tSec + ry;
+  let jit = 0.11 * vec2f(dfTri(ph), dfTri(ph * 1.13 + 0.25));
+  let ctr = vec2f(ci) + vec2f(0.5) + (vec2f(rx, ry) - 0.5) * spread + jit;
+  let dv = (u - ctr) * hSp;
+  let maxR = min(zEff * 2.10, hSp * 0.25);
+  let u2 = dot(dv, dv) / max(maxR * maxR, 1e-6);
+  if (u2 >= 1.0) { return vec2f(0.0); }
+  let w = 1.0 - u2;
+  let v2 = v * v; let v4 = v2 * v2; let v10 = v4 * v4 * v2;
+  let tw = 1.0 + sparklePow * v4 * 0.42 * dfTri(tSec * (0.45 + 0.85 * rx) + v * 3.7);
+  let bell = w * w * w * vis * energyGain * tw;
+  let bAmp = 0.56 + 0.82 * v + (6.8 * tailGain + 8.5 * sparklePow) * v10;
+  let isBig = smoothstep(0.76, 0.94, v);
+  return vec2f(bell * bAmp * (1.0 - isBig), bell * bAmp * isBig);
+}
+// O(1) world-unit Poisson darkfield micro-scatterers (2 independent rotated 1-cell lattices).
+fn dfScatterCell(q: vec2f, hWorld: f32, zWorld: f32, rPx: f32, rWorld: f32, lam: f32, tailGain: f32, tSec: f32, su: u32, twoLayer: bool, spread: f32, sparklePow: f32) -> vec2f {
+  let hBase = hWorld / rWorld;
+  let zBase = zWorld / rWorld;
+  let hPx0 = hBase * rPx;
+  let lod = floor(max(0.0, log2(1.55 / max(hPx0, 1e-4))));
+  if (lod > 4.0) { return vec2f(0.0); }
+  let lodSc = exp2(lod);
+  let hSp = hBase * lodSc;
+  let zEff = max(zBase * (1.0 + 0.30 * lod), 0.54 / max(rPx, 1.0));
+  let vis = clamp((zBase * rPx * (1.0 + 0.28 * lod) - 0.12) / 0.34, 0.0, 1.0);
+  if (vis <= 0.0) { return vec2f(0.0); }
+  let rawLam = lam * (1.0 + 0.65 * lod);
+  let keepLam = min(rawLam * 0.62, 0.92);
+  let energyGain = (rawLam * 0.62) / max(keepLam, 1e-4);
+  var out = dfGrainCell(q / hSp, hSp, zEff, vis, keepLam, energyGain, tailGain, tSec, su, spread, sparklePow);
+  if (twoLayer) {
+    let q2 = vec2f(q.x * 0.7986355 - q.y * 0.6018150, q.x * 0.6018150 + q.y * 0.7986355) / hSp + vec2f(0.37, 0.61);
+    out += dfGrainCell(q2, hSp, zEff, vis, min(rawLam * 0.50, 0.88), energyGain, tailGain, tSec * 1.07, su ^ 0x85ebca6bu, spread, sparklePow);
+  }
+  return out;
+}
+// Continuous two-layer curl-warped protoplasmic flow & alveolar foam: returns vec4f(strand, pocket, node, foamSepta).
+fn dfOrganicFlow(qDeep: vec2f, qCort: vec2f, sc: f32, su: u32, wXY: vec2f) -> vec4f {
+  let qw1 = qDeep * sc + wXY * 0.85;
+  let qw2 = vec2f(qCort.x * 0.7986355 - qCort.y * 0.6018150, qCort.x * 0.6018150 + qCort.y * 0.7986355) * (sc * 1.65) - wXY * 0.55 + vec2f(3.7, -2.3);
+  let n1 = dfValNoise(qw1, su);
+  let n2 = dfValNoise(qw2, su ^ 0x9e3779b9u);
+  let r1 = 1.0 - abs(2.0 * n1 - 1.0);
+  let r2 = 1.0 - abs(2.0 * n2 - 1.0);
+  let strand = pow(r1, 3.0) * 0.72 + pow(r2, 3.4) * 0.42;
+  let node = pow(r1 * r2, 1.9);
+  let nMix = 0.64 * n1 + 0.36 * n2;
+  let pocket = smoothstep(0.58, 0.22, nMix);
+  let foamSepta = smoothstep(0.45, 0.74, nMix) * (1.0 - 0.28 * smoothstep(0.76, 0.96, nMix));
+  return vec4f(strand, pocket, node, foamSepta);
+}
+// Organic warped plastid lobes / translucent lipid droplets: returns vec4f(softLobe, litCrescent, glint, darkBelly).
+fn dfOrgLobeLayer(u: vec2f, lightV: vec2f, su: u32, keepP: f32, isLipid: bool, tSec: f32) -> vec4f {
+  let ci = vec2i(floor(u));
+  let h0 = dfMixU((bitcast<u32>(ci.x) * 374761393u) ^ (bitcast<u32>(ci.y) * 668265263u) ^ su);
+  if (f32(h0 & 0xffffu) * (1.0 / 65536.0) > keepP) { return vec4f(0.0); }
+  let h1 = dfMixU(h0 ^ 0x9e3779b9u);
+  let hx = f32(h0 >> 16u) * (1.0 / 65536.0);
+  let hy = f32(h1 & 0xffffu) * (1.0 / 65536.0);
+  let hw = f32(h1 >> 16u) * (1.0 / 65536.0);
+  let ctr = vec2f(ci) + vec2f(0.24 + 0.52 * hx, 0.24 + 0.52 * hy);
+  let dv = u - ctr;
+  let sx = 0.70 + 0.56 * hw;
+  let sk = (hx - 0.5) * 0.44;
+  let wv = vec2f(dv.x * sx + dv.y * sk, dv.y / sx);
+  let r = select(0.18 + 0.20 * hw, 0.12 + 0.16 * hw * hw, isLipid);
+  let rn = length(wv) / r;
+  if (rn >= 1.05) { return vec4f(0.0); }
+  let t = max(0.0, 1.0 - rn * rn);
+  let lobe = pow(t, select(1.40, 1.20, isLipid)) * (0.68 + 0.55 * hy);
+  let nDir = wv / max(length(wv), 1e-4);
+  let litArc = pow(clamp(dot(nDir, lightV), 0.0, 1.0), 2.0);
+  let crescent = smoothstep(0.42, 0.82, rn) * (1.0 - smoothstep(0.82, 1.05, rn)) * litArc * (0.60 + 0.45 * hw);
+  let sd = (wv - lightV * (r * 0.30)) / (r * 0.27);
+  let s2 = dot(sd, sd);
+  let tw = 0.78 + 0.35 * dfTri(tSec * (0.35 + 0.55 * hx) + hw * 2.9);
+  let glintMask = smoothstep(0.40, 0.90, hw) * tw;
+  let glint = select(0.0, (1.0 - s2) * (1.0 - s2) * glintMask, s2 < 1.0);
+  let belly = smoothstep(0.92, 0.22, rn) * (0.58 + 0.42 * hw);
+  return vec4f(lobe, crescent, glint, belly);
+}
+fn dfOrgLobes(qDeep: vec2f, qCort: vec2f, sc: f32, lightV: vec2f, su: u32, keepP: f32, isLipid: bool, wXY: vec2f, tSec: f32) -> vec4f {
+  let u1 = qDeep * sc + wXY * 0.34;
+  let u2 = vec2f(qCort.x * 0.7986355 - qCort.y * 0.6018150, qCort.x * 0.6018150 + qCort.y * 0.7986355) * (sc * 1.18) - wXY * 0.24 + vec2f(0.41, 0.67);
+  let a = dfOrgLobeLayer(u1, lightV, su, keepP, isLipid, tSec);
+  let b = dfOrgLobeLayer(u2, lightV, su ^ 0x6c8e9cf5u, keepP * 0.82, isLipid, tSec * 1.09);
+  return vec4f(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z), max(a.w, b.w));
+}
 // How far out in the nucleus a point of the cell's frame q lies (1 its edge), its edge wavering by the cell's seed,
 // pinched in two while a bud is still joined to the cell (its widest neck, vsPoint's 0.12 and up to 0.55 more)
 fn nucleusAt(q: vec2f, s: vec2f, seed: f32, plan: u32, neckMax: f32) -> f32 {
@@ -9524,218 +9620,355 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // cyst's or a calcified cell's wall doubled (with the insides). What it takes, the haze gives up: its share of the
     // whole by the plan's outline against its area (bodyEdge), so a cell's light holds as it resolves (render.test).
     // (Cheap on purpose: a normalized flank and a second wave along it cost 4% of the scene pass on an RTX 2080.)
-    let dim = 1.0 - 0.6 * dying;
+    let dim = 1.0 - 0.55 * dying;
     let photo = clamp(g.photo, 0.0, 1.0);
-    // (the crowds and the line's pale white as the cell grows from 22 to 40 px a radius, with the insides)
-    let shown = smoothstep(2.8, 5.0, i.geom.x / 8.0) * inside;
-    // (what the granules carry of the body's light above its floor: SMALL_POINTS of it as the first of them show (from
-    // GRAIN_CELL px a radius to twice that), then all of it from 22 to 40 px; none with insides left out)
     let insides = select(0.0, 1.0, INTERIOR || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
-    // (the nucleus, a dim hollow the granules stop at, from 7 px: nucleusAt)
-    let nucleus = smoothstep(7.0, 14.0, i.geom.x) * insides;
-    let given = max(shown, SMALL_POINTS * smoothstep(GRAIN_CELL, 2.0 * GRAIN_CELL, i.geom.x)) * insides;
+    let shown = smoothstep(10.0, 28.0, i.geom.x) * inside;
+    let nucleus = smoothstep(6.0, 13.0, i.geom.x) * insides;
+    let given = max(shown, 0.36 * smoothstep(5.0, 13.0, i.geom.x)) * insides;
     let base = mix(0.12, CELL_FLOOR, photo);
-    // (the body's floor: a small cell's, SMALL_BODY, falling to the granules' floor as they show, so it stays as dark
-    // through the hand-over)
     let bodyFloor = mix(mix(SMALL_BODY, SMALL_BODY_PHOTO, photo), base, shown);
-    // (under 2.8 px, the sprite: the even fill, the haze whole; a branch the whole quad takes alike)
     var haze = 1.0;
+    var rimPrism = 0.0;
+    var ectoFade = 0.0;
+    let lightDot = clamp(dot(i.uv, TO_LIGHT) * 1.5, -1.0, 1.0);
     if (i.geom.x > 2.8) {
-      let side = clamp(dot(i.uv, TO_LIGHT) * 1.5, -1.0, 1.0);
-      let along = abs(fract(dot(q, vec2f(1.9, 2.3)) + seed * 3.1) * 2.0 - 1.0);
-      // (wider and narrower with its brightness, where it is wider than its pixel: 0.7 to 1.3 of itself, about as
-      // wide on the whole)
-      let w = max(0.012 * (0.7 + 0.6 * along), 1.1 * aa);
-      let wm = max(0.012, 1.1 * aa);
-      let rimK = 0.7 * sqr(1.0 + 0.95 * side) * (0.5 + along);
-      // (the plan's outline, packed by vsPoint above its area: bodyEdge)
+      let side = lightDot;
+      let calmRim = 1.0 - still;
+      var along = 0.62;
+      var microBead = 0.5;
+      var memWob = 0.0;
+      if (abs(sd) < 0.13) {
+        if (insides > 0.5 && i.geom.x > 6.0) {
+          let suRim = pcgHash(p.id ^ 0x517cc1b7u);
+          let rip = vec2f(sin(view.time * 0.42 + seed * TAU), cos(view.time * 0.37 - seed * TAU)) * (0.08 * calmRim);
+          let mn = dfNoise4(q * 3.8 + rip, suRim);
+          along = clamp(0.24 + 0.98 * mn.r + 0.24 * (mn.a - 0.5), 0.10, 1.38);
+          microBead = mn.a;
+          memWob = (mn.r - 0.5) * 0.0085 * smoothstep(14.0, 42.0, i.geom.x) * (1.0 - 0.55 * g.calcify);
+        } else {
+          along = abs(fract(dot(q, vec2f(1.9, 2.3)) + seed * 3.1) * 2.0 - 1.0);
+        }
+      }
+      let wallStiff = clamp(photo * 0.72 + g.calcify * 0.85 + i.tile.x * 0.45, 0.0, 1.0);
+      let baseW = mix(0.0096, 0.0128, wallStiff);
+      let w = max(baseW * (0.68 + 0.62 * along), 1.05 * aa);
+      let wm = max(baseW, 1.05 * aa);
+      // Oblique darkfield condenser grazing calibrated to preserve integrated rim light across LOD transitions
+      let litFlank = sqr(0.95 + 0.95 * side) * (0.48 + 0.86 * along);
+      let rimType = select(1.0, mix(0.94, 1.12, wallStiff) * (1.0 + 0.10 * clamp(g.calcify, 0.0, 1.0)), insides > 0.5);
+      let rimK = 0.715 * litFlank * rimType;
       let code = floor(i.geom.y);
       let e8 = floor(code * (1.0 / 64.0));
       let edge = mix(e8, code - 64.0 * e8, smoothstep(8.0, 18.0, i.geom.x)) * 0.04;
-      // A small cell is a bright ring round a dark middle: from 2.8 px a radius to 7 the line takes the body's light
-      // until the body is down to its floor (its share of the whole, by the plan's outline), then hands it to the
-      // granules as they show, keeping at least CELL_RIM's
-      let take = RIM_TAKE * edge * wm;
+      let closeMem = smoothstep(14.0, 38.0, i.geom.x) * insides;
+      let take = RIM_TAKE * edge * wm * rimType * (1.0 + closeMem * (0.14 + 0.18 * wallStiff));
       let ring = (1.0 - bodyFloor) * smoothstep(2.8, 7.0, i.geom.x) * (1.0 - given);
       let wall = max(CELL_RIM * smoothstep(2.8, 12.0, i.geom.x), ring / take) * (1.0 + 0.5 * novel) * dim;
       let wall2 = CELL_RIM2 * max(clamp(g.calcify, 0.0, 1.0), sleep) * inside * dim;
-      // (where it is pressed flat against a neighbor the line lies on the outline itself, not inside it: each cell
-      // draws the half on its side, so a shared wall is one line, not two with a dark seam between)
       let flat = smoothstep(-w, w, pressed - membraneSD);
-      let line = (wall * insideBump((sd + w * (1.0 - flat)) / w) + wall2 * (1.0 - flat) * insideBump((sd + 4.5 * w) / w)) * rimK;
-      // (once the granules show, the clear margin they leave inside the wall gives back what the line takes)
+      let sEdge = sd + memWob * (1.0 - flat);
+      let outerLine = wall * insideBump((sEdge + w * (1.0 - flat)) / w);
+      let innerWall = closeMem * (1.0 - flat) * wall * (0.18 + 0.22 * wallStiff) * insideBump((sEdge + w * 3.1) / (w * 1.35)) * (0.65 + 0.70 * microBead);
+      let cystLine = wall2 * (1.0 - flat) * insideBump((sEdge + (microBead - 0.5) * 0.016 + 4.6 * w) / w);
+      let line = (outerLine + innerWall + cystLine) * rimK;
+      let ectoBand = smoothstep(-0.11, -0.012, sd) * (1.0 - smoothstep(-0.014, 0.002, sd));
+      let ectoVeil = ectoBand * closeMem * (1.0 - flat) * (0.14 + 0.22 * microBead) * (0.55 + 0.65 * max(side, 0.0)) * dim;
+      let trough = closeMem * (1.0 - flat) * exp(-sqr((sEdge + w * 2.05) / max(w * 0.78, 1e-4))) * (0.30 + 0.20 * wallStiff);
+      ectoFade = trough;
       haze = max(0.05, 1.0 - take * (wall + wall2) + RIM_TAKE * edge * given * (1.0 - bodyFloor) * (0.045 + 0.018 * photo));
-      // (the line in the species' color while the cell is small, turning to a pale cool white as its insides resolve)
-      let pw = 0.15 + 0.4 * shown;
-      lc = haze + (1.0 - pw) * line;
-      lw = pw * line;
+      let pw = 0.18 + 0.42 * shown;
+      let rimWhite = outerLine * rimK * (0.24 + 0.40 * shown) + (innerWall + cystLine) * rimK * pw * 0.55;
+      lc = haze * (1.0 - trough) + max(0.0, line - rimWhite) + ectoVeil * 0.75;
+      lw = rimWhite + ectoVeil * 0.28;
+      rimPrism = (outerLine * 1.15 - innerWall * 0.7) * rimK * side * select(0.0, 0.22 * smoothstep(4.0, 14.0, i.geom.x), insides > 0.5);
     }
     let calm = 1.0 - still;
-    // The cytoplasm's light is its granules once they resolve (granules: one lattice in the cell's own frame, q, so they
-    // ride with it; from GRAIN_CELL px, given):
-    // they carry all of the haze's light but a faint floor (CELL_FLOOR
-    // in a pigmented cell, in its color; 0.12 in an unpigmented one, a dim cool grey, its color in its granules and its
-    // line), kept off the wall (a clearer margin), dimmed in the nucleus and crowded in clusters and bands (triangle
-    // waves of the cell's own). They take from the haze exactly what they add on average, so they show with no jump,
-    // taking it from the ring that held it below them. The floor thins once the insides are in (from 26 px a radius to
-    // 0.6 of itself by 130), so a large cell is dark and translucent.
+    var extraRgb = vec3f(0.0);
+    var typeTint = vec3f(1.0);
+    var typeTintK = 0.0;
     if (body > 0.0 && (given > 0.0 || nucleus > 0.0)) {
-      // (the lattice in the cell's own frame, which turns with its heading, set off by its seed, and its stretch along
-      // its length undone, so granules are round)
       let a0 = bodyAspect(s, g.swim, 0.0);
       let gq = q * vec2f(a0, 1.0 / a0);
       let rpx = i.geom.x;
-      // (granules kept off the wall leave a clear margin, its light the floor's alone: what that leaves out, about
-      // 0.1 of the radius along the whole outline, the haze takes back from the line's share above, by the plan's
-      // outline again)
-      let gw = 0.3 + 0.7 * smoothstep(0.03, 0.17 + 0.08 * photo, -sd);
-      let share = max(haze - bodyFloor, 0.0);
-      let hz = (haze - share) * (1.0 - 0.4 * smoothstep(26.0, 130.0, rpx));
-      // unpigmented, the haze a dim cool grey once the granules show; a pigmented cell's in its color
-      let pale = (1.0 - photo) * 0.8 * shown;
-      // the nucleus (from 7 px), a dim hollow the granules stop at (its haze half, its granules a faint dust), its faint
-      // outline with the insides (from 12 px)
-      var hole = 0.0;
-      if (nucleus > 0.0) {
-        let nr = nucleusAt(q, s, seed, myPlan, neckMax);
-        hole = nucleus * (1.0 - smoothstep(0.7, 1.0 + aa * 3.0, nr));
-        lw += 0.2 * inside * dim * hz * insideBump((nr - 1.0) / (0.1 + aa * 3.0));
-      }
-      // (eased in from the few haze; a dying cell's insides fade back toward it. The haze and the granules are each
-      // folded in as soon as they are known, so little stays alive across the granules and the organelles below)
-      let hzn = dim * hz * (1.0 - 0.5 * hole);
-      lc += hzn * (1.0 - pale) - dim * haze;
-      lw += hzn * pale;
-      let gk = dim * share * gw * (1.0 - 0.8 * hole);
-      if (gk > 0.0) {
-        var gl = vec3f(0.0);
-        // (two triangle waves across the cell at odd angles and rates: crowds and bands, as the granules show)
-        let cw = abs(fract(vec2f(dot(gq, vec2f(1.33, 0.5)), dot(gq, vec2f(-0.53, 1.41))) + seed * vec2f(3.7, 5.1)) * 2.0 - 1.0);
-        let clump = 1.0 + 2.0 * shown * clamp(cw.x + cw.y - 1.0, -0.5, 1.0);
-        // (the floor mottled with the crowds too)
-        let mott = hzn * 0.6 * shown * (clump - 1.0);
-        lc += mott * (1.0 - pale);
-        lw += mott * pale;
-        // The granules, one lattice cell a pixel, carried on from one level of the lattice to the next so nothing
-        // changes as one takes over from the other (grainSlot; docs/look.md, Cells). Its rows bent by a slow
-        // triangle wave of the cell's own frame.
-        let gb = gq + 0.05 * abs(fract(gq.yx * vec2f(1.49, 1.14)) * 2.0 - 1.0);
-        let key = p.id * 2654435769u;
-        let lam = min(log2(rpx * (1.0 / GRAIN_CELL)), GRAIN_CAP);
-        var gh = 1.0;
-        if (lam > 0.0) {
-          let lev = floor(lam);
-          let x = lam - lev;
-          let lv = u32(lev);
-          let v = gb * exp2(lev + 1.0);
-          let cell = vec2i(floor(v));
-          let f = fract(v);
-          // the granule this lattice cell holds: its parent's speck carried on (a reserved child) or its own (one
-          // hash either way)
-          let par = cell >> vec2u(1u);
-          let own = lv == 0u || any((cell & vec2i(1)) != grainSlot(par, lv - 1u, key));
-          // (a parent itself reserved held its own parent's speck, gone by now)
-          var has = own || lv < 2u || any((par & vec2i(1)) != grainSlot(par >> vec2u(1u), lv - 2u, key));
-          let hl = select(lev - 1.0, lev, own);
-          let h = granuleHash(select(par, cell, own), u32(hl), key);
-          let steep = grainSteep(hl);
-          let ps = 1.0 - 0.5 * steep;
-          let isSpeck = h.w < ps;
-          has = has && (isSpeck || own) && h.w < ps + 0.18 * steep;
-          // how bright each is: an own speck rising as its cell grows, a carried one dimming as the new ones rise
-          // (together always the same), vesicles and blobs rising and fading within the octave
-          let e0 = smoothstep(0.0, 1.0, x);
-          let ek = smoothstep(0.0, 0.5, x) * (1.0 - smoothstep(0.5, 0.9, x));
-          let e1 = max(1.0 - e0 - 0.15 * ek, 0.0);
-          // (what they hold of the light, against all of it: own specks, carried ones and vesicles and blobs by the
-          // share of lattice cells holding each, 1, 1 and 0.15 once each level is as full as the one before, from the
-          // fifth; the coarser levels' every cell a speck)
-          let lo = select(select(select(vec3f(2.667, 0.0, 0.0), vec3f(2.0, 2.667, 0.0), lv >= 1u), vec3f(1.5, 2.0, 0.075), lv >= 2u),
-            vec3f(1.0, 1.5, 0.15), lv >= 3u);
-          let tw = dot(select(lo, vec3f(1.0, 1.0, 0.15), lv >= 4u), vec3f(e0, e1, ek));
-          gh = max(1.0 - tw, 0.0);
-          if (has) {
-            let u = h.z;
-            let kinds = select(smoothstep(PLAIN_UNTIL, 48.0, rpx), 0.0, SMALL);
-            let isRing = !isSpeck && h.w < ps + 0.031 * steep;
-            let ring = select(0.0, kinds, isRing);
-            let soft = select(0.0, kinds, !isSpeck && !isRing);
-            // a speck 0.16 of its own cell (0.12 the brightest; a plastid 0.17), twice that of its child once carried;
-            // a vesicle 0.22 to 0.44 of its cell, a blob 0.36
-            let rs = mix(0.16 - 0.04 * u, 0.17, photo);
-            let rk = select(0.36, 0.22 + 0.22 * h.x, isRing);
-            let r = select(rk, rs * select(2.0, 1.0, own), isSpeck);
-            let ck = vec2f(0.6 * ring, mix(mix(1.0, 3.3, ring), 0.7, soft));
-            // (a speck set in its reserved child's middle part, so it fits the child once carried; a vesicle or blob
-            // anywhere in its cell clear of the sides)
-            let z = 0.34 + 0.32 * h.xy;
-            let reach = max(0.49 - rk * mix(mix(1.0, 0.95, ring), 1.2, soft), 0.0);
-            let at = select(0.5 + (h.xy - 0.5) * (2.0 * reach), select(z, (vec2f(grainSlot(cell, lv, key)) + z) * 0.5, own), isSpeck);
-            let d = f - at;
-            let t = 1.0 - sqr((dot(d, d) / (r * r) - ck.x) * ck.y);
-            if (t > 0.0) {
-            // (its draw, a mean of 1: a speck's even cubed or u^8 by its level, a plastid's (u - 0.25) / 0.75 squared,
-            // a vesicle's 0.35 + 0.65 u, a blob's 0.4 + 0.6 u; its light that draw times its brightness over its
-            // profile's (1.436 r^2 a speck, 0.870 r^2 a vesicle, 2.05 r^2 a blob), scaled down where the level's
-            // granules would hold more than all of the light)
-            let u2 = u * u;
-            let bs = mix(mix(4.0 * u2 * u, 9.0 * sqr(u2 * u2), steep), 4.0 * sqr(max(u - 0.25, 0.0) / 0.75), photo);
-            let b = select(mix((0.35 + 0.65 * u) * 1.48, (0.4 + 0.6 * u) * 1.43, f32(!isRing)), bs, isSpeck);
-            let wgt = select(ek * (0.15 / 0.135), select(e1, e0, own) * (1.0 / 0.375), isSpeck);
-            let rn = select(rk, rs, isSpeck);
-            let light = t * t * t * wgt * b * GRAIN_GAIN / (mix(mix(1.436, 0.870, ring), 2.05, soft) * rn * rn * max(tw, 1.0));
-            let white = (1.0 - photo) * mix(saturate(u * 6.7 - 5.7), 0.35, ring);
-            let tc = fract((h.x + h.y) * 23.0);
-            let tint = (select(0.0, 1.0, tc > 0.92) - select(0.0, 1.0, tc < 0.08)) * kinds;
-            gl = light * vec3f((1.0 - white) * (1.0 - abs(tint)), white, (1.0 - white) * tint);
+      let rho = clamp(length(gq), 0.0, 1.0);
+      let rho2 = rho * rho;
+      let edgeD = clamp(-sd, 0.0, 1.0);
+      let su = pcgHash(p.id ^ (g.serial * 0x9e3779b9u));
+
+      if (rpx < 7.5) {
+        let shareS = max(haze - bodyFloor, 0.0) * given;
+        let cphS = seed * TAU;
+        let qS = gq * 2.6 + vec2f(sin(view.time * 0.55 + cphS), cos(view.time * 0.48 - cphS)) * (0.18 * calm);
+        let nS = dfValNoise(qS + vec2f(seed * 9.0, seed * 17.0), su);
+        let hollow = mix(0.72, 1.34, rho2 * 0.55 + 0.45 * nS);
+        let hznS = dim * (haze - shareS) * hollow;
+        let spkS = (0.52 + 1.85 * pow(max(nS - 0.32, 0.0) / 0.68, 1.7)) * shareS * dim;
+        lc += hznS - dim * haze + spkS * 0.78;
+        lw += spkS * 0.28;
+        lt += (spkS * 0.22 - (1.0 - hollow) * 0.12);
+      } else {
+        let full = clamp(i.neck.w, 0.0, 1.2);
+        let isNewborn = 1.0 - smoothstep(0.0, 0.10, p.age);
+        let ageOld = clamp(p.age * 0.025, 0.0, 1.0);
+        let wProd = clamp(photo * 1.45, 0.0, 1.0);
+        let wPred = clamp(g.dFlesh * 1.65, 0.0, 1.0) * (1.0 - 0.7 * wProd);
+        let wTest = clamp(max(g.calcify * 1.35, i.tile.x * 0.90), 0.0, 1.0);
+        let wScav = clamp(g.dHusk * 1.45, 0.0, 1.0) * (1.0 - 0.6 * wProd) * (1.0 - 0.5 * wPred);
+        let wGraz = max(0.0, 1.0 - max(max(wProd, wPred), max(wScav, wTest)));
+        let wSum = max(wProd + wPred + wTest + wScav + wGraz, 1e-4);
+        let tpProd = wProd / wSum; let tpPred = wPred / wSum;
+        let tpTest = wTest / wSum; let tpScav = wScav / wSum; let tpGraz = wGraz / wSum;
+
+        // Scale type tint by the cell's own chroma so neutral grey species stay pure grey & hues stay true
+        let cMax = max(i.col.r, max(i.col.g, i.col.b));
+        let cMin = min(i.col.r, min(i.col.g, i.col.b));
+        let colSat = (cMax - cMin) / max(cMax, 1e-4);
+        typeTint = tpGraz * vec3f(1.0, 0.96, 0.88) + tpProd * vec3f(0.88, 1.0, 0.68)
+                 + tpPred * vec3f(0.92, 0.97, 1.0) + tpScav * vec3f(0.98, 0.82, 0.66)
+                 + tpTest * vec3f(1.0, 0.86, 0.62);
+        typeTintK = clamp((tpGraz * 0.16 + tpProd * 0.35 + tpPred * 0.20 + tpScav * 0.32 + tpTest * 0.35) * colSat, 0.0, 0.38);
+
+        let torp = i.tile.z;
+        let sunV = i.tile.w;
+        let coldSlow = (1.0 - 0.90 * torp) * (1.0 - 0.95 * sleep) * (1.0 - 0.85 * dying);
+        let mealAmt = select(0.0, smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.45, 1.0, i.tile.y / DIGEST_T)), i.tile.y < DIGEST_T);
+        let bite = clamp(i.fx.z, 0.0, 1.0);
+        let metab = (0.48 + 0.52 * full + 0.48 * clamp(pace, 0.0, 1.0) + 0.55 * mealAmt) * coldSlow;
+
+        let cph = seed * TAU;
+        let crA = cos(cph); let srA = sin(cph);
+        let qRot = vec2f(gq.x * crA - gq.y * srA, gq.x * srA + gq.y * crA);
+        let lightRot = vec2f(TO_LIGHT.x * crA - TO_LIGHT.y * srA, TO_LIGHT.x * srA + TO_LIGHT.y * crA);
+        let tSim = view.time * (0.10 + 0.90 * coldSlow);
+        let s8 = sin(tSim * 0.58 + cph);
+        let c8 = cos(tSim * 0.58 + cph);
+        let swAng = (0.42 * metab * s8 + 0.30 * mealAmt * cos(tSim * 2.1 + cph)) * (1.0 - rho);
+        let csW = cos(swAng); let snW = sin(swAng);
+        let scLive = (1.0 + 0.35 * isNewborn) / (1.0 + 0.28 * dying) * (1.0 + 0.05 * bite * sin(tSim * 14.0 + cph));
+        let qSwirl = vec2f(qRot.x * csW - qRot.y * snW, qRot.x * snW + qRot.y * csW) * scLive;
+        let flow1 = vec2f(sin(qSwirl.y * 3.1 + tSim * 0.72 + cph), cos(qSwirl.x * 3.1 - tSim * 0.64 + cph)) * (0.068 * metab);
+        let flow2 = vec2f(cos(qRot.y * 4.4 - tSim * 0.92 - cph * 1.3), sin(qRot.x * 4.4 + tSim * 0.85 + cph * 1.3)) * (0.084 * metab + 0.035 * mealAmt);
+        let qDeep = qSwirl + lightRot * (0.032 * edgeD) + flow1;
+        let qCort = qRot - lightRot * (0.022 * edgeD) + flow2;
+        let breath = 1.0 + 0.14 * c8 * coldSlow;
+
+        let cFreq = 4.5 * (tpGraz * 1.0 + tpProd * 1.0 + tpPred * 1.0 + tpScav * 0.52 + tpTest * 1.0);
+        let nD = dfNoise4(qDeep * cFreq, su);
+        let fDeep = nD.r;
+        let fCort = dfNoise4(qCort * (cFreq * 1.35), su ^ 0x2468ace1u).a;
+        let gradD = nD.gb * 2.0 - 1.0;
+        let relief3D = select(0.0, clamp(-dot(gradD, lightRot) * 0.85, -0.55, 0.65) * smoothstep(14.0, 26.0, rpx), rpx > 14.0);
+        let nClump = 0.64 * fDeep + 0.36 * fCort;
+        let wXY = vec2f(fDeep - 0.5, fCort - 0.5);
+
+        let cExp = (tpGraz * 2.0 + tpProd * 0.25 + tpPred * 1.0 + tpScav * 1.8 + tpTest * 1.0) * (1.0 + 2.0 * dying);
+        let clump = pow(clamp(0.18 + 2.05 * nClump, 0.12, 2.25), cExp);
+
+        let rWorld = max(rpx / max(view.ppu, 1e-4), 0.004);
+        var vac = vec2f(1.0, 0.0);
+        if (rpx > 12.0 && sleep < 0.7) {
+          let vScale = clamp(rWorld / 0.08, 0.60, 2.2) * (tpGraz * 1.45 + tpProd * 0.52 + tpPred * 0.85 + tpScav * 1.25 + tpTest * 0.45) * (0.65 + 0.45 * full);
+          let rVacLo = tpGraz * 0.045 + tpProd * 0.055 + tpPred * 0.10 + tpScav * 0.055 + tpTest * 0.045;
+          let rVacHi = tpGraz * 0.11 + tpProd * 0.095 + tpPred * 0.19 + tpScav * 0.13 + tpTest * 0.09;
+          let vacSwell = clamp(1.55 - 0.55 * full, 0.85, 1.60) * (1.0 + 1.5 * dying);
+          vac = dfVacuoles(qDeep, vScale, rVacLo, rVacHi, su ^ 0x5a5a5a5au, vacSwell);
+        }
+        let vacVis = smoothstep(12.0, 22.0, rpx);
+        let vacHole = mix(1.0, vac.x, vacVis);
+        let vacRim = vac.y * vacVis;
+
+        // Energy-balanced Beer-Lambert glass floor: preserves integrated cell light from 8..60+ px while keeping velvety dark cavities!
+        let share = max(haze - bodyFloor, 0.0) * given;
+        let interiorType = tpGraz * 1.0 + tpProd * 1.0 + tpPred * 0.68 + tpScav * 0.92 + tpTest * 0.82;
+        let stateBody = mix(1.0, (0.84 + 0.22 * full) * (1.0 - 0.30 * isNewborn) * interiorType, shown) * (1.0 - 0.45 * dying);
+        let glassDepth = 1.0 - 0.38 * smoothstep(16.0, 90.0, rpx) * (1.0 - 0.30 * rho2);
+        let hz = (haze - share) * glassDepth * clamp(stateBody, 0.35, 1.20);
+        let pale = (1.0 - photo) * 0.52 * shown;
+
+        var hole = 0.0;
+        if (nucleus > 0.0) {
+          let nr = nucleusAt(q, s, seed, myPlan, neckMax);
+          hole = nucleus * (1.0 - smoothstep(0.65, 1.10 + aa * 3.0, nr)) * (0.36 + 0.24 * tpProd);
+        }
+
+        // 7 per-species interior architectures (0 granular, 1 jewel sparkle, 2 plastid lobes, 3 lipid droplets, 4 ER ribbons, 5 hyaline jelly, 6 alveolar foam)
+        let spHash = pcgHash(g.serial ^ 0x2c1b3c6du);
+        let spRnd = f32(spHash & 0xffffu) * (1.0 / 65536.0);
+        let cellScale = 0.86 + 0.30 * fract(seed * 17.31);
+        let cellRich = (0.86 + 0.30 * fract(seed * 31.73)) * (1.0 - 0.28 * ageOld) * breath;
+        let spScale = (0.78 + 0.44 * f32((spHash >> 16u) & 0xffffu) * (1.0 / 65536.0)) * cellScale;
+        var arch = spHash % 7u;
+        if (photo > 0.45) {
+          let pPick = spHash % 5u;
+          arch = select(select(select(select(0u, 1u, pPick == 1u), 2u, pPick == 2u), 3u, pPick == 3u), 6u, pPick == 4u);
+        } else if (g.dFlesh > 0.35) {
+          let hPick = spHash % 5u;
+          arch = select(select(select(select(0u, 1u, hPick == 1u), 3u, hPick == 2u), 4u, hPick == 3u), 5u, hPick == 4u);
+        }
+
+        let vacDark = mix(0.45, 1.0, vacHole);
+        let bodyMod = clamp(0.84 + 0.36 * (nClump - 0.5) + relief3D * 0.34, 0.55, 1.38);
+        var hzn = dim * hz * vacDark * bodyMod * (1.0 - 0.36 * hole) * (1.0 - 0.62 * ectoFade) * (1.0 - 0.35 * sleep * clamp(1.0 - rho / 0.7, 0.0, 1.0));
+        let seamFade = smoothstep(0.006, 0.048, edgeD);
+        let vitSc = dim * (1.0 - 0.72 * sleep) * (1.0 - 0.42 * dying) * mix(1.0, 0.78 + 0.36 * full, shown);
+        let gk = vitSc * share * seamFade * (1.0 - 0.32 * hole);
+        let heroVis = smoothstep(7.0, 18.0, rpx);
+
+        // Luminous cytoplasm cloud carry ensures smooth, jump-free light conservation as organelles & granules resolve!
+        let cloudCarry = (0.34 + 0.88 * pow(nClump, 1.35)) * (1.0 - 0.70 * shown) * gk * vacDark;
+        lc += cloudCarry * (1.0 - pale * 0.5);
+        lw += cloudCarry * pale * 0.5;
+
+        var scWeight = 1.0;
+        var sparkleBoost = 0.28;
+        if (gk > 0.001) {
+          let gGain = gk * (0.72 + 0.48 * shown) * heroVis * cellRich;
+          switch (arch) {
+            case 1u: {
+              hzn *= (0.62 + 0.34 * (1.0 - rho2) + 0.25 * relief3D);
+              lc += max(relief3D, 0.0) * 0.42 * gGain;
+              lw += max(relief3D, 0.0) * 0.20 * gGain;
+              scWeight = 1.65; sparkleBoost = 1.55;
+            }
+            case 2u: {
+              let sp = dfOrgLobes(qDeep, qCort, 2.75 * spScale, lightRot, su ^ 0x41c64e6du, clamp(0.50 + 0.24 * full, 0.32, 0.82), false, wXY, tSim);
+              let lobeMask = sp.x * (0.76 + 0.48 * nClump);
+              hzn *= (0.66 + 0.56 * lobeMask);
+              lc += (lobeMask * 1.15 + sp.y * 0.88 + sp.z * 0.42) * gGain;
+              lw += (sp.y * 0.42 + sp.z * 0.75) * gGain;
+              lt += (sp.z * 0.62 - sp.y * 0.18 + relief3D * 0.22) * gGain;
+              scWeight = 0.72; sparkleBoost = 0.45;
+            }
+            case 3u: {
+              let clustKeep = clamp(0.22 + 0.68 * smoothstep(0.30, 0.78, nClump) * (0.65 + 0.45 * full), 0.14, 0.86);
+              let lp = dfOrgLobes(qDeep, qCort, 4.25 * spScale, lightRot, su ^ 0x5deece6du, clustKeep, true, wXY, tSim);
+              hzn *= mix(1.0, 0.48, lp.w * 0.72) * (0.84 + 0.28 * (1.0 - rho2));
+              lc += (lp.x * 0.58 + lp.y * 0.92) * gGain;
+              lw += (lp.y * 0.38 + lp.z * 1.35) * gGain;
+              lt += (lp.z * 1.10 + lp.y * 0.36) * gGain;
+              scWeight = 0.88; sparkleBoost = 0.68;
+            }
+            case 4u: {
+              let fl = dfOrganicFlow(qDeep, qCort, 3.20 * spScale, su ^ 0x6b43a9b5u, wXY);
+              let ribbon = fl.x * (0.76 + 0.52 * nClump);
+              hzn *= (0.62 + 0.54 * (1.0 - fl.y * 0.60));
+              lc += (ribbon * 0.95 + fl.z * 0.72 + max(relief3D, 0.0) * 0.30) * gGain;
+              lw += (ribbon * 0.34 + fl.z * 0.58) * gGain;
+              lt += (fl.z * 0.44 - ribbon * 0.24 + relief3D * 0.25) * gGain;
+              scWeight = 0.85; sparkleBoost = 0.52;
+            }
+            case 5u: {
+              let veil = smoothstep(0.24, 0.78, 0.62 * fDeep + 0.38 * fCort) * (1.0 - 0.26 * rho2);
+              let pearls = dfOrgLobes(qDeep, qCort, 6.0 * spScale, lightRot, su ^ 0x94d049bbu, clamp(0.18 + 0.40 * veil, 0.12, 0.56), true, wXY, tSim);
+              hzn *= (0.50 + 0.74 * veil);
+              lc += (veil * 0.98 + pearls.y * 0.62 + pearls.z * 0.45 + max(relief3D, 0.0) * 0.35) * gGain;
+              lw += (veil * 0.32 + pearls.z * 1.10 + pearls.y * 0.30) * gGain;
+              lt += (pearls.z * 0.68 - veil * 0.36 + relief3D * 0.28) * gGain;
+              scWeight = 0.68; sparkleBoost = 0.88;
+            }
+            case 6u: {
+              let fm = dfOrganicFlow(qDeep, qCort, 3.80 * spScale, su ^ 0x3c6ef35fu, wXY);
+              let septa = fm.w * (0.78 + 0.48 * nClump);
+              hzn *= mix(0.46, 1.14, 1.0 - fm.y * 0.70);
+              lc += (septa * 0.96 + fm.x * 0.36 + max(relief3D, 0.0) * 0.28) * gGain;
+              lw += (septa * 0.32 + fm.z * 0.42) * gGain;
+              lt += (fm.z * 0.36 - fm.y * 0.24) * gGain;
+              scWeight = 0.92; sparkleBoost = 0.48;
+            }
+            default: {
+              hzn *= (0.90 + 0.26 * relief3D);
+              scWeight = 1.48; sparkleBoost = 0.45;
             }
           }
         }
-        gl += vec3f(gh, 0.0, 0.0);
-        gl *= gk * clump;
-        lc += gl.x;
-        lw += gl.y;
-        lt = gl.z;
-      }
-    }
-    // The insides as darkfield shows them (docs/look.md, Cells), from 12 px: only what scatters light, a cosmetic layer
-    // kept cheap (docs/performance.md, Zoomed in on the M1): vacuoles and pyrenoids rings, a meal's food vacuole.
-    if (INTERIOR && inside > 0.0 && body > 0.0) {
-      let k = inside * dim;
-      // close up: four organelles in the species' own scatter (organDirs), rings with dark middles: pyrenoids in its
-      // pigment as much as it photosynthesizes, else vacuoles as much as it eats, the first of an eater's contractile
-      // (swelling over 8 s, then snapping shut)
-      // (none lies farther out than 0.78)
-      if (fine > 0.0 && dot(q, q) < 0.61) {
-        let eat = (1.0 - g.photo * 0.65) * clamp(g.dGlint + g.dHusk + g.dFlesh, 0.0, 1.0);
-        let cyc = fract(view.time * 0.125 + seed);
-        let pulse = 0.025 + 0.045 * calm * smoothstep(0.0, 0.85, cyc) * (1.0 - smoothstep(0.88, 1.0, cyc));
-        for (var j = 0u; j < ORGANS; j++) {
-          let h = fract(seed * (7.0 + f32(j) * 13.0));
-          let oq = q - unpack2x16snorm(organDir[p.kind * ORGANS + j]) * (0.22 + h * 0.45);
-          let d2 = dot(oq, oq);
-          if (d2 > 0.11 * 0.11) { continue; }
-          let o = sqrt(d2);
-          let chl = smoothstep(f32(j) * 0.25, f32(j) * 0.25 + 0.25, photo);
-          let vac = smoothstep(h - 0.05, h + 0.05, eat * 0.7) * (1.0 - chl);
-          let r = select(0.055, pulse, j == 0u && chl < 0.5);
-          let ring = fine * insideBump((o - r) / (0.012 + aa));
-          let od = 1.0 - 0.7 * fine * (chl + vac) * (1.0 - smoothstep(r * 0.4, r, o));
-          lc = lc * od + 1.1 * chl * ring;
-          lw = lw * od + 0.8 * vac * ring;
+
+        lc += hzn * (1.0 - pale) - dim * haze;
+        lw += hzn * pale;
+
+        if (gk > 0.001 && scWeight > 0.01) {
+          let densType = tpGraz * 1.15 + tpProd * 0.95 + tpPred * 0.42 + tpScav * 0.86 + tpTest * 0.95;
+          let tailType = tpGraz * 1.0 + tpProd * 0.85 + tpPred * 4.2 + tpScav * 0.65 + tpTest * 0.90;
+          let coarseCntX = tpGraz * 0.85 + tpProd * 2.8 + tpPred * 0.65 + tpScav * 1.60 + tpTest * 1.40;
+          let coarseSzX = tpGraz * 0.90 + tpProd * 2.1 + tpPred * 1.35 + tpScav * 1.45 + tpTest * 1.20;
+          let fineAmpX = tpGraz * 1.20 + tpProd * 0.42 + tpPred * 0.48 + tpScav * 0.85 + tpTest * 1.0;
+          let spreadType = clamp(0.68 * (1.0 - 0.65 * tpProd), 0.22, 0.72);
+          let spK = 0.76 + 0.48 * spRnd;
+          let rho3 = rho2 * rho;
+          let radialLaw = mix(0.78 + 0.36 * rho3, 0.28 + 4.45 * rho3, clamp(tpTest * 1.25, 0.0, 1.0));
+          let stateDens = (0.55 + 0.95 * full) * (1.0 - 0.55 * isNewborn);
+          let lamBase = densType * spK * radialLaw * clump * (1.0 + 0.65 * vacRim) * stateDens;
+          let lamCoarse = clamp(0.22 * coarseCntX * lamBase, 0.04, 1.48);
+          let lamFine = clamp(1.02 * lamBase, 0.08, 1.65);
+
+          let wantTwo = (arch == 0u || arch == 1u) && rpx > 14.0;
+          let oCoarse = dfScatterCell(qDeep, 0.0068, 0.00155 * coarseSzX, rpx, rWorld, lamCoarse * 1.45, tailType * (1.0 + 0.35 * ageOld), tSim, su ^ 0x13579bdfu, wantTwo, spreadType, sparkleBoost);
+          var oFine = vec2f(0.0);
+          if (rpx > select(22.0, 15.0, wantTwo)) {
+            oFine = dfScatterCell(qCort, 0.0027, 0.00074, rpx, rWorld, lamFine * 1.35, tailType * 0.65, tSim * 1.15, su ^ 0x2468ace1u, wantTwo, spreadType, sparkleBoost * 0.85);
+          }
+          let sFine = (oFine.x * fineAmpX * 1.05 + oCoarse.x * 0.82) * vacHole;
+          let sBig = (oCoarse.y * 1.25 + oFine.y * 0.58) * vacHole;
+          let gGain = gk * (0.72 + 0.68 * shown) * scWeight * cellRich;
+          let pigShare = clamp(0.46 + 0.34 * photo, 0.34, 0.84);
+          let isJewel = select(0.0, 1.0, arch == 1u);
+          lc += (sFine * 1.05 * pigShare + sBig * 0.92 * pigShare) * gGain;
+          lw += (sFine * (0.88 + 0.55 * isJewel) * (1.0 - pigShare) + sBig * (0.52 + 0.85 * isJewel) * (1.0 - pigShare)) * gGain;
+          lt += (sBig * (1.05 + 0.35 * isJewel) - sFine * 0.46) * gGain * (0.50 + 0.50 * shown);
         }
-      }
-      // a meal just taken: a food vacuole, a ring pinched in at the front, drifting inward as it is digested (from
-      // PLAIN_UNTIL, where the insides' pipelines take a cell over)
-      if (i.tile.y < DIGEST_T) {
-        let u = i.tile.y / DIGEST_T;
-        let vc = q - mix(vec2f(0.5, 0.0), vec2f(-0.05, 0.12 * (seed - 0.5)), 1.0 - (1.0 - u) * (1.0 - u));
-        let vr = length(vc) / (0.15 * (1.0 - 0.45 * u));
-        let show = smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.55, 1.0, u)) * smoothstep(PLAIN_UNTIL, 42.0, i.geom.x);
-        let od = 1.0 - 0.6 * k * show * (1.0 - smoothstep(0.5, 0.9, vr));
-        let ring = show * insideBump((vr - 1.0) / 0.2);
-        lc = lc * od + 0.4 * k * ring;
-        lw = lw * od + 0.5 * k * ring;
+
+        if (inside > 0.0 && rpx > 10.0) {
+          let evK = inside * seamFade;
+          if (mealAmt > 0.01) {
+            let uM = i.tile.y / DIGEST_T;
+            let driftP = 1.0 - (1.0 - uM) * (1.0 - uM);
+            let vcPos = mix(vec2f(0.48, 0.04 * (seed - 0.5)), vec2f(-0.06, 0.14 * (seed - 0.5)), driftP);
+            let vOff = q - vcPos + wXY * 0.15 + vec2f(fCort - 0.5, fDeep - 0.5) * 0.08;
+            let phagPhase = (1.0 - smoothstep(0.28, 0.72, uM)) * smoothstep(0.0, 0.08, i.tile.y);
+            let dispPhase = smoothstep(0.22, 0.52, uM) * (1.0 - smoothstep(0.68, 1.0, uM));
+            let vRad = max(0.18 * (0.35 + 0.65 * phagPhase), 0.035);
+            let phagHole = (1.0 - smoothstep(0.35, 1.05, length(vOff) / vRad)) * phagPhase * evK;
+            lc *= (1.0 - 0.42 * phagHole);
+            let dispEnv = (1.0 - smoothstep(0.20, 1.0, length(vOff) / (0.24 + 0.38 * uM))) * smoothstep(0.32, 0.78, nClump) * dispPhase;
+            let lysoMask = clamp(phagHole * 1.15 + dispEnv * 0.85, 0.0, 1.0);
+            if (lysoMask > 0.02) {
+              let qChurn = qCort * 1.15 + vec2f(sin(tSim * 2.6 + cph), cos(tSim * 2.3 - cph)) * 0.06;
+              let mGlob = dfScatterCell(qChurn, 0.0038, 0.00082, rpx, rWorld, 1.35 * lysoMask, 1.4, tSim * 2.1, su ^ 0x71359bdu, false, 0.70, 0.9);
+              let digestTint = mix(i.col * 1.18 + vec3f(0.10, 0.07, 0.03), cellWhite(i.col), 0.52);
+              let dSpark = (mGlob.x * 0.55 + mGlob.y * 0.95) * lysoMask + phagHole * 0.14 * nClump;
+              lc += dSpark * 0.42 * evK;
+              lw += (mGlob.x * 0.32 + mGlob.y * 0.48) * lysoMask * 0.55 * evK;
+              extraRgb += digestTint * dSpark * 0.34 * evK;
+            }
+          }
+          if (photo > 0.15 && sunV > 0.05) {
+            let caustS = 0.5 + 0.5 * sin(view.time * 2.2 + cph + qRot.x * 6.0 - qRot.y * 5.0);
+            let pGlow = photo * sunV * (0.16 * nClump + 0.16 * caustS) * evK;
+            lc += pGlow * 0.68;
+            extraRgb += vec3f(1.00, 0.95, 0.72) * pGlow * 0.24;
+          }
+          if (torp > 0.5) {
+            extraRgb += vec3f(0.48, 0.84, 1.00) * (0.35 + 0.75 * nClump) * (0.35 + 0.65 * rho2) * inside * 0.20;
+          }
+          if (dying > 0.02) {
+            extraRgb += vec3f(0.86, 0.92, 1.00) * smoothstep(0.52, 0.90, nClump) * dying * inside * 0.28;
+          }
+          if (bite > 0.02) {
+            let bAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.85;
+            let bNear = exp(-dot(q - bAt, q - bAt) / 0.18);
+            let rimShock = pow(bite, 3.0) * smoothstep(0.62, 0.96, rho) * 0.35;
+            extraRgb += vec3f(1.00, 0.92, 0.72) * (bite * bNear * (0.55 + 0.70 * nClump) * 0.58 + rimShock) * inside;
+          }
+          if (novel > 0.02 || isNewborn > 0.05) {
+            let br = 0.14 + 0.18 * (1.0 - isNewborn);
+            let nucG = isNewborn * smoothstep(br * 1.4, br * 0.45, rho) * 0.38;
+            extraRgb += vec3f(0.84, 0.95, 1.00) * (max(novel, isNewborn * 0.55) * exp(-rho2 * 3.0) * (0.45 + 0.75 * nClump) * 0.32 + nucG) * inside;
+          }
+          if (i.tile.x > 0.15 && pressed > -0.18) {
+            let kinBand = smoothstep(-0.18, -0.01, pressed) * (0.55 + 0.45 * sin(view.time * 0.9 + cph));
+            extraRgb += vec3f(1.00, 0.93, 0.72) * i.tile.x * kinBand * nClump * inside * 0.24;
+          }
+        }
       }
     }
     let even = body * LIVING_MEAN / fract(i.geom.y);
@@ -9745,26 +9978,28 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       var motion = localPoint(i.uv / swell, i.geom.zw) * vec2f(1.0 / aspect, aspect);
       motion.y -= bendShift(motion.x, bend);
       let beat = view.time * 2.5 + seed * TAU;
-      // Fade subpixel hairs before widening them with the footprint; no sparkling fringe. Thin rods scatter: in
-      // darkfield they glow faintly, pale.
       let hairs = exp(-sqr((membraneSD - 0.035) / (0.018 + aa)))
         * pow(max(0.0, cos(a * 23.0 + sin(a * 5.0 + beat))), 8.0)
         * (1.0 - smoothstep(-0.15, 0.0, pressed));
       let tailY = 0.13 * sin(motion.x * 7.0 + beat) * smoothstep(0.65, 1.6, -motion.x);
       let tail = (1.0 - smoothstep(0.009, 0.018 + aa, abs(motion.y - tailY)))
         * smoothstep(0.60, 0.9, -motion.x) * (1.0 - smoothstep(1.55, 1.9, -motion.x));
-      let ap = min(g.swim, 1.0) * resolved * (1.0 - body) * (CELL_HAIR * hairs + select(CELL_TAIL, 0.0, pace < 0.0) * tail) * (1.0 - still);
+      let ap = min(g.swim, 1.0) * resolved * (1.0 - body) * (CELL_HAIR * 1.15 * hairs + select(CELL_TAIL * 1.18, 0.0, pace < 0.0) * tail) * (1.0 - still);
       fw += ap;
       cellHairs = ap * lod;
     }
     cover = body;
     let lum = dot(i.col, vec3f(0.2126, 0.7152, 0.0722));
-    let white = cellWhite(i.col);
-    // (coverage eased from the unresolved sprite's, as the light is: trails scale it, and a step from 0 at 2.8 px
-    // jumped the view's brightness on a zoom)
-    // (a granule's tint as bright as the body's color would be)
-    let tint = lum * even * select(GRAIN_COOL, GRAIN_WARM, lt > 0.0) * abs(lt);
-    return vec4f(mix(i.col * far, i.col * max(0.0, even * lc) + white * max(0.0, fw) + tint, lod), mix(far * SPRITE_COVER, cover, lod));
+    let white = mix(cellWhite(i.col), cellWhite(i.col) * typeTint, typeTintK);
+    let ltAll = lt + rimPrism;
+    let tint = lum * even * select(GRAIN_COOL, GRAIN_WARM, ltAll > 0.0) * abs(ltAll);
+    let evCol = extraRgb * max(lum, 0.05) * even;
+    var finalRgb = i.col * max(0.0, even * lc) + white * max(0.0, fw) + tint + evCol;
+    if (dying > 0.02) {
+      let gLum = dot(finalRgb, vec3f(0.2126, 0.7152, 0.0722));
+      finalRgb = mix(finalRgb, vec3f(gLum), 0.45 * dying * inside);
+    }
+    return vec4f(mix(i.col * far, finalRgb, lod), mix(far * SPRITE_COVER, cover, lod));
   }
 }
 // A husk: a folded membrane, with missing arcs and torn ends, that retains the dead particle's color.
@@ -9783,12 +10018,17 @@ fn huskLight(v: vec2f, seed: f32, aa: f32, dir: vec2f) -> vec2f {
   let outward = normalize(v * vec2f(0.74, 2.4) + vec2f(1e-5));
   let n = normalize(vec3f(outward * t, sqrt(max(1.0 - t * t, 0.05))));
   let toLight = normalize(vec3f(lightV, 0.7));
-  let membrane = tube * breaks * (0.3 + 0.9 * max(dot(n, toLight), 0.0));
+  let nDotL = max(dot(n, toLight), 0.0);
+  let rimDiff = exp(-sqr((abs(t) - 0.72) / 0.24)) * breaks * (0.28 + 0.85 * nDotL * nDotL);
+  let membrane = tube * breaks * (0.30 + 0.88 * nDotL) + 0.42 * rimDiff;
   let wave = v.x * 9.0 + seed * 5.0 + 1.5 * sin(v.y * 6.0 + seed * 3.0);
   let slope = cos(wave) * normalize(vec2f(1.0, cos(v.y * 6.0 + seed * 3.0)));
-  let film = (1.0 - smoothstep(wall - 0.14, wall - 0.04, fold)) * (0.14 + 0.16 * dot(slope, lightV));
+  let inFilm = 1.0 - smoothstep(wall - 0.14, wall - 0.04, fold);
+  let crinkle = sin(v.x * 23.0 + v.y * 17.0 + seed * 19.0) * cos(v.y * 29.0 - v.x * 13.0 + seed * 31.0);
+  let residue = pow(max(dfValNoise(v * 9.5 + vec2f(seed * 17.0, seed * 23.0), u32(seed * 65535.0)), 0.0), 4.0) * 0.45;
+  let film = inFilm * (0.13 + 0.16 * dot(slope, lightV) + 0.07 * crinkle + residue);
   return vec2f(max(membrane + film, 0.0) * spriteMean(12u) / 0.30,
-    clamp(tube * breaks + 0.6 * (1.0 - smoothstep(wall - 0.14, wall - 0.04, fold)), 0.0, 1.0));
+    clamp(tube * breaks + 0.96 * inFilm, 0.0, 1.0));
 }
 // How far into the light wp lies as the composite shows it (sceneLit's r, without the duckweed's shade): 0 in the open
 // water's light, 1 in a summer band, more under the lamp; 0 in views shown unlit (the close-up, the stone cache).
@@ -9853,7 +10093,10 @@ fn matterColor(i: PO, p: Particle, far: f32) -> vec4f {
         let half = normalize(toLight + vec3f(0.0, 0.0, 1.0));
         let glint = pow(max(dot(n, half), 0.0), 40.0);
         let seams = 1.0 - 0.25 * exp(-sqr(fract(a / sector + 0.5) - 0.5) * 1600.0) * side;
-        facets = ((0.25 + 0.6 * max(dot(n, toLight), 0.0)) * tone * seams + 0.8 * glint) * 1.3; // same mean light as before
+        let mGrain = 0.84 + 0.32 * dfValNoise(v * 11.0 + vec2f(seed * 13.0, seed * 27.0), p.id);
+        let rimBand = smoothstep(0.74, 0.96, r / max(edge, 1e-4));
+        let edgeLit = rimBand * (0.20 + 0.80 * sqr(max(dot(vec2f(cos(facing), sin(facing)), localPoint(TO_LIGHT, i.geom.zw)), 0.0)));
+        facets = ((0.24 + 0.58 * max(dot(n, toLight), 0.0)) * tone * seams * mGrain + 0.85 * glint + 0.52 * edgeLit) * 1.28;
         // in the light, the grain rocking: a facet now and then turns to it and flashes
         let sun = sparkSun(p);
         if (sun > 0.02) {
@@ -9865,7 +10108,12 @@ fn matterColor(i: PO, p: Particle, far: f32) -> vec4f {
       cover = body;
     }
   }
-  return vec4f(i.col * mix(far, max(0.0, f), lod), mix(far * SPRITE_COVER, cover, lod));
+  var mCol = i.col;
+  if (p.kind == SILT && lod > 0.1) {
+    let eR = smoothstep(0.75, 0.98, length(v) / max(0.75, 1e-4));
+    mCol = mix(i.col, cellWhite(i.col) * vec3f(0.95, 1.0, 1.08), 0.35 * eR * lod);
+  }
+  return vec4f(mCol * mix(far, max(0.0, f), lod), mix(far * SPRITE_COVER, cover, lod));
 }
 
 // ---- Bonds (docs/look.md, Bonds). Each species' bonds are drawn as one of eight kinds, after what holds real colonies
@@ -10056,6 +10304,7 @@ struct BO {
   @location(4) along: vec2f, // fraction of the way from p to q, and world distance from p
   @location(5) @interpolate(flat) kind: u32, // BOND_*
   @location(6) aux: vec4f, // the kind's own, from its bondVtxX (BondLook.aux) to its bondFragX
+  @location(7) @interpolate(flat) flow: vec3f, // (signed energy flux p->q, vitality, pair seed)
 };
 fn bodyTangent(index: u32, exclude: u32, chord: vec2f, outgoing: bool) -> vec2f {
   let len = length(chord);
@@ -10591,17 +10840,42 @@ fn netWave(t: f32, h: f32) -> f32 {
   o.along = vec2f(t, t * len);
   o.kind = kind;
   o.aux = l.aux;
+  let fedA = clamp(p.energy / max(g.reproE, 0.01), 0.0, 1.2);
+  let fedB = clamp(q.energy / max(h.reproE, 0.01), 0.0, 1.2);
+  o.flow = vec3f(clamp((fedA - fedB) * 1.35, -1.0, 1.0), clamp(0.5 * (fedA + fedB), 0.0, 1.0), renderHash(p.id ^ (q.id * 2654435761u)));
   return o;
 }
 @fragment fn fsBridge(i: BO) -> @location(0) vec4f {
+  var bc: vec4f;
   switch (i.kind) {
-    case BOND_THREAD: { return bondFragThread(i); }
-    case BOND_PAD: { return bondFragPad(i); }
-    case BOND_HYPHA: { return bondFragHypha(i); }
-    case BOND_STALK: { return bondFragStalk(i); }
-    case BOND_NET: { return bondFragNet(i); }
-    default: { return bondFragBridge(i); }
+    case BOND_THREAD: { bc = bondFragThread(i); }
+    case BOND_PAD: { bc = bondFragPad(i); }
+    case BOND_HYPHA: { bc = bondFragHypha(i); }
+    case BOND_STALK: { bc = bondFragStalk(i); }
+    case BOND_NET: { bc = bondFragNet(i); }
+    default: { bc = bondFragBridge(i); }
   }
+  let vis = max(max(bc.r, bc.g), bc.b);
+  if (vis > 0.002 && view.interiorFrom < 1e8 && i.kind != BOND_PAD) {
+    let alongT = clamp(i.along.x, 0.0, 1.0);
+    let endF = smoothstep(0.0, 0.08, alongT) * smoothstep(1.0, 0.92, alongT);
+    let fl = i.flow.x;
+    let absF = abs(fl);
+    let dirF = select(-1.0, 1.0, fl >= 0.0);
+    let spd = 0.45 + 2.5 * absF;
+    let wA = i.along.y;
+    let ph1 = wA * 23.0 - dirF * spd * view.time + i.flow.z * TAU;
+    let ph2 = wA * 37.3 - dirF * (spd * 1.18) * view.time + i.flow.z * 19.3;
+    let ph3 = wA * 61.7 - dirF * (spd * 0.87) * view.time + i.flow.z * 41.1;
+    let s1 = sin(ph1); let c1 = cos(ph1);
+    let s2 = sin(ph2); let c2 = cos(ph2);
+    let s3 = sin(ph3);
+    let ma0 = max(c1 - 0.14, 0.0) * (1.0 / 0.86) * max(s2 + 0.08, 0.0) * (1.0 / 1.08) * (0.35 + 0.65 * max(s3 + 0.20, 0.0) * (1.0 / 1.20));
+    let mb0 = max(-s1 - 0.16, 0.0) * (1.0 / 0.84) * max(c2 - 0.06, 0.0) * (1.0 / 0.94) * (0.30 + 0.70 * max(-s3 + 0.24, 0.0) * (1.0 / 1.24));
+    let flowAct = (0.24 + 0.76 * min(absF * 1.45, 1.0)) * (0.35 + 0.65 * i.flow.y) * endF;
+    bc = vec4f(bc.rgb * (0.90 + 0.10 * (0.5 + 0.5 * c1) + flowAct * (1.15 * ma0 * sqrt(ma0) * vec3f(1.00, 0.95, 0.84) + 0.85 * mb0 * mb0 * vec3f(0.84, 0.96, 1.04))), bc.a);
+  }
+  return bc;
 }
 // A thread's hair: the share of each pixel its width covers (a box of w pixels seen through a pixel's box), so under
 // a pixel it fades rather than thinning, and never steps into dashes along the pixel grid; and the bright point where
@@ -12284,6 +12558,8 @@ fn boulder(uv: vec2f, wp: vec2f, ppu: f32) -> vec3f {
   // and chalky grains a little (the look's darkfield rims add to it, from the scene, as on cells)
   let scatter = edge * edge * edge * select(select(0.14, 0.06, mat == 2u), 0.4, glass) * 0.6;
   lit += mix(col, vec3f(dot(col, vec3f(0.33))), 0.5) * scatter * tuck;
+  let qGlint = pow(max(stoneNoise(wp * 135.0) - 0.68, 0.0) / 0.32, 3.0) * fine * tuck * (0.25 + 0.75 * diffuse);
+  lit += mix(col, vec3f(dot(col, vec3f(0.33))), 0.35) * qGlint * 0.07;
   if ((flags & 2u) != 0u) { lit = lit * 1.5 + vec3f(0.05, 0.04, 0.02) + vec3f(0.35, 0.3, 0.2) * smoothstep(0.7, 1.0, edge); }
   return lit * c.a * 1.3;
 }
@@ -12295,7 +12571,7 @@ fn boulder(uv: vec2f, wp: vec2f, ppu: f32) -> vec3f {
 // its own faint light (laid as a dim opaque chip, a pale grain read as cut through by a hole). So the optics and the
 // look take stone as they take cells (the lens's fringes and blur, its shallow focus, the darkfield rims and relief,
 // the glow), and it is lit once a pixel however many times they read it.
-fn underCells(t: vec4f, st: vec3f, cells: f32) -> vec4f { return vec4f(t.rgb + st * (1.0 - min(1.0, t.a) * cells) * max(1.0, t.a), t.a); }
+fn underCells(t: vec4f, st: vec3f, cells: f32) -> vec4f { return vec4f(t.rgb + st * (1.0 - min(1.0, t.a)) * max(1.0, t.a), t.a); }
 // Every view's (the main view's, the loupe's, the close-up's), with the living over what lies beneath them (l: liveTex,
 // the living alone, fsPointLive): where they cover a pixel they show alone, not averaged with the grains they sit on
 // (or the stone beside them), as their coverage has it; still scaled so scene() divides out the cover.
@@ -12330,7 +12606,7 @@ struct LitOut { @location(0) scene: vec4f, @location(1) pile: vec4f };
   // (and the living's light that covers nothing, a jelly's hairline or a far cell's splat, as in focus: lensScene
   // leaves it sharp over the pile rather than blurring it with the grains)
   let lit = select(0.0, 1.0, l.a <= 0.0 && max(l.r, max(l.g, l.b)) > 1e-4);
-  return LitOut(overCells(t, l, textureSampleLevel(stoneCacheTex, samp, cuv, 0.0).rgb, cells), vec4f(max(min(1.0, t.a) * cells, lit), 0.0, 0.0, pile));
+  return LitOut(overCells(t, l, textureSampleLevel(stoneCacheTex, samp, cuv, 0.0).rgb, cells), vec4f(max(min(1.0, t.a), lit), 0.0, 0.0, pile));
 }
 // (the scene alone, where the composite reads no pile: its focus deep in a pile is for views past lensScene's start)
 @fragment fn fsStoneLitScene(i: VO) -> @location(0) vec4f {
@@ -20361,7 +20637,7 @@ struct SV {
     v[23] = K2.tightFrom;
     v[24] = w.level;
     vu[25] = ((lit ? 1 : 0) | (trails > 0 ? Math.round((1 - trails) * 65535) * 65536 : 0)) >>> 0;
-    v[26] = split ? -1 : w.interiors ? 12 : 1e9;
+    v[26] = split ? -1 : w.interiors ? 6.5 : 1e9;
     v[27] = K2.tightSpan;
     v.set(w.tide, 28);
     v.set(w.tidePh, 44);
@@ -20380,6 +20656,41 @@ struct SV {
     v.set(w.hand.subarray(28, 32), 76);
     v[80] = w.simT ?? 0;
     v[81] = w.shownLag ?? 0;
+  }
+  function makeNoiseTex(d) {
+    const S = 64, P1 = 8, P2 = 16;
+    let st = 2654435769;
+    const rnd = () => {
+      st = st + 1831565813 | 0;
+      let t = Math.imul(st ^ st >>> 15, 1 | st);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+    const g1 = Float32Array.from({ length: P1 * P1 }, rnd);
+    const g2 = Float32Array.from({ length: P2 * P2 }, rnd);
+    const samp = (g, P3, x, y) => {
+      const fx = x * P3 / S, fy = y * P3 / S, ix = Math.floor(fx), iy = Math.floor(fy);
+      const tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+      const x0 = ix % P3, x1 = (x0 + 1) % P3, y0 = iy % P3, y1 = (y0 + 1) % P3;
+      const a = g[y0 * P3 + x0], b = g[y0 * P3 + x1], c = g[y1 * P3 + x0], e = g[y1 * P3 + x1];
+      return (a + (b - a) * ux) * (1 - uy) + (c + (e - c) * ux) * uy;
+    };
+    const n1 = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) n1[y * S + x] = samp(g1, P1, x, y);
+    const px = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const gx = Math.max(-1, Math.min(1, (n1[y * S + (x + 1 & 63)] - n1[y * S + (x + 63 & 63)]) * 5));
+      const gy = Math.max(-1, Math.min(1, (n1[(y + 1 & 63) * S + x] - n1[(y + 63 & 63) * S + x]) * 5));
+      px[i * 4] = Math.round(n1[i] * 255);
+      px[i * 4 + 1] = Math.round((0.5 + 0.5 * gx) * 255);
+      px[i * 4 + 2] = Math.round((0.5 + 0.5 * gy) * 255);
+      px[i * 4 + 3] = Math.round(samp(g2, P2, x, y) * 255);
+    }
+    const tex = d.createTexture({ size: [S, S], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST, label: "dfNoise" });
+    d.queue.writeTexture({ texture: tex }, px, { bytesPerRow: S * 4 }, [S, S]);
+    const sampler = d.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
+    return { tex, view: tex.createView(), sampler };
   }
   var Engine = class {
     constructor(device, format, hasTimestamps, K2, late = false) {
@@ -20597,23 +20908,20 @@ struct SV {
       b.inbondU = d.createBuffer({ size: 80, usage: U.UNIFORM | U.COPY_DST });
       const inbond = shader({ code: INBOND_WGSL, label: "inbond" });
       this.cpInbond = ["inbondReset", "inbondGather", "contactGather"].map((entryPoint) => cPipe({ layout: "auto", compute: { module: inbond, entryPoint }, label: entryPoint }));
-      this.cpOrgans = cPipe({ layout: "auto", compute: { module: inbond, entryPoint: "organDirs" }, label: "organDirs" });
       this.cpCarry = cPipe({ layout: "auto", compute: { module: inbond, entryPoint: "touchCarry" }, label: "touchCarry" });
-      b.organDir = d.createBuffer({ size: MAXK * ORGANS * 4, usage: U.STORAGE });
       this.shapeTex = d.createTexture({ size: [SHAPE_TILE * SHAPE_COLS, SHAPE_TILE * Math.ceil(MAXK / SHAPE_COLS)], format: "rgba8snorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING, label: "shapes" });
       this.shapePlansTex = d.createTexture({ size: [SHAPE_COLS, Math.ceil(MAXK / SHAPE_COLS)], format: "r32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING, label: "shapePlans" });
       this.shapeSampler = d.createSampler({ magFilter: "linear", minFilter: "linear" });
+      this.noise = makeNoiseTex(d);
       b.shapeList = d.createBuffer({ size: (1 + MAXK) * 4, usage: U.STORAGE | U.COPY_DST });
       b.shapeArgs = d.createBuffer({ size: 12, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
       b.shapeBaked = d.createBuffer({ size: MAXK * 4, usage: U.STORAGE | U.COPY_DST });
       this._shapeGen = -1;
       b.tubeParts = d.createBuffer({ size: TUBE_N * P_BYTES, usage: U.STORAGE | U.COPY_DST });
       b.tubeGenomes = d.createBuffer({ size: (FIRST_LIFE + TUBE_K) * G_BYTES, usage: U.STORAGE | U.COPY_DST });
-      b.tubeOrgans = d.createBuffer({ size: (FIRST_LIFE + TUBE_K) * ORGANS * 4, usage: U.STORAGE });
       this.tubeN = 0;
       b.studioParts = d.createBuffer({ size: STUDIO_N * P_BYTES, usage: U.STORAGE | U.COPY_DST });
       b.studioGenomes = d.createBuffer({ size: (FIRST_LIFE + 1) * G_BYTES, usage: U.STORAGE | U.COPY_DST });
-      b.studioOrgans = d.createBuffer({ size: (FIRST_LIFE + 1) * ORGANS * 4, usage: U.STORAGE });
       this.studioN = 0;
       this.postModule = shader({ code: POST_WGSL, label: "post" });
       const cp = (mod, entryPoint) => cPipe({ layout: "auto", compute: { module: mod, entryPoint }, label: entryPoint });
@@ -21058,8 +21366,8 @@ ${e.message}` : String(e?.message || e));
         if (this.main.bridge && !this.sceneBG[0].bridge) this.sceneBG.forEach((s, k) => {
           s.bridge = mk.lineBG(this.main.bridge, views[k], k, true);
         });
-        if (this.main.tube && !this.tubeBG) this.tubeBG = mk.bufs(this.main.tube, [[0, b.view], [1, b.tubeParts], [2, b.tubeGenomes], [10, b.tubeOrgans]], this._shapeEntries());
-        if (this.pStudio && !this.studioBG) this.studioBG = mk.bufs(this.pStudio, [[0, b.viewS], [1, b.studioParts], [2, b.studioGenomes], [10, b.studioOrgans]], this._shapeEntries());
+        if (this.main.tube && !this.tubeBG) this.tubeBG = mk.bufs(this.main.tube, [[0, b.view], [1, b.tubeParts], [2, b.tubeGenomes]], this._shapeEntries());
+        if (this.pStudio && !this.studioBG) this.studioBG = mk.bufs(this.pStudio, [[0, b.viewS], [1, b.studioParts], [2, b.studioGenomes]], this._shapeEntries());
       }
     }
     /** Clear the bond table, bodyTick's marks with it (scatterMain fills the bonds afresh each step). */
@@ -21225,7 +21533,6 @@ ${e.message}` : String(e?.message || e));
         { binding: 6, resource: { buffer: b.bondsIn } },
         { binding: 8, resource: { buffer: b.touch } },
         { binding: 9, resource: { buffer: b.sway } },
-        { binding: 10, resource: { buffer: b.organDir } },
         { binding: 11, resource: { buffer: b.thermal } },
         { binding: 12, resource: { buffer: this.cull[k].segs } },
         { binding: 16, resource: { buffer: b.quads } },
@@ -21244,10 +21551,6 @@ ${e.message}` : String(e?.message || e));
         { binding: 26, resource: { buffer: b.shapeList } },
         { binding: 24, resource: this.shapeTex.createView() },
         { binding: 25, resource: this.shapePlansTex.createView() }
-      ] });
-      this.organsBG = d.createBindGroup({ layout: this.cpOrgans.getBindGroupLayout(0), entries: [
-        { binding: 7, resource: { buffer: b.genomes } },
-        { binding: 9, resource: { buffer: b.organDir } }
       ] });
       const stoneEntries = (view, band) => [[0, view], [1, b.parts], [5, b.focus], [7, b.stoneList], [17, band]].map(([binding, buffer]) => ({ binding, resource: { buffer } }));
       const stoneBG = (view) => [
@@ -21276,8 +21579,6 @@ ${e.message}` : String(e?.message || e));
       ] });
       this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null }));
       const bufs = (pipe2, list, more = []) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
-      this.tubeOrgansBG = bufs(this.cpOrgans, [[7, b.tubeGenomes], [9, b.tubeOrgans]]);
-      this.studioOrgansBG = bufs(this.cpOrgans, [[7, b.studioGenomes], [9, b.studioOrgans]]);
       this._mk = { pointBG, lineBG, bufs };
       this.tubeBG = this.studioBG = null;
       this._rebindLate();
@@ -22681,16 +22982,6 @@ ${e.message}` : String(e?.message || e));
       if (this.tubeN) d.queue.writeBuffer(this.b.tubeParts, 0, parts, 0, this.tubeN * P_BYTES);
       if (!genomes) return;
       d.queue.writeBuffer(this.b.tubeGenomes, FIRST_LIFE * G_BYTES, genomes);
-      this._organsOf(this.tubeOrgansBG, TUBE_K);
-    }
-    // the organ directions of k genomes written from FIRST_LIFE (the bore's, the studio's own)
-    _organsOf(bg, k) {
-      const enc = this.device.createCommandEncoder(), pass = enc.beginComputePass();
-      pass.setPipeline(this.cpOrgans);
-      pass.setBindGroup(0, bg);
-      pass.dispatchWorkgroups(Math.ceil((FIRST_LIFE + k) * ORGANS / 64));
-      pass.end();
-      this.device.queue.submit([enc.finish()]);
     }
     /**
      * A mini-card's portrait drawn alone, in place of the world, in the close-up (specimen.studio, docs/hand.md): n
@@ -22704,7 +22995,6 @@ ${e.message}` : String(e?.message || e));
       all.set(parts.subarray(0, this.studioN * P_BYTES / 4));
       d.queue.writeBuffer(this.b.studioParts, 0, all);
       d.queue.writeBuffer(this.b.studioGenomes, FIRST_LIFE * G_BYTES, genome);
-      this._organsOf(this.studioOrgansBG, 1);
     }
     /** The ridden body's cells (their IDs, the first RIDE_MAX, or none): each takes on the will (docs/hand.md, Riding). */
     setRideBody(ids) {
@@ -23540,12 +23830,14 @@ ${e.message}` : String(e?.message || e));
         st.busy = false;
       });
     }
-    // the shape atlas's bindings in every pipeline that draws cells (DRAW_WGSL)
+    // the shape atlas and darkfield noise texture bindings in every pipeline that draws cells (DRAW_WGSL)
     _shapeEntries() {
       return [
         { binding: 21, resource: this.shapeTex.createView() },
         { binding: 22, resource: this.shapeSampler },
-        { binding: 23, resource: this.shapePlansTex.createView() }
+        { binding: 23, resource: this.shapePlansTex.createView() },
+        { binding: 29, resource: this.noise.view },
+        { binding: 30, resource: this.noise.sampler }
       ];
     }
     // Bakes the shapes of the species slots whose genome changed since they were baked (shapeDirty, shapeBake): a few
@@ -24011,9 +24303,6 @@ ${e.message}` : String(e?.message || e));
           pass2.setBindGroup(0, this.inbondBG[k]);
           pass2.dispatchWorkgroups(Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1);
         }
-        pass2.setPipeline(this.cpOrgans);
-        pass2.setBindGroup(0, this.organsBG);
-        pass2.dispatchWorkgroups(Math.ceil(MAXK * ORGANS / 64));
         pass2.end();
       } else this._gatherKey = this._carry = null;
       this._jellyField(enc, 0, this.viewData);
@@ -40994,8 +41283,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       step("compile");
       const mod = (code, label3) => d.createShaderModule({ code, label: label3 });
       const draw = mod(DRAW_WGSL, "draw"), post = mod(POST_WGSL, "post");
-      const [organs, cellsP, plain] = await Promise.all([
-        d.createComputePipelineAsync({ layout: "auto", compute: { module: mod(INBOND_WGSL, "inbond"), entryPoint: "organDirs" } }),
+      const [cellsP, plain] = await Promise.all([
         d.createRenderPipelineAsync({
           layout: "auto",
           primitive: { topology: "triangle-strip" },
@@ -41048,19 +41336,14 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         view: buf(VIEW_BYTES, U2.UNIFORM, view),
         post: buf(POST_WORDS * 4, U2.UNIFORM, pd),
         parts: buf(all.byteLength, U2.STORAGE, all),
-        genomes: buf(genome.byteLength, U2.STORAGE, genome),
-        organs: buf((FIRST_LIFE + 1) * ORGANS * 4, U2.STORAGE)
+        genomes: buf(genome.byteLength, U2.STORAGE, genome)
       };
+      const noise = makeNoiseTex(d);
       const lit = d.createTexture({ size: [S, S], format: HDR, usage: T2.RENDER_ATTACHMENT | T2.TEXTURE_BINDING });
       const out = d.createTexture({ size: [S, S], format: "rgba8unorm", usage: T2.RENDER_ATTACHMENT | T2.COPY_SRC });
       const read = d.createBuffer({ size: S * S * 4, usage: U2.COPY_DST | U2.MAP_READ });
       const group = (p2, entries) => d.createBindGroup({ layout: p2.getBindGroupLayout(0), entries: entries.map(([binding, resource]) => ({ binding, resource: resource.size ? { buffer: resource } : resource })) });
       const enc = d.createCommandEncoder();
-      const cp = enc.beginComputePass();
-      cp.setPipeline(organs);
-      cp.setBindGroup(0, group(organs, [[7, b.genomes], [9, b.organs]]));
-      cp.dispatchWorkgroups(Math.ceil((FIRST_LIFE + 1) * ORGANS / 64));
-      cp.end();
       let pass = enc.beginRenderPass({ colorAttachments: [{ view: lit.createView(), loadOp: "clear", clearValue: [0, 0, 0, 0], storeOp: "store" }] });
       const none = (format) => d.createTexture({ size: [1, 1], format, usage: T2.TEXTURE_BINDING }).createView();
       pass.setPipeline(cellsP);
@@ -41068,10 +41351,11 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         [0, b.view],
         [1, b.parts],
         [2, b.genomes],
-        [10, b.organs],
         [21, none("rgba8snorm")],
         [22, d.createSampler()],
-        [23, none("r32uint")]
+        [23, none("r32uint")],
+        [29, noise.view],
+        [30, noise.sampler]
       ]));
       pass.draw(4, cells.length);
       pass.end();
@@ -41835,9 +42119,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "12abbdd4a17dfcf8") return;
+      if (localStorage.getItem(key) === "63800575e7d020a1") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "12abbdd4a17dfcf8");
+      if (res) localStorage.setItem(key, "63800575e7d020a1");
     } catch {
     }
   }

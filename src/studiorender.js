@@ -1,10 +1,10 @@
 // A species' portrait drawn on the GPU without a world (docs/hand.md, The cabinet): the card page's (a card's link
-// opened) studio. Only what drawing a still species alone takes: its organelles' directions (organDirs), its cells
-// (vsStudio, fsPoint: the engine's studio) and the close-up's finish (fsPlain), three pipelines of the page's many,
-// on a device of its own that is gone once the portrait is read back. The cells are drawn as the engine draws a
-// mini-card's portrait (setStudio), on no stone, so fsPlain reads their light alone.
-import { DRAW_WGSL, POST_WGSL, INBOND_WGSL, DEFAULT_K, FIRST_LIFE, G_BYTES, P_BYTES, STUDIO_N, ORGANS } from './shaders.js';
-import { viewWords, VIEW_BYTES, POST_WORDS, POST_LOOK, HDR } from './engine.js';
+// opened) studio. Only what drawing a still species alone takes: its cells (vsStudio, fsPoint: the engine's studio)
+// and the close-up's finish (fsPlain), two pipelines of the page's many, on a device of its own that is gone once the
+// portrait is read back. The cells are drawn as the engine draws a mini-card's portrait (setStudio), on no stone, so
+// fsPlain reads their light alone.
+import { DRAW_WGSL, POST_WGSL, DEFAULT_K, FIRST_LIFE, G_BYTES, P_BYTES, STUDIO_N } from './shaders.js';
+import { viewWords, makeNoiseTex, VIEW_BYTES, POST_WORDS, POST_LOOK, HDR } from './engine.js';
 import { DARKFIELD, packLook } from './look.js';
 import { stage } from './studio.js';
 import { tr } from './i18n.js';
@@ -32,8 +32,7 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
     step('compile');
     const mod = (code, label) => d.createShaderModule({ code, label });
     const draw = mod(DRAW_WGSL, 'draw'), post = mod(POST_WGSL, 'post');
-    const [organs, cellsP, plain] = await Promise.all([
-      d.createComputePipelineAsync({ layout: 'auto', compute: { module: mod(INBOND_WGSL, 'inbond'), entryPoint: 'organDirs' } }),
+    const [cellsP, plain] = await Promise.all([
       d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-strip' },
         vertex: { module: draw, entryPoint: 'vsStudio' },
         // (its own genomes, so its own outlines: bodySD, not the main view's shape atlas, which it binds empty)
@@ -62,21 +61,18 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
     const b = {
       view: buf(VIEW_BYTES, U.UNIFORM, view), post: buf(POST_WORDS * 4, U.UNIFORM, pd),
       parts: buf(all.byteLength, U.STORAGE, all), genomes: buf(genome.byteLength, U.STORAGE, genome),
-      organs: buf((FIRST_LIFE + 1) * ORGANS * 4, U.STORAGE),
     };
+    const noise = makeNoiseTex(d);
     const lit = d.createTexture({ size: [S, S], format: HDR, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING });
     const out = d.createTexture({ size: [S, S], format: 'rgba8unorm', usage: T.RENDER_ATTACHMENT | T.COPY_SRC });
     const read = d.createBuffer({ size: S * S * 4, usage: U.COPY_DST | U.MAP_READ });
     const group = (p, entries) => d.createBindGroup({ layout: p.getBindGroupLayout(0), entries: entries.map(([binding, resource]) => ({ binding, resource: resource.size ? { buffer: resource } : resource })) });
 
     const enc = d.createCommandEncoder();
-    const cp = enc.beginComputePass();
-    cp.setPipeline(organs); cp.setBindGroup(0, group(organs, [[7, b.genomes], [9, b.organs]]));
-    cp.dispatchWorkgroups(Math.ceil(((FIRST_LIFE + 1) * ORGANS) / 64)); cp.end();
     let pass = enc.beginRenderPass({ colorAttachments: [{ view: lit.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
     const none = (format) => d.createTexture({ size: [1, 1], format, usage: T.TEXTURE_BINDING }).createView();
-    pass.setPipeline(cellsP); pass.setBindGroup(0, group(cellsP, [[0, b.view], [1, b.parts], [2, b.genomes], [10, b.organs],
-      [21, none('rgba8snorm')], [22, d.createSampler()], [23, none('r32uint')]]));
+    pass.setPipeline(cellsP); pass.setBindGroup(0, group(cellsP, [[0, b.view], [1, b.parts], [2, b.genomes],
+      [21, none('rgba8snorm')], [22, d.createSampler()], [23, none('r32uint')], [29, noise.view], [30, noise.sampler]]));
     pass.draw(4, cells.length); pass.end();
     pass = enc.beginRenderPass({ colorAttachments: [{ view: out.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }] });
     pass.setPipeline(plain);

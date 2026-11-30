@@ -1,5 +1,5 @@
 import {
-  simWGSL, senseWords, SIM_CLOCK, EDGE_SWAY_W, CULL_WGSL, CULL_SEGS, PICK_WGSL, LISTEN_WGSL, SURVEY_WGSL, SURVEY_WORDS, SURVEY_MAX_TILES, INBOND_WGSL, LISTEN_CAP, LISTEN_HEAD, LISTEN_REC, WATCH_WGSL, WATCH_MAX, DRAW_WGSL, LERP_WGSL, POST_WGSL, GLASS_WGSL, SEA_WGSL, ICE_SHOW_WGSL, ICE_SHOWN, ICE_SHOWN_ANY, ICE_WORDS, SHIFT_W, SHIFT_H, MICRO_WGSL, MICRO_SPECKS, ORGANS, DEFAULT_K,
+  simWGSL, senseWords, SIM_CLOCK, EDGE_SWAY_W, CULL_WGSL, CULL_SEGS, PICK_WGSL, LISTEN_WGSL, SURVEY_WGSL, SURVEY_WORDS, SURVEY_MAX_TILES, INBOND_WGSL, LISTEN_CAP, LISTEN_HEAD, LISTEN_REC, WATCH_WGSL, WATCH_MAX, DRAW_WGSL, LERP_WGSL, POST_WGSL, GLASS_WGSL, SEA_WGSL, ICE_SHOW_WGSL, ICE_SHOWN, ICE_SHOWN_ANY, ICE_WORDS, SHIFT_W, SHIFT_H, MICRO_WGSL, MICRO_SPECKS, DEFAULT_K,
   MAXK, FIRST_LIFE, MAX_CELLS, THERMAL_WORDS, TILES, HEAT_WG, META_SLOT, META_POP, META_DEATH, META_ENERGY, META_DIAG, META_CLAIM, SPL_WORDS, SPL_RANGE, SPL_RANGE_SAMPLES, HAND_WORDS, NOTE_WORDS, NOTE_WGSL, NOTE_HEAD, NOTE_REC, PIPE_MAX, PIPE_TAKE, PIPE_TAKE_W, PIPE_SP, PIPE_IDS, H_TAKEN, H_CUTS, H_RIDE, RIDE_MAX, H_IN, H_SP, H_CELLS, H_IDS, H_LINKS, H_OUT, P_BYTES, PICK_WORDS, G_BYTES, LITE_BYTES, LOUPE_FIELD, JELLY_FROM, FOCUS_MAX, BOND_SP_AT, MIND_BYTES, SWAY_BYTES, TUBE_N, TUBE_K, STUDIO_N,
 } from './shaders.js';
 import {
@@ -141,7 +141,7 @@ export function viewWords(data, K, { cam, W, H, dpr, time, selId, detail = true,
   vu[25] = ((lit ? 1 : 0) | (trails > 0 ? Math.round((1 - trails) * 65535) * 65536 : 0)) >>> 0;
   // the radius from which listMain gives cells their insides (none when the tuner leaves them out); split: below 0, a
   // view without listMain whose cells are drawn without their insides but a new species' sparkle (_drawScene)
-  v[26] = split ? -1 : w.interiors ? 12 : 1e9;
+  v[26] = split ? -1 : w.interiors ? 6.5 : 1e9;
   v[27] = K.tightSpan;
   v.set(w.tide, 28); v.set(w.tidePh, 44);
   v[48] = w.season; v[49] = w.ambient; v[50] = w.sky; v[51] = w.t;
@@ -158,6 +158,38 @@ export function viewWords(data, K, { cam, W, H, dpr, time, selId, detail = true,
   // the simulation's clock at the last step's end (sim.time), and the moment drawn against it (a jelly's burst drawn
   // smoothly between its clock's counts: tearDrawn)
   v[80] = w.simT ?? 0; v[81] = w.shownLag ?? 0;
+}
+
+/** Seamless 64x64 RGBA8 tileable noise (R: N1, GB: analytical 2D gradient of N1, A: N2) for DRAW_WGSL cell interiors. */
+export function makeNoiseTex(d) {
+  const S = 64, P1 = 8, P2 = 16;
+  let st = 0x9e3779b9;
+  const rnd = () => { st = (st + 0x6d2b79f5) | 0; let t = Math.imul(st ^ (st >>> 15), 1 | st); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const g1 = Float32Array.from({ length: P1 * P1 }, rnd);
+  const g2 = Float32Array.from({ length: P2 * P2 }, rnd);
+  const samp = (g, P, x, y) => {
+    const fx = x * P / S, fy = y * P / S, ix = Math.floor(fx), iy = Math.floor(fy);
+    const tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+    const x0 = ix % P, x1 = (x0 + 1) % P, y0 = iy % P, y1 = (y0 + 1) % P;
+    const a = g[y0 * P + x0], b = g[y0 * P + x1], c = g[y1 * P + x0], e = g[y1 * P + x1];
+    return (a + (b - a) * ux) * (1 - uy) + (c + (e - c) * ux) * uy;
+  };
+  const n1 = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) n1[y * S + x] = samp(g1, P1, x, y);
+  const px = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x;
+    const gx = Math.max(-1, Math.min(1, (n1[y * S + ((x + 1) & 63)] - n1[y * S + ((x + 63) & 63)]) * 5));
+    const gy = Math.max(-1, Math.min(1, (n1[((y + 1) & 63) * S + x] - n1[((y + 63) & 63) * S + x]) * 5));
+    px[i * 4] = Math.round(n1[i] * 255);
+    px[i * 4 + 1] = Math.round((0.5 + 0.5 * gx) * 255);
+    px[i * 4 + 2] = Math.round((0.5 + 0.5 * gy) * 255);
+    px[i * 4 + 3] = Math.round(samp(g2, P2, x, y) * 255);
+  }
+  const tex = d.createTexture({ size: [S, S], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST, label: 'dfNoise' });
+  d.queue.writeTexture({ texture: tex }, px, { bytesPerRow: S * 4 }, [S, S]);
+  const sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
+  return { tex, view: tex.createView(), sampler };
 }
 
 class Engine {
@@ -435,27 +467,24 @@ class Engine {
     b.inbondU = d.createBuffer({ size: 80, usage: U.UNIFORM | U.COPY_DST });
     const inbond = shader({ code: INBOND_WGSL, label: 'inbond' });
     this.cpInbond = ['inbondReset', 'inbondGather', 'contactGather'].map((entryPoint) => cPipe({ layout: 'auto', compute: { module: inbond, entryPoint }, label: entryPoint }));
-    this.cpOrgans = cPipe({ layout: 'auto', compute: { module: inbond, entryPoint: 'organDirs' }, label: 'organDirs' });
     this.cpCarry = cPipe({ layout: 'auto', compute: { module: inbond, entryPoint: 'touchCarry' }, label: 'touchCarry' });
-    b.organDir = d.createBuffer({ size: MAXK * ORGANS * 4, usage: U.STORAGE });
     // the shape atlas (DRAW_WGSL): each species slot's bodies baked into a tile of SHAPE_TILE² texels, SHAPE_COLS
     // tiles a row (16 MB); the slots to bake each frame and the serial each was baked for
     this.shapeTex = d.createTexture({ size: [SHAPE_TILE * SHAPE_COLS, SHAPE_TILE * Math.ceil(MAXK / SHAPE_COLS)], format: 'rgba8snorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING, label: 'shapes' });
     this.shapePlansTex = d.createTexture({ size: [SHAPE_COLS, Math.ceil(MAXK / SHAPE_COLS)], format: 'r32uint', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING, label: 'shapePlans' });
     this.shapeSampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    this.noise = makeNoiseTex(d);
     b.shapeList = d.createBuffer({ size: (1 + MAXK) * 4, usage: U.STORAGE | U.COPY_DST });
     b.shapeArgs = d.createBuffer({ size: 12, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
     b.shapeBaked = d.createBuffer({ size: MAXK * 4, usage: U.STORAGE | U.COPY_DST });
     this._shapeGen = -1;
-    // the pipette's bore drawn as cells (setTube): its own parts, genomes and organelle directions
+    // the pipette's bore drawn as cells (setTube): its own parts and genomes
     b.tubeParts = d.createBuffer({ size: TUBE_N * P_BYTES, usage: U.STORAGE | U.COPY_DST });
     b.tubeGenomes = d.createBuffer({ size: (FIRST_LIFE + TUBE_K) * G_BYTES, usage: U.STORAGE | U.COPY_DST });
-    b.tubeOrgans = d.createBuffer({ size: (FIRST_LIFE + TUBE_K) * ORGANS * 4, usage: U.STORAGE });
     this.tubeN = 0;
-    // a mini-card's portrait drawn alone (setStudio): its cells, its genome and organelle directions
+    // a mini-card's portrait drawn alone (setStudio): its cells and genome
     b.studioParts = d.createBuffer({ size: STUDIO_N * P_BYTES, usage: U.STORAGE | U.COPY_DST });
     b.studioGenomes = d.createBuffer({ size: (FIRST_LIFE + 1) * G_BYTES, usage: U.STORAGE | U.COPY_DST });
-    b.studioOrgans = d.createBuffer({ size: (FIRST_LIFE + 1) * ORGANS * 4, usage: U.STORAGE });
     this.studioN = 0;
     this.postModule = shader({ code: POST_WGSL, label: 'post' });
 
@@ -841,8 +870,8 @@ class Engine {
       if (this.main.point && !this.sceneBG[0].point) this.sceneBG.forEach((s, k) => { s.point = mk.pointBG(views[k], k, this.main.point); });
       if (this.main.pointBare && !this.sceneBG[0].pointBare) this.sceneBG.forEach((s, k) => { s.pointBare = mk.pointBG(views[k], k, this.main.pointBare); });
       if (this.main.bridge && !this.sceneBG[0].bridge) this.sceneBG.forEach((s, k) => { s.bridge = mk.lineBG(this.main.bridge, views[k], k, true); });
-      if (this.main.tube && !this.tubeBG) this.tubeBG = mk.bufs(this.main.tube, [[0, b.view], [1, b.tubeParts], [2, b.tubeGenomes], [10, b.tubeOrgans]], this._shapeEntries());
-      if (this.pStudio && !this.studioBG) this.studioBG = mk.bufs(this.pStudio, [[0, b.viewS], [1, b.studioParts], [2, b.studioGenomes], [10, b.studioOrgans]], this._shapeEntries());
+      if (this.main.tube && !this.tubeBG) this.tubeBG = mk.bufs(this.main.tube, [[0, b.view], [1, b.tubeParts], [2, b.tubeGenomes]], this._shapeEntries());
+      if (this.pStudio && !this.studioBG) this.studioBG = mk.bufs(this.pStudio, [[0, b.viewS], [1, b.studioParts], [2, b.studioGenomes]], this._shapeEntries());
     }
   }
 
@@ -959,7 +988,7 @@ class Engine {
       { binding: 3, resource: { buffer: b.intent } },
       { binding: 5, resource: { buffer: b.focus } }, { binding: 6, resource: { buffer: b.bondsIn } },
       { binding: 8, resource: { buffer: b.touch } }, { binding: 9, resource: { buffer: b.sway } },
-      { binding: 10, resource: { buffer: b.organDir } }, { binding: 11, resource: { buffer: b.thermal } }, { binding: 12, resource: { buffer: this.cull[k].segs } },
+      { binding: 11, resource: { buffer: b.thermal } }, { binding: 12, resource: { buffer: this.cull[k].segs } },
       { binding: 16, resource: { buffer: b.quads } }, ...this._shapeEntries()] });
     // (shapeDirty reckons each species' bonds' kind too, into the focus buffer: bondSp in DRAW_WGSL)
     this.shapeDirtyBG = d.createBindGroup({ layout: this.cpShapeDirty.getBindGroupLayout(0), entries: [
@@ -967,8 +996,6 @@ class Engine {
     this.shapeBakeBG = d.createBindGroup({ layout: this.cpShapeBake.getBindGroupLayout(0), entries: [
       { binding: 2, resource: { buffer: b.genomes } }, { binding: 26, resource: { buffer: b.shapeList } },
       { binding: 24, resource: this.shapeTex.createView() }, { binding: 25, resource: this.shapePlansTex.createView() }] });
-    this.organsBG = d.createBindGroup({ layout: this.cpOrgans.getBindGroupLayout(0), entries: [
-      { binding: 7, resource: { buffer: b.genomes } }, { binding: 9, resource: { buffer: b.organDir } }] });
     const stoneEntries = (view, band) => [[0, view], [1, b.parts], [5, b.focus], [7, b.stoneList], [17, band]]
       .map(([binding, buffer]) => ({ binding, resource: { buffer } }));
     const stoneBG = (view) => [
@@ -987,8 +1014,6 @@ class Engine {
     // each view's scene pass (the main view's, the loupe's, the close-up's: this.main's pipelines, at view k)
     this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null }));
     const bufs = (pipe, list, more = []) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
-    this.tubeOrgansBG = bufs(this.cpOrgans, [[7, b.tubeGenomes], [9, b.tubeOrgans]]);
-    this.studioOrgansBG = bufs(this.cpOrgans, [[7, b.studioGenomes], [9, b.studioOrgans]]);
     // the pipelines that may land late (_rebindLate makes theirs, now for those landed, the rest as they land)
     this._mk = { pointBG, lineBG, bufs };
     this.tubeBG = this.studioBG = null;
@@ -2225,15 +2250,6 @@ class Engine {
     if (this.tubeN) d.queue.writeBuffer(this.b.tubeParts, 0, parts, 0, this.tubeN * P_BYTES);
     if (!genomes) return;
     d.queue.writeBuffer(this.b.tubeGenomes, FIRST_LIFE * G_BYTES, genomes);
-    this._organsOf(this.tubeOrgansBG, TUBE_K);
-  }
-  // the organ directions of k genomes written from FIRST_LIFE (the bore's, the studio's own)
-  _organsOf(bg, k) {
-    const enc = this.device.createCommandEncoder(), pass = enc.beginComputePass();
-    pass.setPipeline(this.cpOrgans); pass.setBindGroup(0, bg);
-    pass.dispatchWorkgroups(Math.ceil(((FIRST_LIFE + k) * ORGANS) / 64));
-    pass.end();
-    this.device.queue.submit([enc.finish()]);
   }
   /**
    * A mini-card's portrait drawn alone, in place of the world, in the close-up (specimen.studio, docs/hand.md): n
@@ -2248,7 +2264,6 @@ class Engine {
     all.set(parts.subarray(0, this.studioN * P_BYTES / 4));
     d.queue.writeBuffer(this.b.studioParts, 0, all);
     d.queue.writeBuffer(this.b.studioGenomes, FIRST_LIFE * G_BYTES, genome);
-    this._organsOf(this.studioOrgansBG, 1);
   }
   /** The ridden body's cells (their IDs, the first RIDE_MAX, or none): each takes on the will (docs/hand.md, Riding). */
   setRideBody(ids) {
@@ -2984,10 +2999,11 @@ class Engine {
     }).catch(() => { st.busy = false; });
   }
 
-  // the shape atlas's bindings in every pipeline that draws cells (DRAW_WGSL)
+  // the shape atlas and darkfield noise texture bindings in every pipeline that draws cells (DRAW_WGSL)
   _shapeEntries() {
     return [{ binding: 21, resource: this.shapeTex.createView() }, { binding: 22, resource: this.shapeSampler },
-      { binding: 23, resource: this.shapePlansTex.createView() }];
+      { binding: 23, resource: this.shapePlansTex.createView() },
+      { binding: 29, resource: this.noise.view }, { binding: 30, resource: this.noise.sampler }];
   }
 
   // Bakes the shapes of the species slots whose genome changed since they were baked (shapeDirty, shapeBake): a few
@@ -3391,9 +3407,6 @@ class Engine {
         pass.setBindGroup(0, this.inbondBG[k]);
         pass.dispatchWorkgroups(Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1);
       }
-      pass.setPipeline(this.cpOrgans);
-      pass.setBindGroup(0, this.organsBG);
-      pass.dispatchWorkgroups(Math.ceil((MAXK * ORGANS) / 64));
       pass.end();
     } else this._gatherKey = this._carry = null;
     this._jellyField(enc, 0, this.viewData);
