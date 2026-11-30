@@ -9584,21 +9584,28 @@ fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx:
   var light = mix(JELLY_TINT, JELLY_MILK, 0.55) * (view.pointGain * shown * fluidMottle * (FLUID_FILL * 1.35 * fluid + FLUID_EDGE * fluid * (1.0 - fluid) * 4.0));
   var hairOut = vec3f(0.0);
   if (hull) {
-    let slope = max(length(f.yz), 1e-3);
-    let level = JELLY_LEVEL + JELLY_NECK.y * sqr(clamp(1.0 - slope * view.linkR / JELLY_NECK.x, 0.0, 1.0));
+    let gradLen = length(f.yz);
+    let slope = max(gradLen, 1e-3);
+    // JELLY_NECK only pinches open thin low-field saddle necks between separate bodies (f.x near JELLY_LEVEL);
+    // fade it out smoothly before bond-triangle plateaus (f.x >= 0.92) so flat triangle interiors never jump!
+    let neck = JELLY_NECK.y * sqr(clamp(1.0 - gradLen * view.linkR / JELLY_NECK.x, 0.0, 1.0)) * smoothstep(0.92, 0.50, f.x);
+    let level = JELLY_LEVEL + neck;
     let s = (f.x - level) / slope * view.ppu;
-    let out = -f.yz / slope;
     let toRim = smoothstep(JELLY_RIM.x, JELLY_RIM.y, view.ppu);
-    // Organic contour irregularity & perturbed surface normal anchored to the organism
+    // Organic contour irregularity & smooth surface normal (attenuated where gradLen -> 0 to avoid interior ridge creases)
     let rimWob = ((n0.r - 0.5) * 0.022 + (n1.r - 0.5) * 0.011 + (n1.a - 0.5) * 0.005) * (0.45 + 0.55 * toRim);
     let sOrg = s + rimWob * view.ppu;
-    let outOrg = normalize(out + ((n0.gb - 0.5) * 0.48 + (n1.gb - 0.5) * 0.30) * (0.35 + 0.65 * toRim));
-    let lit = 0.34 + 0.66 * sqr(0.5 + 0.5 * dot(outOrg, TO_LIGHT));
+    let outRaw = (-f.yz / max(gradLen, 0.45)) + ((n0.gb - 0.5) * 0.48 + (n1.gb - 0.5) * 0.30) * (0.35 + 0.65 * toRim);
+    let outLen = length(outRaw);
+    let outOrg = select(vec2f(0.0), outRaw / outLen, outLen > 1e-4);
+    let lit = mix(0.62, 0.34 + 0.66 * sqr(0.5 + 0.5 * dot(outOrg, TO_LIGHT)), smoothstep(0.05, 0.45, gradLen));
 
-    // Translucent milky mucopolysaccharide scattering inside the envelope
+    // Translucent milky mucopolysaccharide scattering inside the envelope:
+    // Use the C1-smooth field (f.x - JELLY_LEVEL) directly — never perturbed by JELLY_NECK or 1/slope —
+    // so bond-triangle plateaus inside colonies stay completely smooth with zero polygonal patches!
     let softEdge = max(2.2, 0.016 * view.ppu);
     let inside = 1.0 / (1.0 + exp(-clamp(2.2 * sOrg / softEdge, -30.0, 30.0)));
-    let depth = max(f.x - level + rimWob * slope, 0.0);
+    let depth = max(f.x - JELLY_LEVEL + rimWob * min(gradLen, 2.5), 0.0);
     let mottle = clamp(0.28 + 0.92 * n0.r + 0.42 * (n1.r - 0.5) + 0.28 * (n1.a - 0.5), 0.16, 1.52);
     let swirl = clamp(0.38 + 0.74 * n1.r + 0.34 * n0.a, 0.18, 1.44);
     let rimShelf = exp(-depth / 0.42);
@@ -9622,15 +9629,14 @@ fn jellySpeckLayer(mp: vec2f, freq: f32, time: f32, salt: u32, occ: f32, sizePx:
       let hairVar = hairBase * (0.68 + 0.68 * n1.a);
       let along = clamp(0.46 + 0.74 * n1.r + 0.30 * (n0.a - 0.5), 0.22, 1.42);
       let line = exp(-(sOrg * sOrg) / (hairVar * hairVar)) * along;
-      // Hydrated loose mucilage outer halo + faint concentric inner lamellar wall
+      // Hydrated loose mucilage outer halo + faint concentric inner lamellar wall (confined near outer hull)
       let fringe = exp(-(sOrg * sOrg) / (hairBase * hairBase * 9.0)) * (0.45 + 0.55 * n0.a) * (0.55 + 0.45 * lit);
       let lamOff = clamp(view.ppu * 0.014, 3.5, 16.0) * (0.76 + 0.48 * n0.r);
       let sLam = sOrg - lamOff;
-      let lamina = inside * exp(-(sLam * sLam) / (hairBase * hairBase * 5.2)) * (0.35 + 0.65 * n1.a) * (0.55 + 0.45 * lit);
-      // Delicate contour-hugging mucilage fibrils
-      let sWorld = max(sOrg, 0.0) / max(view.ppu, 1.0);
-      let fibril = pow(0.5 + 0.5 * sin(sWorld * 105.0 + (n0.r - 0.5) * 9.5 + (n1.r - 0.5) * 4.5), 2.4)
-        * inside * exp(-depth / 0.36) * (0.35 + 0.65 * n1.a);
+      let lamina = inside * smoothstep(0.45, 0.12, depth) * exp(-(sLam * sLam) / (hairBase * hairBase * 5.2)) * (0.35 + 0.65 * n1.a) * (0.55 + 0.45 * lit);
+      // Delicate contour-hugging mucilage fibrils driven by smooth depth (never 1/slope!)
+      let fibril = pow(0.5 + 0.5 * sin(depth * 22.0 + (n0.r - 0.5) * 9.5 + (n1.r - 0.5) * 4.5), 2.4)
+        * inside * exp(-depth / 0.32) * (0.35 + 0.65 * n1.a);
       // Non-repeating suspended darkfield colloidal micro-debris: strictly inside the membrane, moving relative to organism
       var speckFine = 0.0;
       var speckSoft = 0.0;
