@@ -125,6 +125,21 @@ if (b.lab) {
   await pad.press(BTN.VIEW); await page.waitForTimeout(300);
 }
 
+// the cabinet: A on a card opens it, B closes it back to the Lab
+{
+  const kept = await T(async (s) => { const t = __tidemote; await t.saveCard(s, true); if (!t.lab.isOpen()) t.lab.toggle(); t.lab.open('cabinet'); return t.cabinet.cards.length; }, cell);
+  await page.waitForTimeout(400);
+  const mc = await T(() => { const el = document.querySelector('#lab .minicard'); el?.focus(); return !!el; });
+  check(`${tag} the cabinet shows the card kept`, kept > 0 && mc, JSON.stringify({ kept, mc }));
+  if (mc) {
+    await pad.press(BTN.S); await page.waitForTimeout(600); b = await S();
+    check(`${tag} A on a cabinet card opens it`, b.card && b.focus === 'card', JSON.stringify({ card: b.card, focus: b.focus }));
+    await pad.press(BTN.E); await page.waitForTimeout(200); b = await S();
+    check(`${tag} B closes the card, back in the Lab`, !b.card && b.lab, JSON.stringify({ card: b.card, lab: b.lab, focus: b.focus }));
+  }
+  await T(() => { if (__tidemote.lab.isOpen()) __tidemote.lab.toggle(); document.activeElement?.blur(); });
+}
+
 // View held is still the Lab (never the Controls), however slow the press
 const labHeld = (await S()).lab;
 await pad.hold(BTN.VIEW, 600); await pad.up(BTN.VIEW); await page.waitForTimeout(300); b = await S();

@@ -157,5 +157,11 @@ export function wireCardDrag(root, { tap, drop, reorder }) {
   };
   addEventListener('pointerup', end);
   addEventListener('pointercancel', end);
+  // a card pressed without a pointer (Enter or Space on a focused card, a pad's A: a click with no pointer behind it,
+  // detail 0) opens it as a tap does; a pointer's click is left to pointerup above
+  root.addEventListener('click', (e) => {
+    const b = e.detail === 0 && e.target.closest('.minicard');
+    if (b && root.contains(b)) tap(b.dataset.key);
+  });
   return { dragging: () => !!drag?.ghost };
 }
