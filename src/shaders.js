@@ -9434,8 +9434,10 @@ fn jellyFluid(vi: u32, ii: u32) -> JF {
   let i = livingAt(ii);
   if (i == NONE) { return o; }
   let p = parts[i];
-  // (the opening's alone: a pierced cell, which stays where it was pierced, the gel welling out about it and thinning)
-  if ((p.info & JELLY_PIERCED) == 0u || p.kind < FIRST_LIFE || p.kind >= MAXK || genOf(p.info) >= TEAR_FAST) { return o; }
+  // (the opening's alone: a pierced cell, which stays where it was pierced, the gel welling out about it and thinning;
+  // torn and pierced both, as a tear marks it: a tail's cell holds branch order 2 in these bits, the pierced one alone,
+  // and with a stalled clock its fluid hung about it for good, a white haze about each cell of a jelly body's tails)
+  if ((p.info & (JELLY_TORN | JELLY_PIERCED)) != (JELLY_TORN | JELLY_PIERCED) || p.kind < FIRST_LIFE || p.kind >= MAXK || genOf(p.info) >= TEAR_FAST) { return o; }
   let g = &genomes[p.kind];
   if ((*g).dev.x >= 0x80000000u || (*g).tail.w < 0.5 || (*g).photo <= 0.55) { return o; }
   let secs = tearDrawn(p.info);
