@@ -596,6 +596,8 @@ const WOKE = ${WOKE}u;
 fn cystSlot(gi: u32) -> u32 { return META_DEATH + select(57u + gi, 58u + gi, gi >= 3u); }
 const STONE = ${STONE}u;
 const FRAMBOID = ${FRAMBOID}u;
+// a grain of stone a calcifying cell's skeleton just became (its cause bits; ANIM_WGSL, CALCIFY_T)
+const CALCIFIED = 14u;
 const NONE = 0xffffffffu;
 const SIM_CLOCK = ${SIM_CLOCK}.0;
 // the seconds from b to a on the GPU's clock (modulo SIM_CLOCK), between -SIM_CLOCK/2 and SIM_CLOCK/2
@@ -4138,7 +4140,8 @@ ${cellWGSL(K, false, 'act')}
   // calcifying cells that settled leave their skeleton as stone, in their own color, mostly where
   // stone already is, so reefs grow outward from rock and from the rare place one starts
   if (kind == HUSK && g.calcify > 0.0 && rnd(&s) < ${f(K.reefs)} * g.calcify * (1.0 - g.advect) * select(${f(K.nucleate)}, 1.0, ${SENSE.stoneN} >= 1.0)) {
-    kind = STONE; E = ${f(K.stoneLife)} * (0.5 + rnd(&s)); vel = vec2f(0.0);
+    kind = STONE; E = ${f(K.stoneLife)} * (0.5 + rnd(&s)); vel = vec2f(0.0); age = 0.0;
+    info = (info & 0xfffffff0u) | CALCIFIED;
   }
   // the child's generation, and in a tree her turn and branch order
   var childGen = ((genOf(p.info) + 1u) & 255u) << 14u;
@@ -4636,6 +4639,12 @@ const DIGEST_T = 1.6;
 const GULP_T = 0.4;
 // a cell that starved, aged or scalded withers into its husk; one killed bursts
 const WITHER_T = 1.6;
+// A calcifying cell's skeleton left as stone (lifeMain, K.reefs) is marked CALCIFIED in its cause bits (COMMON; any
+// reef grain's are nonzero), and for CALCIFY_T sim seconds it is drawn as the cell turning to stone (ghostOf, how 3): still,
+// clearing, its wall a mineral shell, crystals glinting, settling to the grain's size and color; vsStone leaves the
+// grain out till then, and the ghost holds its last look till the stone cache shows the grain (view.crumble)
+const CALCIFY_T = 1.4;
+const CALCIFY_FADE = 0.4;
 // how long a carcass eaten as its ghost showed is drawn being swallowed (ghostOf), sim seconds
 const EATEN_GHOST_T = 0.5;
 const BURST_T = 0.9;
@@ -6447,13 +6456,19 @@ fn ghostOf(p: Particle) -> Ghost {
   // (a carcass eaten while its ghost still showed is a grain of silt at once, cause 3, its record kept: drawn as the ghost
   // swallowed, fading over EATEN_GHOST_T, rather than gone between one frame and the next)
   let eaten = p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T;
-  if ((p.kind != HUSK && !eaten) || p.age >= WITHER_T * 1.6 || (p.info & 15u) == 11u) { return gh; }
+  let calc = stoneGhost(p);
+  if ((p.kind != HUSK && !eaten && !calc) || (p.age >= WITHER_T * 1.6 && !calc) || (p.info & 15u) == 11u) { return gh; }
+  // (calcifying: the ghost until the stone cache shows the grain beneath it, then fading over CALCIFY_FADE to reveal it)
+  var shownAgo = -1.0;
+  if (calc) { shownAgo = calcShown(p.age); if (shownAgo >= CALCIFY_FADE) { return gh; } }
   let st = swayAt(p.id);
   let k = st.look & 1023u;
   if (st.id != p.id || k < FIRST_LIFE) { return gh; }
   gh.how = select(0u, select(1u, 2u, (p.info & LITTER) != 0u), (p.info & 15u) == 3u);
   gh.t = p.age / (select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u) * cellTempo(p.id));
   if (eaten) { gh.how = 1u; gh.t = p.age / EATEN_GHOST_T; }
+  // (its t: the first half turning to stone, the second fading once the grain shows: calcStage)
+  if (calc) { gh.how = 3u; gh.t = min(0.5 * min(p.age / CALCIFY_T, 1.0) + 0.5 * max(shownAgo, 0.0) / CALCIFY_FADE, 0.999); }
   if (gh.t >= 1.0) { return gh; }
   gh.kind = k;
   gh.role = (st.look >> 10u) & 3u;
@@ -6466,7 +6481,31 @@ fn ghostOf(p: Particle) -> Ghost {
   return gh;
 }
 // how far a ghost has given way to its husk
-fn ghostFade(how: u32, t: f32) -> f32 { return select(smoothstep(0.5, 1.0, t), smoothstep(0.25, 0.85, t), how == 1u); }
+fn ghostFade(how: u32, t: f32) -> f32 {
+  // (a calcifying cell becomes its grain of stone, not a husk)
+  if (how == 3u) { return 0.0; }
+  return select(smoothstep(0.5, 1.0, t), smoothstep(0.25, 0.85, t), how == 1u);
+}
+// a grain of stone that may be drawn as its cell calcifying (ghostOf decides)
+fn stoneGhost(p: Particle) -> bool { return p.kind == STONE && (p.info & 15u) == CALCIFIED && p.age < CALCIFY_T + 4.0; }
+// How long ago (sim seconds) the stone cache first showed a calcified grain of age a (vsStone draws it from CALCIFY_T), or
+// -1 while it does not: the oldest of its last lightings (view.crumble, newest first) drawn once the grain was that old;
+// a view with no cache (the loupe, the close-up) draws it live
+fn calcShown(a: f32) -> f32 {
+  if (view.crumble[0].x < 0.0) { return select(-1.0, a - CALCIFY_T, a >= CALCIFY_T); }
+  var shown = -1.0;
+  var last = -1.0;
+  for (var k = 0u; k < 8u; k++) {
+    let c = view.crumble[k >> 1u];
+    let r = select(c.xy, c.zw, (k & 1u) == 1u);
+    if (r.x < last || a - r.x < CALCIFY_T) { break; }
+    shown = r.y;
+    last = r.x;
+  }
+  return shown;
+}
+// a calcifying ghost's t as its stages: x how far turned to stone, y how far faded away (ghostOf)
+fn calcStage(t: f32) -> vec2f { return vec2f(min(2.0 * t, 1.0), max(2.0 * t - 1.0, 0.0)); }
 // How far a cell stranded on the drying mud has dried out (0..1): it shrivels, browns and darkens (spriteOf)
 fn dryShown(p: Particle) -> f32 {
   if (view.level >= 1.0) { return 0.0; }
@@ -6554,7 +6593,7 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
   // stone cache still shows it whole
   var ct = 99.0;
   if (k == SILT && (cause == 7u || cause == 13u)) { ct = crumbleAt(p); }
-  if (ct < 0.0) { return Sprite(vec3f(0.0), 14u, 0.0, 0.0, k, live, a, gh); }
+  if (ct < 0.0 || (k == STONE && gh.kind == 0u)) { return Sprite(vec3f(0.0), 14u, 0.0, 0.0, k, live, a, gh); }
   if (k >= FIRST_LIFE || gh.kind != 0u) {
     let dead = gh.kind != 0u;
     kind = select(k, gh.kind, dead);
@@ -6566,6 +6605,8 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     a.fed = p.energy / max(g.reproE, 0.01);
     if (dead) {
       size *= packRoom(gh.pack, size);
+      // (calcifying, it settles to its grain's size)
+      if (gh.how == 3u) { size = mix(size, grainRadius(p.id, false) / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
       a.fed = gh.fed;
     } else {
       size *= packFit(p, ii, size);
@@ -6703,7 +6744,7 @@ fn splatMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocatio
 // one particle: splatted, or a slot in this workgroup's share of the quad list (NONE: neither)
 fn splatOne(i: u32) -> u32 {
   let p = parts[i];
-  if (p.kind == STONE || p.kind == FRAMBOID) { return NONE; }
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { return NONE; }
   let d = wrapd(p.pos - view.cam) * view.ppu;
   // as vsPoint culls an unresolved sprite
   if (view.pointSize <= 6.0 && any(abs(d) > view.res * 0.5 + vec2f(60.0))) { return NONE; }
@@ -6769,7 +6810,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
   if (i < select(arrayLength(&parts), segs[0].y, culled)) {
     if (culled) { i = cullIndex(i); }
     let p = parts[i];
-    if (p.kind != STONE && p.kind != FRAMBOID) {
+    if ((p.kind != STONE || stoneGhost(p)) && p.kind != FRAMBOID) {
       let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
       // (as vsPoint culls an unresolved sprite)
       if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
@@ -6890,7 +6931,7 @@ struct PO {
   o.morph = vec4f(0.0);
   let p = parts[ii];
   // stone is drawn as one field of boulders (vsStone), not grain by grain
-  if (p.kind == STONE || p.kind == FRAMBOID) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
   // (a newborn is drawn budding from its mother's side)
   let at = drawnPos(p);
   let d = wrapd(at - view.cam) * view.ppu;
@@ -7117,7 +7158,9 @@ struct PO {
         let gain = smoothstep(0.0, 1.0, f32(tRaw >> 28u) / f32(TOUCH_AGE_MAX));
         if (index >= arrayLength(&parts)) { continue; }
         let other = parts[index];
-        let isStone = other.kind == STONE || other.kind == FRAMBOID;
+        // (a grain of stone still drawn as the cell calcifying into it is met as that cell's ghost)
+        let calcG = other.kind == STONE && stoneGhost(other) && ghostOf(other).kind != 0u;
+        let isStone = (other.kind == STONE || other.kind == FRAMBOID) && !calcG;
         // (a bud and its mother share the neck between them, not a wall)
         if (any(buds == vec3u(index))) { continue; }
         // A dead cell's ghost keeps its wall as it fades into its husk, the wall drawn back as the ghost gives way (its
@@ -7133,7 +7176,9 @@ struct PO {
           if (keep <= 0.02) { continue; }
           otherKind = gh.kind;
           let gs = genomes[gh.kind].size * (1.0 - 0.12 * f32(gh.role));
-          ratio = view.pointSize * gs * packRoom(gh.pack, gs) * keep / px;
+          var gr = gs * packRoom(gh.pack, gs);
+          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
+          ratio = view.pointSize * gr * keep / px;
         }
         let offset = wrapd(select(drawnPos(other), other.pos, isStone) - at) * view.ppu / px;
         let dist = length(offset);
@@ -7412,6 +7457,22 @@ fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     let lumG = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
     let paleCol = mix(c.rgb, vec3f(lumG) * vec3f(0.92, 0.96, 1.02) * 0.58, 0.68 * emptied * lod);
     c = vec4f(paleCol * mask, c.a * mask);
+  } else if (how == 3u) {
+    // Calcifying: the cytoplasm stills and clears, the wall thickens into a pale mineral shell, crystals grow through it
+    // and glint as they form, and the whole takes on the color of the stone it becomes
+    let stoneRgb = grainColor(p.id, true, false, unpack4x8unorm(p.col).rgb);
+    let stage = calcStage(t);
+    let m = smoothstep(0.05, 0.85, stage.x);
+    let rr = length(v);
+    let facet = cellGrain(v * 11.0, p.id + 61u) * 0.5 + 0.5;
+    let crystal = smoothstep(0.66, 0.92, facet) * smoothstep(0.1, 0.6, stage.x);
+    let shell = smoothstep(0.55, 0.92, rr) * (1.0 - smoothstep(0.98, 1.08, rr));
+    // (lit as a grain is, from TO_LIGHT: a rounded body brighter on that side, its rim catching the light)
+    let lit = clamp(0.5 + 0.55 * dot(v, TO_LIGHT) * (0.6 + 0.4 * rr), 0.0, 1.0);
+    let mineral = stoneRgb * c.a * (0.55 + 0.75 * lit + 0.18 * (facet - 0.5)) + vec3f(0.95, 0.92, 0.86) * shell * (0.18 + 0.4 * lit) * c.a;
+    let glint = crystal * sin(3.14159265 * smoothstep(0.1, 0.9, stage.x)) * 0.55 * c.a * lod;
+    // (once the grain shows beneath it, the ghost fades away to reveal it)
+    c = vec4f(mix(c.rgb, mineral, m) + vec3f(1.0, 0.97, 0.9) * glint, c.a) * (1.0 - smoothstep(0.0, 1.0, stage.y));
   } else {
     // Scalded (8): warm pale heat coagulation; Frozen (10): brittle icy cyan arrest
     if (dc == 8u) {
@@ -10013,6 +10074,8 @@ fn cobbleZ(seed: vec2f) -> f32 { return (0.45 + 0.55 * seed.x) * (0.62 + 0.18 * 
   o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
   let p = parts[stoneList[ii]];
   if (p.kind != STONE && p.kind != FRAMBOID) { return o; }
+  // (a skeleton just left as stone is drawn as its cell calcifying till CALCIFY_T: ghostOf)
+  if (p.kind == STONE && (p.info & 15u) == CALCIFIED && p.age < CALCIFY_T) { return o; }
   let d = wrapd(p.pos - view.cam) * view.ppu;
   let framboid = p.kind == FRAMBOID;
   // a framboid is smaller than a cobble: a few microns of crystals
