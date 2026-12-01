@@ -4640,11 +4640,12 @@ const GULP_T = 0.4;
 // a cell that starved, aged or scalded withers into its husk; one killed bursts
 const WITHER_T = 1.6;
 // A calcifying cell's skeleton left as stone (lifeMain, K.reefs) is marked CALCIFIED in its cause bits (COMMON; any
-// reef grain's are nonzero), and for CALCIFY_T sim seconds it is drawn as the cell turning to stone (ghostOf, how 3): still,
-// clearing, its wall a mineral shell, crystals glinting, settling to the grain's size and color; vsStone leaves the
-// grain out till then, and the ghost holds its last look till the stone cache shows the grain (view.crumble)
-const CALCIFY_T = 1.4;
-const CALCIFY_FADE = 0.4;
+// reef grain's are nonzero), and for CALCIFY_T sim seconds it is drawn as the cell morphing smoothly into its stone
+// grain (vsCalcify / fsCalcify): settling into the grain's exact outline, shifting from darkfield cytoplasm and
+// membrane into the lit mineral surface; vsStone leaves the grain out till then, and the overlay holds its final
+// stone look until the stone cache shows the grain beneath it (calcShown), then fades over CALCIFY_FADE to reveal it.
+const CALCIFY_T = 1.6;
+const CALCIFY_FADE = 0.45;
 // how long a carcass eaten as its ghost showed is drawn being swallowed (ghostOf), sim seconds
 const EATEN_GHOST_T = 0.5;
 const BURST_T = 0.9;
@@ -5913,12 +5914,13 @@ override NECKS: bool = true;
 // the plain pipeline (neither insides nor necks), whose cells listMain keeps under PLAIN_UNTIL: what a cell shows only
 // larger (fineLOD's hairs, tail and teeth) is left out of it
 override SMALL: bool = !INTERIOR && !NECKS;
-// the quad list of listMain's three lists (pointAt): their draw arguments (the full pipeline's, the plain one's, the
-// bare one's: with insides, without necks), then the full one's particles from the start of a block of n and the bare
-// one's from its end, then the plain one's in a second block of n; splatMain's list is the full one's, from word 8.
+// the quad list of listMain's four lists (pointAt, calcAt): their draw arguments (the full pipeline's, the plain one's,
+// the bare one's: with insides, without necks, and calcifying cells), then the full one's particles from the start of a
+// block of n and the bare one's from its end, then the plain one's from the start of a second block of n and calcifying
+// cells from its end; splatMain's list is the full one's, from word 8.
 // Until the main view's full and bare pipelines land, the lean one draws its cells unlisted, as the full one would;
 // with insides left out it draws the full list, and listMain gives the plain one what the bare one would draw.
-const QUAD_HEAD = 12u;
+const QUAD_HEAD = 16u;
 // listMain's slim sprites up to this radius in pixels, past vsPoint's 2.8: to 3.1 a cell's shape is under 3% of how it
 // is drawn (detailLOD) and the step unseen, while the resolved path's pixels for it cost the view of the whole world a
 // tenth of its scene pass (most of its quads are cells just past 2.8; docs/performance.md)
@@ -5933,6 +5935,15 @@ fn pointAt(ii: u32) -> u32 {
     if (NECKS) { return quadR[QUAD_HEAD + ii]; }
     if (INTERIOR) { return quadR[QUAD_HEAD + n - 1u - ii]; }
     return quadR[QUAD_HEAD + n + ii];
+  }
+  if (view.splat != 0.0) { return quadR[8u + ii]; }
+  if (view.culled == 1u) { return cullIndex(ii); }
+  return ii;
+}
+fn calcAt(ii: u32) -> u32 {
+  if (view.splat < 0.0) {
+    let n = (arrayLength(&quadR) - QUAD_HEAD) / 2u;
+    return quadR[QUAD_HEAD + 2u * n - 1u - ii];
   }
   if (view.splat != 0.0) { return quadR[8u + ii]; }
   if (view.culled == 1u) { return cullIndex(ii); }
@@ -6513,16 +6524,6 @@ fn calcShown(a: f32) -> f32 {
   }
   return shown;
 }
-// The form a calcifying cell settles into, its grain's (grainReach, as vsStone's quad: how far it reaches along its own
-// axis and across it, in its radius): x its axis's angle, y the squash that draws a round cell out to the grain's aspect
-// (cellColor's, area kept), z the radius of a disc of its area over the grain's radius; a ghost settles into it
-// (spriteOf's size, vsPoint's squash), so the grain shown beneath it at the end, a spicule's needle or a valve's disc,
-// fits it rather than a round blob
-fn calcForm(id: u32) -> vec3f {
-  let H = grainSeed(id);
-  let e = max(grainReach(grainKind(id, true, false), H, false) * 0.9, vec2f(0.05));
-  return vec3f(H.x * TAU, 0.5 * log(e.x / e.y), sqrt(e.x * e.y));
-}
 // a calcifying ghost's t as its stages: x how far turned to stone, y how far faded away (ghostOf)
 fn calcStage(t: f32) -> vec2f { return vec2f(min(2.0 * t, 1.0), max(2.0 * t - 1.0, 0.0)); }
 // How far a cell stranded on the drying mud has dried out (0..1): it shrivels, browns and darkens (spriteOf)
@@ -6620,12 +6621,10 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     size = g.size * (1.0 - 0.12 * f32(select(roleOf(p.info), gh.role, dead)));
     // what has just happened to it (only cells drawn in detail keep a record)
     let close = detailLOD(view.pointSize * size);
-    a.sleep = select(0.0, 1.0, cause == CYST);
+    a.sleep = select(0.0, 1.0, !dead && cause == CYST);
     a.fed = p.energy / max(g.reproE, 0.01);
     if (dead) {
       size *= packRoom(gh.pack, size);
-      // (calcifying, it settles to its grain's size)
-      if (gh.how == 3u) { size = mix(size, grainRadius(p.id, false) * calcForm(p.id).z / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
       a.fed = gh.fed;
     } else {
       size *= packFit(p, ii, size);
@@ -6677,6 +6676,12 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
         let flare = sin(3.14159265 * min(t / 0.3, 1.0));
         size *= 1.0 + 0.15 * flare;
         col *= 1.0 + 0.9 * flare;
+      } else if (gh.how == 3u) {
+        // calcifying (unresolved sprite): shift smoothly to the stone grain's color and size, then fade to reveal it
+        let stg = calcStage(t);
+        let stoneRgb = grainColor(p.id, true, false, unpack4x8unorm(p.col).rgb) * 0.9;
+        col = mix(col, stoneRgb, smoothstep(0.08, 0.92, stg.x)) * (1.0 - smoothstep(0.0, 1.0, stg.y));
+        size = mix(size, grainRadius(p.id, false) * 0.65 / 0.085, smoothstep(0.08, 0.92, stg.x));
       } else {
         // withered (or grazed away): the color drains, it darkens and shrinks
         let l = dot(col, vec3f(0.3, 0.5, 0.2));
@@ -6813,9 +6818,11 @@ var<workgroup> plainN: atomic<u32>;
 var<workgroup> plainBase: u32;
 var<workgroup> bareN: atomic<u32>;
 var<workgroup> bareBase: u32;
+var<workgroup> calcN: atomic<u32>;
+var<workgroup> calcBase: u32;
 @compute @workgroup_size(256)
 fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) l: u32) {
-  if (l == 0u) { atomicStore(&quadN, 0u); atomicStore(&smallN, 0u); atomicStore(&plainN, 0u); atomicStore(&bareN, 0u); }
+  if (l == 0u) { atomicStore(&quadN, 0u); atomicStore(&smallN, 0u); atomicStore(&plainN, 0u); atomicStore(&bareN, 0u); atomicStore(&calcN, 0u); }
   workgroupBarrier();
   // (every particle, or a culled view's: those of the grid rows in view)
   let culled = view.culled == 1u;
@@ -6823,6 +6830,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
   var big = NONE;
   var plain = NONE;
   var bare = NONE;
+  var calc = NONE;
   var small = NONE;
   var ra = vec4f(0.0);
   var rb = vec4u(0u);
@@ -6841,6 +6849,9 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
           ra = vec4f(d, sp.px * footprint, footprint);
           rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE));
           small = atomicAdd(&smallN, 1u);
+        } else if (p.kind == STONE) {
+          // resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify)
+          calc = atomicAdd(&calcN, 1u);
         } else if (sp.anim.born) {
           // (a newborn budding draws the neck to its mother, whole: the full pipeline)
           big = atomicAdd(&quadN, 1u);
@@ -6869,16 +6880,19 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
     quadBase = atomicAdd(&quadW[1], atomicLoad(&quadN));
     plainBase = atomicAdd(&quadW[5], atomicLoad(&plainN));
     bareBase = atomicAdd(&quadW[9], atomicLoad(&bareN));
+    calcBase = atomicAdd(&quadW[13], atomicLoad(&calcN));
     smallBase = atomicAdd(&smallArgs[1], atomicLoad(&smallN));
   }
   let qb = workgroupUniformLoad(&quadBase);
   let pb = workgroupUniformLoad(&plainBase);
   let bb = workgroupUniformLoad(&bareBase);
+  let cb = workgroupUniformLoad(&calcBase);
   let sb = workgroupUniformLoad(&smallBase);
   let n = (arrayLength(&quadW) - QUAD_HEAD) / 2u;
   if (big != NONE) { atomicStore(&quadW[QUAD_HEAD + qb + big], i); }
   if (bare != NONE) { atomicStore(&quadW[QUAD_HEAD + n - 1u - (bb + bare)], i); }
   if (plain != NONE) { atomicStore(&quadW[QUAD_HEAD + n + pb + plain], i); }
+  if (calc != NONE) { atomicStore(&quadW[QUAD_HEAD + 2u * n - 1u - (cb + calc)], i); }
   if (small != NONE) { smallW[2u * (sb + small)] = bitcast<vec4u>(ra); smallW[2u * (sb + small) + 1u] = rb; }
 }
 struct SmallPO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) @interpolate(flat) shape: u32 };
@@ -6986,6 +7000,8 @@ struct PO {
     o.geom.x = min(px, 2.8);
     return o;
   }
+  // Resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify).
+  if (p.kind == STONE) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
   let fine = fineLOD(px);
   // Physics flagella draw in their own slim ribbon pass (FLAGELLA_WGSL), so swimmer quads no longer need tail padding
   var extent = 1.35 + select(fine * swim * 0.65, 0.0, SHAPE_ATLAS);
@@ -7027,15 +7043,6 @@ struct PO {
       }
     }
     extent *= (1.0 + 0.3 * pace) * (1.0 + 0.52 * max(abs(o.jelly.z), abs(o.jelly.w))) * exp(length(o.squash.xy) + 0.35 * length(o.morph.zw));
-  }
-  if (ghost && gh.how == 3u) {
-    // calcifying: drawn out to its grain's aspect along the grain's axis as it settles (calcForm; the squash compresses
-    // along its axis, so it lies across the grain's when the grain is long, along it when wide)
-    let cf = calcForm(p.id);
-    let sq = cf.y * smoothstep(0.35, 1.0, calcStage(gh.t).x);
-    let ax = vec2f(cos(cf.x), sin(cf.x));
-    o.squash = vec4f(select(vec2f(-ax.y, ax.x), ax, sq < 0.0) * abs(sq), o.squash.zw);
-    extent = max(extent, 1.35 * exp(abs(sq)));
   }
   if (ghost) {
     // room for the husk it becomes, scalded membrane blebs, and lytic cytoplasmic rupture
@@ -7205,7 +7212,7 @@ struct PO {
           otherKind = gh.kind;
           let gs = genomes[gh.kind].size * (1.0 - 0.12 * f32(gh.role));
           var gr = gs * packRoom(gh.pack, gs);
-          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) * calcForm(other.id).z / 0.085, smoothstep(0.35, 1.0, calcStage(gh.t).x)); }
+          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) * 0.88 / 0.085, smoothstep(0.0, 1.0, calcStage(gh.t).x)); }
           ratio = view.pointSize * gr * keep / px;
         }
         let offset = wrapd(select(drawnPos(other), other.pos, isStone) - at) * view.ppu / px;
@@ -7485,22 +7492,6 @@ fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     let lumG = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
     let paleCol = mix(c.rgb, vec3f(lumG) * vec3f(0.92, 0.96, 1.02) * 0.58, 0.68 * emptied * lod);
     c = vec4f(paleCol * mask, c.a * mask);
-  } else if (how == 3u) {
-    // Calcifying: the cytoplasm stills and clears, the wall thickens into a pale mineral shell, crystals grow through it
-    // and glint as they form, and the whole takes on the color of the stone it becomes
-    let stoneRgb = grainColor(p.id, true, false, unpack4x8unorm(p.col).rgb);
-    let stage = calcStage(t);
-    let m = smoothstep(0.05, 0.85, stage.x);
-    let rr = length(v);
-    let facet = cellGrain(v * 11.0, p.id + 61u) * 0.5 + 0.5;
-    let crystal = smoothstep(0.66, 0.92, facet) * smoothstep(0.1, 0.6, stage.x);
-    let shell = smoothstep(0.55, 0.92, rr) * (1.0 - smoothstep(0.98, 1.08, rr));
-    // (lit as a grain is, from TO_LIGHT: a rounded body brighter on that side, its rim catching the light)
-    let lit = clamp(0.5 + 0.55 * dot(v, TO_LIGHT) * (0.6 + 0.4 * rr), 0.0, 1.0);
-    let mineral = stoneRgb * c.a * (0.55 + 0.75 * lit + 0.18 * (facet - 0.5)) + vec3f(0.95, 0.92, 0.86) * shell * (0.18 + 0.4 * lit) * c.a;
-    let glint = crystal * sin(3.14159265 * smoothstep(0.1, 0.9, stage.x)) * 0.55 * c.a * lod;
-    // (once the grain shows beneath it, the ghost fades away to reveal it)
-    c = vec4f(mix(c.rgb, mineral, m) + vec3f(1.0, 0.97, 0.9) * glint, c.a) * (1.0 - smoothstep(0.0, 1.0, stage.y));
   } else {
     // Scalded (8): warm pale heat coagulation; Frozen (10): brittle icy cyan arrest
     if (dc == 8u) {
@@ -10592,6 +10583,478 @@ fn mineralSurf(i: SO) -> StoneOut {
   return o;
 }
 
+// Calcifying cells (vsCalcify / fsCalcify): dedicated render pipeline for resolved cells turning into reef stone
+// grains (CALCIFIED in cause bits; listMain's fourth list, or culled/all in loupe/close-up). Morphs the cell's exact
+// organic SDF smoothly into the target grain's exact mineralSurf SDF across all five reef kinds (foraminifer, shell,
+// sand, centric/pennate diatom, curved sponge spicule), shifting from darkfield cytoplasm and plasma membrane into the
+// grain's boulder-lit mineral surface before crossfading seamlessly into the stone cache beneath it.
+struct CalcPO {
+  @builtin(position) pos: vec4f,
+  @location(0) pxPos: vec2f,
+  @location(1) @interpolate(flat) cellCol: vec3f,
+  @location(2) @interpolate(flat) stoneCol: vec3f,
+  @location(3) @interpolate(flat) geom: vec4f,   // cellPx, grainPx, cellDir.x, cellDir.y
+  @location(4) @interpolate(flat) cinfo: vec4f,  // stage.x, stage.y, fed, bodyArea + bodyEdge
+  @location(5) @interpolate(flat) morph: vec4f,  // species.x, species.y, cellSeed, gx
+  @location(6) @interpolate(flat) gExt: vec4f,   // gy, spiculeBend, H.x, H.y
+  @location(7) @interpolate(flat) gOff: vec2f,   // grain centroid offset in grain u space (for foraminifer spiral)
+  @location(8) @interpolate(flat) flags: u32,    // plan (0..7) | kind (8..19) | ty (20..23)
+  @location(9) @interpolate(flat) index: u32,
+};
+fn calcGlint(hv: f32, p: f32, gloss: f32) -> f32 {
+  let q = p * mix(0.12, 1.0, gloss);
+  return pow(max(hv, 0.0), q) * (q + 2.0) / (p + 2.0);
+}
+@vertex fn vsCalcify(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> CalcPO {
+  var o: CalcPO;
+  o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  if (view.detail == 0u) { return o; }
+  let ii = calcAt(inst);
+  if (ii >= arrayLength(&parts)) { return o; }
+  let p = parts[ii];
+  if (!stoneGhost(p)) { return o; }
+  let gh = ghostOf(p);
+  if (gh.kind == 0u || gh.how != 3u) { return o; }
+  let g = genomes[gh.kind];
+  let dryN = dryShown(p);
+  var cellSize = g.size * (1.0 - 0.12 * f32(gh.role));
+  cellSize *= packRoom(gh.pack, cellSize);
+  cellSize *= 1.0 - 0.22 * dryN;
+  let cellPx = max(view.pointSize * cellSize, 0.9);
+  if (cellPx <= 2.8) { return o; }
+  let grainPx = max(grainRadius(p.id, false) * view.ppu, 1.5);
+  let d = wrapd(p.pos - view.cam) * view.ppu;
+  let halfPx = max(cellPx * 1.45, grainPx * STONE_QUAD + 4.0);
+  if (any(abs(d) > view.res * 0.5 + vec2f(halfPx))) { return o; }
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  o.pxPos = corner * halfPx;
+  o.pos = toClip(d + o.pxPos);
+
+  // Exact living cell color right before calcification (matching spriteOf without cyst/wither artifacts)
+  let e = clamp(gh.fed, 0.0, 1.4);
+  var b = 0.35 + 0.65 * e;
+  let thermo = thermoOf(g);
+  let warmth = ${shownWarmth('waterTempAt(p.pos)', 'g', 'vec4u(NONE)')};
+  let th = ${shownThermal('g', 'warmth')};
+  var col = unpack4x8unorm(p.col).rgb;
+  let iced = iceShownAny();
+  if (view.level < 1.0 || iced) {
+    var iceN = 0.0;
+    if (iced) { iceN = smoothstep(0.35, 0.65, iceShownAt(p.pos)); }
+    let l = dot(col, vec3f(0.3, 0.5, 0.2));
+    col = mix(col, vec3f(0.55, 0.38, 0.22) * (0.45 + 0.6 * l), 0.85 * dryN);
+    b *= 1.0 - 0.5 * dryN;
+    col = mix(col, vec3f(0.8, 0.9, 1.0) * (0.85 + 0.5 * l), 0.8 * iceN);
+    b *= 1.0 + 0.15 * iceN;
+  }
+  if (th.torpid) { col = mix(col, vec3f(0.55, 0.7, 0.95) * dot(col, vec3f(0.33)), 0.5); b *= 0.6; }
+  col = mix(col, vec3f(1.0, 0.96, 0.9) * max(0.45, dot(col, vec3f(0.3, 0.5, 0.2))), 0.6 * smoothstep(0.3, 1.0, th.x));
+  col = mix(col, col * vec3f(1.25, 0.92, 0.72) + vec3f(0.12, 0.04, 0.0), 0.7 * thermo);
+  col *= b * view.pointGain;
+  if (view.focusOn != 0u && !kindOn(gh.kind)) { col = vec3f(dot(col, vec3f(0.3, 0.5, 0.2))) * view.mute; }
+
+  // Exact target reef stone grain color and characteristic half-extents (matching vsStone / mineralSurf)
+  let H = grainSeed(p.id);
+  let ty = grainKind(p.id, true, false);
+  var sCol = grainColor(p.id, true, false, unpack4x8unorm(p.col).rgb);
+  if (!focusMatter(p)) { sCol = vec3f(dot(sCol, vec3f(0.3, 0.5, 0.2))) * view.mute; }
+  var gx = 0.6;
+  var gy = 0.6;
+  var bendK = 0.0;
+  var gOff = vec2f(0.0);
+  if (ty == 3u) {
+    let r0 = 0.55 + 0.15 * H.y;
+    gx = r0 * (1.0 + 0.45 * grainHash(H, 1.0));
+    gy = r0;
+  } else if (ty == 4u) {
+    // Center the morph smoothly onto the foraminifer's largest chambers so they swell organically from the cell
+    let N = 7u + u32(grainHash(H, 3.0) * 4.99);
+    let gr = 0.22 + 0.1 * grainHash(H, 1.0);
+    let dth = (0.8 + 0.3 * grainHash(H, 5.0)) * select(-1.0, 1.0, grainHash(H, 7.0) > 0.5);
+    let rN = exp(gr * f32(N - 1u));
+    let sc = 0.7 / (1.55 * rN);
+    let shift = vec2f(rN * sc * 0.25, 0.0);
+    var cSum = vec2f(0.0);
+    var wSum = 0.0;
+    for (var k = N - 3u; k < N; k++) {
+      let rk = exp(gr * f32(k)) * sc;
+      let th = f32(k) * dth;
+      let wt = rk * rk;
+      cSum += (vec2f(cos(th), sin(th)) * rk - shift) * wt;
+      wSum += wt;
+    }
+    gOff = cSum / max(wSum, 1e-4);
+    gx = 0.60; gy = 0.56;
+  } else if (ty == 5u) {
+    if (grainHash(H, 9.0) < 0.6) { let r0 = 0.52 + 0.15 * H.y; gx = r0; gy = r0; }
+    else { gx = 0.75; gy = 0.17 + 0.06 * H.y; }
+  } else if (ty == 6u) {
+    let F = polyForm(6u, H);
+    gx = F.r0 * F.stretch; gy = F.r0;
+  } else {
+    gx = 0.68 + 0.15 * H.y;
+    gy = (0.08 + 0.05 * grainHash(H, 3.0)) * 1.15;
+    bendK = (grainHash(H, 5.0) - 0.5) * 0.5;
+  }
+
+  let plan = choosePlan(g, gh.role);
+  let species = morphOf(g);
+  let seed = renderHash(p.id);
+  var dir = vec2f(cos(seed * TAU), sin(seed * TAU));
+  if (dot(gh.face, gh.face) > 1e-6) { dir = normalize(gh.face); }
+  let stg = calcStage(gh.t);
+
+  o.cellCol = col;
+  o.stoneCol = sCol;
+  o.geom = vec4f(cellPx, grainPx, dir);
+  o.cinfo = vec4f(stg.x, stg.y, gh.fed, bodyArea(plan, species) + bodyEdge(plan));
+  o.morph = vec4f(species, seed, gx);
+  o.gExt = vec4f(gy, bendK, H);
+  o.gOff = gOff;
+  o.flags = (plan & 255u) | ((gh.kind & 4095u) << 8u) | ((ty & 15u) << 20u);
+  o.index = ii;
+  return o;
+}
+struct ReefGrain { sd: f32, slope: vec2f, alb: f32, edge: f32, stretch: f32, grime: vec3f };
+// Exact mineralSurf geometry and surface properties for all five reef grain kinds (3 sand, 4 foraminifer,
+// 5 centric/pennate diatom, 6 shell fragment, 7 sponge spicule), without discarding so fsCalcify can morph into sd.
+fn reefGrainSurf(u: vec2f, ax: vec2f, ay: vec2f, H: vec2f, ty: u32, gpx: f32, fillet: f32) -> ReefGrain {
+  let pxw = 1.0 / max(gpx, 1.0);
+  let det = smoothstep(18.0, 70.0, gpx);
+  let det2 = smoothstep(70.0, 260.0, gpx);
+  let facets = smoothstep(4.0, 14.0, gpx);
+  var stretch = 1.0;
+  var sd = 0.0;
+  var ls = vec2f(0.0);
+  var alb = 1.0;
+  var edge = 0.0;
+  if (ty == 6u) {
+    let F = polyForm(6u, H);
+    stretch = F.stretch;
+    let w = vec2f(u.x / stretch, u.y);
+    let P = grainPoly(w, H, F.n, F.r0, F.jit, F.spread, true);
+    sd = grainRough(P.sd, u, H, 0.02, pxw);
+    let bevel = F.r0 * 0.07;
+    let t = smoothstep(0.0, bevel, -sd);
+    let top = (vec2f(grainHash(H, 13.0), grainHash(H, 17.0)) - 0.5) * 0.9 - w / F.r0 * 1.6;
+    let ridge = 1.0 - smoothstep(0.0, max(0.025, 1.5 * pxw), P.sd - P.sd2);
+    let rdark = grainLine(P.sd - P.sd2, 0.025, 1.5, pxw);
+    alb = mix(mix(1.0, 0.95 + 0.1 * grainHash(H, P.face + 41.0), facets), 1.0, t) * (1.0 - 0.25 * rdark * (1.0 - t));
+    edge = max(grainRim(sd, bevel * 1.3, pxw), 0.5 * rdark * (1.0 - t));
+    let form = -mix(P.nrm, P.nrm2, 0.5 * ridge) * (2.2 * (1.0 - t)) + top * t;
+    let ha = grainHash(H, 71.0) * TAU;
+    let hc = vec2f(cos(ha), sin(ha)) * F.r0 * (1.5 + grainHash(H, 72.0));
+    let hv = w - hc;
+    let hd = max(length(hv), 1e-4);
+    let hr = hv / hd;
+    let hp = vec2f(-hr.y, hr.x);
+    let gk = hd * (26.0 + 16.0 * grainHash(H, 73.0));
+    let cg = cos(gk + 1.7 * sin(gk * 0.37));
+    var tilt = hr * 0.5 * pow(abs(cg), 6.0) * sign(cg) * det;
+    let rib = dot(hr, vec2f(-hc.y, hc.x) / max(length(hc), 1e-4));
+    tilt += hp * 0.35 * cos(rib * (30.0 + 20.0 * grainHash(H, 74.0))) * det * step(0.4, grainHash(H, 75.0));
+    alb *= 1.0 + 0.14 * sin(hd * (8.0 + 6.0 * grainHash(H, 76.0)) + H.x * 20.0) + 0.08 * det2 * sin(hd * 160.0 + 2.0 * sin(hd * 31.0));
+    ls = mix(-1.4 * w / F.r0, form + tilt * t, mix(0.25, 1.0, facets));
+  } else if (ty == 3u) {
+    stretch = 1.0 + 0.45 * grainHash(H, 1.0);
+    let w = vec2f(u.x / stretch, u.y);
+    let rho = length(w);
+    let c = w / max(rho, 1e-4);
+    let wob = 1.0 + 0.06 * (c.x * c.x - c.y * c.y) * sin(H.x * 30.0) + 0.05 * dot(c, vec2f(cos(H.y * 40.0), sin(H.y * 40.0))) * (4.0 * c.x * c.x * c.x - 3.0 * c.x) + 0.04 * c.y * (3.0 * c.x * c.x - c.y * c.y);
+    let r0 = (0.55 + 0.15 * H.y) * wob;
+    sd = grainRough(rho - r0, u, H, 0.012, pxw);
+    let q = min(rho / max(r0, 1e-4), 0.995);
+    let hgt = sqrt(max(1.0 - q * q, 0.0));
+    ls = -2.2 * w / (r0 * max(hgt, 0.22));
+    alb = 1.0 - 0.18 * grainDots(w * 26.0 + H * 5.0, 0.3, 0.6) * det - 0.15 * grainDots(w * 75.0 + H * 2.0, 0.35, 0.5) * det2 + 0.12 * (grainDots(w * 9.0 + H * 3.0, 0.45, 0.5) - 0.3) * det;
+    edge = grainRim(sd, 0.15 * r0, pxw);
+  } else if (ty == 4u) {
+    let N = 7u + u32(grainHash(H, 3.0) * 4.99);
+    let gr = 0.22 + 0.1 * grainHash(H, 1.0);
+    let dth = (0.8 + 0.3 * grainHash(H, 5.0)) * select(-1.0, 1.0, grainHash(H, 7.0) > 0.5);
+    let rN = exp(gr * f32(N - 1u));
+    let sc = 0.7 / (1.55 * rN);
+    let w = u + vec2f(rN * sc * 0.25, 0.0);
+    var h1 = -1.0;
+    var h2 = -1.0;
+    var sdm = 1e9;
+    var top = vec2f(0.0);
+    for (var k = 0u; k < N; k++) {
+      let rk = exp(gr * f32(k)) * sc;
+      let th = f32(k) * dth;
+      let rad = rk * 0.6;
+      let dv = w - vec2f(cos(th), sin(th)) * rk;
+      let dd = length(dv);
+      sdm = select(min(sdm, dd - rad), smin(sdm, dd - rad, fillet), fillet > 0.002);
+      let hk = sqrt(max(rad * rad - dd * dd, 0.0)) * select(0.0, 1.0, dd < rad) + f32(k) * 1e-4;
+      if (hk > h1) { h2 = h1; h1 = hk; top = -dv / max(hk, rad * 0.3); } else if (hk > h2) { h2 = hk; }
+    }
+    sd = grainRough(sdm, u, H, 0.01, pxw);
+    ls = top * 1.4;
+    let suture = grainLine(h1 - h2, 0.035, 2.0, pxw) * step(1e-3, h2);
+    alb = (1.0 - 0.4 * suture) * (1.0 - 0.3 * grainDots(w * 50.0 + H * 7.0, 0.3, 0.7) * det);
+    edge = max(grainRim(sd, 0.035, pxw), 0.5 * suture);
+  } else if (ty == 5u) {
+    if (grainHash(H, 9.0) < 0.6) {
+      let r0 = 0.52 + 0.15 * H.y;
+      let rho = length(u);
+      sd = rho - r0;
+      let q = min(rho / r0, 1.05);
+      let dr = -0.2 * q - 4.4 * (q - 0.9) * exp(-sqr((q - 0.9) / 0.06));
+      ls = u / max(rho, 1e-4) * dr * 2.5;
+      let rows = f32(18u + u32(grainHash(H, 11.0) * 18.0));
+      let ac = vec2f(fract(atan2z(u.y, u.x) / TAU * rows) - 0.5, fract(q * (8.0 + 5.0 * grainHash(H, 13.0))) - 0.5);
+      let pore = (1.0 - smoothstep(0.18, 0.32, length(ac))) * smoothstep(0.15, 0.25, q) * (1.0 - smoothstep(0.82, 0.86, q));
+      alb = 1.0 - 0.45 * pore * det;
+      edge = grainRim(sd, 0.1, pxw);
+    } else {
+      let L = 0.75;
+      let Wd = 0.17 + 0.06 * H.y;
+      let e = u / vec2f(L, Wd);
+      let rho = length(e);
+      sd = (rho - 1.0) * Wd;
+      let hgt = sqrt(max(1.0 - rho * rho, 0.04));
+      ls = -0.8 * vec2f(e.x / L, e.y / Wd) / hgt;
+      let rib = 1.0 - smoothstep(0.12, 0.3, abs(fract(u.x * (26.0 + 10.0 * grainHash(H, 11.0))) - 0.5));
+      let raphe = (1.0 - smoothstep(0.0, 0.012, abs(u.y))) * smoothstep(0.05, 0.08, abs(u.x)) * (1.0 - smoothstep(0.8, 0.9, abs(e.x)));
+      alb = (1.0 - 0.3 * rib * det * smoothstep(0.25, 0.4, abs(e.y))) * (1.0 - 0.5 * raphe * det);
+      edge = grainRim(sd, 0.06, pxw);
+    }
+  } else {
+    let L = 0.68 + 0.15 * H.y;
+    let rr = 0.08 + 0.05 * grainHash(H, 3.0);
+    let w = vec2f(u.x, u.y - (grainHash(H, 5.0) - 0.5) * 0.5 * u.x * u.x);
+    let cx = clamp(w.x, -L, L);
+    let rad = rr * (1.0 - 0.7 * pow(abs(cx) / L, 3.0));
+    let dv = vec2f(w.x - cx, w.y);
+    let dd = length(dv);
+    sd = dd - rad;
+    let q = min(dd / max(rad, 1e-4), 0.995);
+    ls = -1.5 * dv / max(dd, 1e-4) * q / max(sqrt(max(1.0 - q * q, 0.0)), 0.2);
+    alb = 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.2 * rad, abs(w.y))) * step(abs(w.x), L * 0.85) * det;
+    edge = grainRim(sd, 0.5 * rad, pxw);
+  }
+  alb *= 1.0 - 0.3 * grainDots(u * 55.0 + H * 17.0, 0.35, 0.16) * det2 + 0.25 * grainDots(u * 85.0 + H * 23.0, 0.3, 0.1) * det2;
+  let dirt = grainHash(H, 101.0);
+  let low = 1.0 - smoothstep(0.0, 0.25, -sd);
+  var blot = 0.45;
+  if (facets > 0.0) { blot = mix(0.45, smoothstep(0.3, 0.8, 0.7 * grainNoise(u * 4.0 + H * 11.0) + 0.3 * grainNoise(u * 11.0 + H * 29.0)), facets); }
+  let film = clamp(dirt * dirt * 1.8 * (0.35 * low * facets + 0.65 * blot * (0.5 + 0.5 * low)), 0.0, 1.0) * select(0.75, 0.4, ty == 5u || ty == 7u);
+  var grime = mix(vec3f(1.0), vec3f(0.6, 0.76, 0.48), film);
+  if (det > 0.0) {
+    let fk = grainNoise(u * 21.0 + H * 3.0);
+    grime *= 1.0 - 0.45 * grainDots(u * 9.0 + H * 5.0 + vec2f(0.35 * fk, 0.35 - 0.35 * fk), 0.18 + 0.12 * fk, 0.04 + 0.1 * dirt) * det;
+  }
+  grime += vec3f(0.22, 0.2, 0.16) * grainDots(u * 38.0 + H * 31.0, 0.3, 0.3 * dirt) * det;
+  let slope = (ls.x / stretch) * ax + ls.y * ay;
+  return ReefGrain(sd, slope, alb, edge, stretch, grime);
+}
+@fragment fn fsCalcify(i: CalcPO) -> PointOut {
+  let p = parts[i.index];
+  let plan = i.flags & 255u;
+  let kind = (i.flags >> 8u) & 4095u;
+  let ty = (i.flags >> 20u) & 15u;
+  let g = genomes[kind];
+  let cellPx = i.geom.x;
+  let grainPx = i.geom.y;
+  let cellDir = i.geom.zw;
+  let u = i.cinfo.x;
+  let fade = smoothstep(0.0, 1.0, i.cinfo.y);
+  let keep = 1.0 - fade;
+  if (keep <= 0.001) { discard; }
+  let full = clamp(i.cinfo.z, 0.0, 1.2);
+  let area = fract(i.cinfo.w);
+  let code = floor(i.cinfo.w);
+  let species = i.morph.xy;
+  let seed = i.morph.z;
+  let gx = i.morph.w;
+  let gy = i.gExt.x;
+  let bendK = i.gExt.y;
+  let H = i.gExt.zw;
+
+  // Smooth, organic S-curve for the shape morph from cell to stone grain
+  let m0 = smoothstep(0.04, 0.94, u);
+  let morphM = mix(m0, m0 * m0 * (3.0 - 2.0 * m0), 0.35);
+
+  // Grain local frame
+  let rot = H.x * TAU;
+  let ax = vec2f(cos(rot), sin(rot));
+  let ay = vec2f(-ax.y, ax.x);
+  let uPx = vec2f(dot(i.pxPos, ax), dot(i.pxPos, ay));
+  let uG = uPx / max(grainPx, 1.0);
+
+  // Deform the cell's evaluation coordinates smoothly into the target grain's extents, centroid & spicule curvature
+  let cellR = max(cellPx * sqrt(max(area, 0.1)), 1.0);
+  let sX = mix(1.0, gx * grainPx / cellR, morphM);
+  let sY = mix(1.0, gy * grainPx / cellR, morphM);
+  let uxClamped = clamp(uG.x, -1.2, 1.2);
+  let bendPx = bendK * uxClamped * uxClamped * grainPx * morphM;
+  let offPx = i.gOff * grainPx * morphM;
+  let wLocal = vec2f((uPx.x - offPx.x) / max(sX, 0.05), (uPx.y - offPx.y - bendPx) / max(sY, 0.05));
+  let uvCell = (wLocal.x * ax + wLocal.y * ay) / max(cellPx, 1.0);
+
+  // Living cell outline (cytoplasmic flow eases smoothly to rest; NO cyst curling, NO wither wrinkling)
+  let still = smoothstep(0.0, 0.28, u);
+  let outline = cellOutline(uvCell, cellDir, cellPx, seed, plan, kind,
+    vec4f(g.swim, g.pulse, g.calcify, g.dFlesh), species, 0.0, vec2f(0.0), vec2f(0.0), vec2f(still, 0.0));
+  let sdCellPx = outline.sd * cellPx * min(sX, sY);
+
+  // Target reef stone grain SDF and surface (foraminifer chambers softly fillet mid-morph, settling crisp at morphM=1)
+  let gs = reefGrainSurf(uG, ax, ay, H, ty, grainPx, 0.16 * sin(3.14159265 * morphM));
+  let sdGrainPx = gs.sd * grainPx * mix(sqrt(gs.stretch), 1.0, morphM);
+
+  // Continuous pixel-space SDF homotopy between exact cell outline and exact grain outline
+  let sdPx = mix(sdCellPx, sdGrainPx, morphM);
+  let aaPx = mix(0.75, 1.5, morphM);
+  let body = 1.0 - smoothstep(-aaPx, aaPx, sdPx);
+  if (body <= 0.001) { discard; }
+
+  // --- 1. Darkfield living cell appearance (continuously hugging the morphing contour) ---
+  let effPx = mix(cellPx, grainPx, morphM);
+  let sdNorm = sdPx / max(effPx, 1.0);
+  let aaNorm = max(0.003, aaPx / max(effPx, 1.0));
+  let q = outline.q;
+  let photo = clamp(g.photo, 0.0, 1.0);
+  let inside = interiorLOD(effPx);
+  let shown = smoothstep(10.0, 28.0, effPx) * inside;
+  let given = max(shown, 0.36 * smoothstep(5.0, 13.0, effPx));
+  let base = mix(0.12, CELL_FLOOR, photo);
+  let bodyFloor = mix(mix(SMALL_BODY, SMALL_BODY_PHOTO, photo), base, shown);
+  let su = pcgHash(p.id ^ (g.serial * 0x9e3779b9u));
+  let suRim = pcgHash(p.id ^ 0x517cc1b7u);
+  let calm = 1.0 - smoothstep(0.0, 0.38, u);
+
+  // Darkfield double-walled membrane rim lit from world-space TO_LIGHT
+  let lightDot = clamp(dot(i.pxPos / max(effPx, 1.0), TO_LIGHT) * 1.5, -1.0, 1.0);
+  let wallStiff = clamp(photo * 0.72 + g.calcify * 0.85, 0.0, 1.0);
+  let rip = vec2f(sin(view.anim * 0.42 + seed * TAU), cos(view.anim * 0.37 - seed * TAU)) * (0.08 * calm);
+  let mn = dfNoise4(q * 3.8 + rip, suRim);
+  let along = clamp(0.24 + 0.98 * mn.r + 0.24 * (mn.a - 0.5), 0.10, 1.38);
+  let microBead = mn.a;
+  let memWob = (mn.r - 0.5) * 0.0085 * smoothstep(14.0, 42.0, effPx) * (1.0 - 0.55 * g.calcify) * (1.0 - morphM);
+  let baseW = mix(0.0096, 0.0128, wallStiff);
+  let w = max(baseW * (0.68 + 0.62 * along), 1.05 * aaNorm);
+  let wm = max(baseW, 1.05 * aaNorm);
+  let litFlank = sqr(0.95 + 0.95 * lightDot) * (0.48 + 0.86 * along);
+  let rimType = mix(0.94, 1.12, wallStiff) * (1.0 + 0.10 * clamp(g.calcify, 0.0, 1.0));
+  let rimK = 0.715 * litFlank * rimType;
+  let e8 = floor(code * (1.0 / 64.0));
+  let edgeLen = mix(e8, code - 64.0 * e8, smoothstep(8.0, 18.0, effPx)) * 0.04;
+  let closeMem = smoothstep(14.0, 38.0, effPx);
+  let take = RIM_TAKE * edgeLen * wm * rimType * (1.0 + closeMem * (0.14 + 0.18 * wallStiff));
+  let ring = (1.0 - bodyFloor) * smoothstep(2.8, 3.5, effPx) * (1.0 - smoothstep(3.5, 7.0, effPx)) * (1.0 - given);
+  let wall = max(CELL_RIM * smoothstep(2.8, 12.0, effPx), ring / max(take, 1e-4));
+  let wall2 = CELL_RIM2 * clamp(g.calcify, 0.0, 1.0) * inside;
+  let sEdge = sdNorm + memWob;
+  let outerLine = wall * insideBump((sEdge + w) / w);
+  let innerWall = closeMem * wall * (0.18 + 0.22 * wallStiff) * insideBump((sEdge + w * 3.1) / (w * 1.35)) * (0.65 + 0.70 * microBead);
+  let cystLine = wall2 * insideBump((sEdge + (microBead - 0.5) * 0.016 + 4.6 * w) / w);
+  let line = (outerLine + innerWall + cystLine) * rimK;
+  let ectoBand = smoothstep(-0.11, -0.012, sdNorm) * (1.0 - smoothstep(-0.014, 0.002, sdNorm));
+  let ectoVeil = ectoBand * closeMem * (0.14 + 0.22 * microBead) * (0.55 + 0.65 * max(lightDot, 0.0));
+  let trough = closeMem * exp(-sqr((sEdge + w * 2.05) / max(w * 0.78, 1e-4))) * (0.30 + 0.20 * wallStiff);
+  let haze = max(0.05, 1.0 - take * (wall + wall2) + RIM_TAKE * edgeLen * given * (1.0 - bodyFloor) * (0.045 + 0.018 * photo));
+  let pw = 0.18 + 0.42 * shown;
+  let rimWhite = outerLine * rimK * (0.24 + 0.40 * shown) + (innerWall + cystLine) * rimK * pw * 0.55;
+  var lc = haze * (1.0 - trough) + max(0.0, line - rimWhite) + ectoVeil * 0.75;
+  var lw = rimWhite + ectoVeil * 0.28;
+  var lt = (outerLine * 1.15 - innerWall * 0.7) * rimK * lightDot * 0.22 * smoothstep(4.0, 14.0, effPx);
+
+  // Darkfield cytoplasmic interior & fine organelle scatter (quieting smoothly as cytoplasm mineralizes)
+  let a0 = bodyAspect(species, g.swim, 0.0);
+  let gq = q * vec2f(a0, 1.0 / a0);
+  let rho = clamp(length(gq), 0.0, 1.0);
+  let rho2 = rho * rho;
+  let edgeD = clamp(-sdNorm, 0.0, 1.0);
+  let cph = seed * TAU;
+  let crA = cos(cph); let srA = sin(cph);
+  let qRot = vec2f(gq.x * crA - gq.y * srA, gq.x * srA + gq.y * crA);
+  let lightRot = vec2f(TO_LIGHT.x * crA - TO_LIGHT.y * srA, TO_LIGHT.x * srA + TO_LIGHT.y * crA);
+  let tSim = view.anim * (0.06 + 0.94 * calm);
+  let flow = vec2f(sin(qRot.y * 3.1 + tSim * 0.72 + cph), cos(qRot.x * 3.1 - tSim * 0.64 + cph)) * (0.05 * calm);
+  let nD = dfNoise4((qRot + flow) * 4.5, su);
+  let fCort = dfNoise4((qRot - flow * 0.7) * 6.0, su ^ 0x2468ace1u).a;
+  let nClump = 0.64 * nD.r + 0.36 * fCort;
+  let relief3D = clamp(-dot(nD.gb * 2.0 - 1.0, lightRot) * 0.85, -0.55, 0.65) * smoothstep(14.0, 26.0, effPx);
+  let share = max(haze - bodyFloor, 0.0) * given;
+  let glassDepth = 1.0 - 0.38 * smoothstep(16.0, 90.0, effPx) * (1.0 - 0.30 * rho2);
+  let hz = (haze - share) * glassDepth * mix(1.0, 0.84 + 0.22 * full, shown);
+  let pale = (1.0 - photo) * 0.52 * shown;
+  let nr = nucleusAt(q, species, seed, plan, 0.12);
+  let hole = smoothstep(6.0, 13.0, effPx) * (1.0 - smoothstep(0.65, 1.10 + aaNorm * 3.0, nr)) * (0.36 + 0.24 * photo);
+  let hzn = hz * clamp(0.84 + 0.36 * (nClump - 0.5) + relief3D * 0.34, 0.55, 1.38) * (1.0 - 0.36 * hole) * (1.0 - 0.62 * trough);
+  let gk = (1.0 - 0.65 * smoothstep(0.15, 0.85, u)) * share * smoothstep(0.006, 0.048, edgeD) * (1.0 - 0.32 * hole);
+  let cloudCarry = (0.34 + 0.88 * pow(max(nClump, 0.0), 1.35)) * (1.0 - 0.70 * shown) * gk;
+  lc += hzn * (1.0 - pale) - haze + cloudCarry * (1.0 - pale * 0.5);
+  lw += hzn * pale + cloudCarry * pale * 0.5;
+  if (gk > 0.001 && effPx >= 7.5) {
+    let rWorld = max(effPx / max(view.ppu, 1e-4), 0.004);
+    let lam = clamp((0.65 + 0.75 * full) * (0.45 + 1.2 * nClump) * (0.7 + 1.5 * rho2 * rho), 0.08, 1.45);
+    let oC = dfScatterCell(qRot + flow, 0.0068, 0.0016, effPx, rWorld, lam * 1.15, 1.0, tSim, su ^ 0x13579bdfu, false, 0.55, 0.35);
+    var oF = vec2f(0.0);
+    if (effPx > 18.0) {
+      oF = dfScatterCell(qRot - flow * 0.7, 0.0027, 0.00074, effPx, rWorld, lam * 1.25, 0.65, tSim * 1.15, su ^ 0x2468ace1u, false, 0.55, 0.25);
+    }
+    let sFine = oF.x + oC.x * 0.82;
+    let sBig = oC.y * 1.25 + oF.y * 0.58;
+    let gGain = gk * (0.72 + 0.68 * shown);
+    let pigShare = clamp(0.46 + 0.34 * photo, 0.34, 0.84);
+    lc += (sFine * 1.05 * pigShare + sBig * 0.92 * pigShare) * gGain;
+    lw += (sFine * 0.88 * (1.0 - pigShare) + sBig * 0.52 * (1.0 - pigShare)) * gGain;
+    lt += (sBig * 1.05 - sFine * 0.46) * gGain * (0.50 + 0.50 * shown);
+  }
+  let even = LIVING_MEAN / max(area, 0.1);
+  // Gently shift the cell's living tint toward the mineral hue across the morph
+  let shiftCol = mix(i.cellCol, i.stoneCol * 1.12, smoothstep(0.03, 0.82, u) * 0.62);
+  let lum = dot(shiftCol, vec3f(0.2126, 0.7152, 0.0722));
+  let white = cellWhite(shiftCol);
+  let tint = lum * even * select(GRAIN_COOL, GRAIN_WARM, lt > 0.0) * abs(lt);
+  let liveRgb = shiftCol * max(0.0, even * lc) + white * max(0.0, even * lw) + tint;
+
+  // --- 2. Emerging stone grain appearance (matching boulder() in POST_WGSL) ---
+  let markVis = smoothstep(0.15, 0.88, u);
+  let glass = ty == 5u || ty == 7u;
+  let chalk = ty == 4u || ty == 6u;
+  // Blend surface normal from gentle rounded dome into the grain's exact faceted/domed slope as the shape hardens
+  let domeSlope = -1.3 * (i.pxPos / max(effPx * 0.75, 1.0));
+  let effSlope = mix(domeSlope, gs.slope, smoothstep(0.10, 0.90, morphM));
+  let n = normalize(vec3f(-effSlope, 1.0));
+  let light = normalize(vec3f(-0.55, -0.65, 0.5));
+  let diffuse = max(dot(n, light), 0.0);
+  let hv = max(dot(n, normalize(light + vec3f(0.0, 0.0, 1.0))), 0.0);
+  let gloss = smoothstep(4.0, 20.0, 0.2 * view.ppu);
+  let sBase = i.stoneCol * mix(1.0, gs.alb, markVis) * mix(vec3f(1.0), gs.grime, markVis);
+  var sLit: vec3f;
+  if (glass) {
+    let fres = 1.0 - n.z;
+    let exitL = max(dot(normalize(n.xy + vec2f(1e-5)), -normalize(light.xy)), 0.0) * fres;
+    sLit = sBase * (0.25 + 0.75 * diffuse / (0.35 + diffuse) + 0.3 * exitL + 0.25 * fres)
+      + vec3f(0.95, 0.97, 1.0) * calcGlint(hv, 80.0, gloss) * 0.056;
+  } else {
+    sLit = sBase * select(0.15 + 1.0 * diffuse, 0.4 + 1.15 * diffuse, chalk)
+      + vec3f(0.08) * calcGlint(hv, 28.0, gloss) * dot(sBase, vec3f(0.33));
+  }
+  let morphRim = grainRim(sdPx / max(grainPx, 1.0), 0.12, 1.0 / max(grainPx, 1.0));
+  let stEdge = mix(morphRim, gs.edge, morphM);
+  let scatter = stEdge * stEdge * stEdge * select(0.14, 0.4, glass) * 0.6;
+  sLit += mix(sBase, vec3f(dot(sBase, vec3f(0.33))), 0.5) * scatter;
+  let stoneRgb = sLit * 1.3;
+
+  // --- 3. Smooth organic rim-inward biomineralization & energy-conserving stone handoff ---
+  let edgeProx = 1.0 - smoothstep(0.0, max(effPx * 0.45, 4.0), -sdPx);
+  let colMix = smoothstep(0.0, 1.0, smoothstep(0.02, 0.90, u) * 1.24 - 0.14 * (1.0 - edgeProx) - 0.10 * nClump);
+  let lod = detailLOD(min(effPx, view.pointSize));
+  let far = spriteFalloff(i.pxPos / max(effPx, 1.0), 0u);
+  let resolvedRgb = mix(liveRgb, stoneRgb, colMix);
+  let farRgb = mix(i.cellCol, i.stoneCol * 0.9, smoothstep(0.08, 0.92, u)) * far;
+  let outRgb = mix(farRgb, resolvedRgb * body, lod) * keep;
+  let outA = mix(far * SPRITE_COVER, body, lod) * keep;
+  // Transition cellShare smoothly from living (1) to stone (0) before fade begins; keeping live.a == 0 lets
+  // overCells use exact energy-conserving underCells blending with zero darkening dip during the stone reveal
+  let liveW = 1.0 - smoothstep(0.15, 0.90, u);
+  return PointOut(vec4f(outRgb, outA), vec4f(outRgb * liveW, 0.0));
+}
+
 @vertex fn vsFade(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f {
   let uv = vec2f(f32((vi << 1u) & 2u), f32(vi & 2u));
   return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
@@ -11336,9 +11799,13 @@ fn lensScene(uv: vec2f, q: vec2f, wp: vec2f, pos: vec2f, k: f32, dh: f32) -> vec
       let s = textureSampleLevel(src, samp, tq, 0.0);
       // (none from any pixel the living are drawn on, however little of it they cover: weighed by what they leave bare,
       // a cell's antialiased edge, where its bright hairline lies, was gathered and scattered over the stone about it as
-      // speckles in its color; silt and husks lying on the grain are gathered with it)
+      // speckles in its color; silt, husks and fading calcified grains gather with their own layer while rejecting solid living)
       var w = 1.0;
-      if (deep > 0.0) { let o = textureSampleLevel(stoneTex, samp, tq, 0.0); w = select(1.0, 0.0, o.r > 0.004 || o.a > deep + 0.02); }
+      if (deep > 0.0) {
+        let o = textureSampleLevel(stoneTex, samp, tq, 0.0);
+        let rLim = select(1.0 - bare + 0.02, 0.004, bare >= 0.996);
+        w = select(1.0, 0.0, o.r > rLim || o.a > deep + 0.02);
+      }
       b += s.rgb / max(1.0, s.a) * w;
       wsum += w;
     }

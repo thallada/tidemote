@@ -59,8 +59,8 @@ const mix = (a, b, t) => a + (b - a) * t;
 const SIM_STRIDE = 1024;
 // the largest sprite radius, in pixels, splatted rather than drawn as a quad (splatMain)
 const SPLAT_PX = 1.6;
-// the words before listMain's lists in the quad list: its three draws' arguments (QUAD_HEAD in DRAW_WGSL)
-const QUAD_HEAD = 12;
+// the words before listMain's lists in the quad list: its four draws' arguments (QUAD_HEAD in DRAW_WGSL)
+const QUAD_HEAD = 16;
 // the shape atlas's tiles (texels a side) and tiles a row (SHAPE_TILE, SHAPE_COLS in DRAW_WGSL); the species slots a
 // frame bakes (all of them for a new world)
 const SHAPE_TILE = 64, SHAPE_COLS = 32, SHAPE_CAP = 16;
@@ -739,6 +739,8 @@ class Engine {
       flagellum: rpLive(this.flagModule, 'vsFlagellum', 'fsFlagellum', 'triangle-strip', trail, true),
       // procedural biological interaction & death darkfield FX (EVENT_WGSL)
       eventFx: rpLive(this.eventModule, 'vsEvent', 'fsEvent', 'triangle-strip', trail, true),
+      // calcifying cells morphing cleanly into their reef stone grains (vsCalcify / fsCalcify in DRAW_WGSL)
+      calcify: rpLive(this.drawModule, 'vsCalcify', 'fsCalcify', 'triangle-strip', trail, true),
     };
     // a jelly envelope's field: its cells' kernels added at a quarter of a view's size each way (_jellyField), each view's
     // with the frames its tiles were reached (JELLY_TILE in DRAW_WGSL) and the stamp of the last
@@ -1030,6 +1032,11 @@ class Engine {
       { binding: 8, resource: { buffer: b.touch } }, { binding: 9, resource: { buffer: b.sway } },
       { binding: 11, resource: { buffer: b.thermal } }, { binding: 12, resource: { buffer: this.cull[k].segs } },
       { binding: 16, resource: { buffer: b.quads } }, ...this._shapeEntries()] });
+    const calcifyBG = (view, k, pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: view } }, { binding: 1, resource: { buffer: b.parts } }, { binding: 2, resource: { buffer: b.genomes } },
+      { binding: 5, resource: { buffer: b.focus } }, { binding: 9, resource: { buffer: b.sway } },
+      { binding: 11, resource: { buffer: b.thermal } }, { binding: 12, resource: { buffer: this.cull[k].segs } },
+      { binding: 16, resource: { buffer: b.quads } }, ...this._shapeEntries()] });
     // (shapeDirty reckons each species' bonds' kind too, into the focus buffer: bondSp in DRAW_WGSL)
     this.shapeDirtyBG = d.createBindGroup({ layout: this.cpShapeDirty.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: b.view } }, { binding: 34, resource: { buffer: b.focus } }, { binding: 2, resource: { buffer: b.genomes } }, { binding: 26, resource: { buffer: b.shapeList } }, { binding: 27, resource: { buffer: b.shapeBaked } }, { binding: 28, resource: { buffer: b.shapeArgs } }] });
@@ -1068,14 +1075,14 @@ class Engine {
       { binding: 0, resource: { buffer: b.eventU } }, { binding: 6, resource: { buffer: view } },
       { binding: 7, resource: { buffer: b.evPool } }] });
     // each view's scene pass (the main view's, the loupe's, the close-up's: this.main's pipelines, at view k)
-    this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
+    this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, pointBare: null, calcify: calcifyBG(view, k, this.main.calcify), pointLean: pointBG(view, k, this.main.pointLean), pointPlain: pointBG(view, k, this.main.pointPlain), line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
     const bufs = (pipe, list, more = []) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
     // the pipelines that may land late (_rebindLate makes theirs, now for those landed, the rest as they land)
     // (a portrait's bonds: the bonds' pass over the studio's buffers, setStudio)
     const studioBridgeBG = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
       [0, b.viewS], [1, b.studioParts], [2, b.studioGenomes], [3, b.studioIntent], [4, b.studioLiving], [5, b.studioFocus],
       [9, b.studioSway], [11, b.thermal], [12, this.cull[2].segs]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
-    this._mk = { pointBG, lineBG, bufs, studioBridgeBG };
+    this._mk = { pointBG, calcifyBG, lineBG, bufs, studioBridgeBG };
     this.tubeBG = this.studioBG = this.studioBridgeBG = null;
     this._rebindLate();
     const verr = await d.popErrorScope();
@@ -3167,6 +3174,11 @@ class Engine {
         pass.setPipeline(pl.pointPlain); pass.setBindGroup(0, bg.pointPlain); pass.drawIndirect(quads, 16);
         pass.setPipeline(pl.pointBare); pass.setBindGroup(0, bg.pointBare); pass.drawIndirect(quads, 32);
       }
+      if (detail && bg.calcify) {
+        pass.setPipeline(pl.calcify); pass.setBindGroup(0, bg.calcify);
+        if (quads && v[22] < 0) pass.drawIndirect(quads, 48);
+        else draw();
+      }
       if (this._flagOn && detail && v[7] >= 7 && bg.flagellum) {
         pass.setPipeline(pl.flagellum); pass.setBindGroup(0, bg.flagellum); pass.drawIndirect(this.b.flagArgs, 0);
       }
@@ -3394,7 +3406,7 @@ class Engine {
     const crumble = lit.flatMap((c) => [this.simTime - c.drawn, this.simTime - c.lit]);
     this._writeView(this.b.view, this.viewData, cam, W, H, dpr, time, selId, lod, culled[0], listed ? -1 : splat, true, false, crumble, this.settings.trails);
     if (listed) {
-      d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0]));
+      d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0]));
       d.queue.writeBuffer(this.b.smallArgs, 0, new Uint32Array([4, 0, 0, 0]));
       const pass = enc.beginComputePass({ timestampWrites: tsBegin() });
       pass.setPipeline(this.cpList); pass.setBindGroup(0, this.listBG);

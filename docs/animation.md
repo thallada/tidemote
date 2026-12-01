@@ -115,17 +115,20 @@ next), 114-185 pops in 240 frames before (three runs), 45-62 after.
 
 A calcifying cell that dies where it settled may leave its skeleton as a grain of stone (lifeMain, `K.reefs`: how reefs
 grow). It used to vanish in a frame and the grain appear at the stone cache's next lighting. Now the grain is marked
-`CALCIFIED` in its cause bits (any reef grain's are nonzero) and for `CALCIFY_T` (1.4 s of the world's time) is drawn as
-its cell turning to stone (`ghostOf`, how 3; `vsStone` leaves the grain out till then): it stills and clears, its wall
-thickens into a pale mineral shell, crystals glint through it as they form, and it takes on the stone's own color, lit
-as a grain is, settling into the grain's form: drawn out along the grain's own axis to its aspect (`calcForm`, from
-`grainReach`: vsPoint's squash, area kept, so a spicule's needle or a pennate valve's boat is met by a cell drawn out
-the same way, a centric valve by a disc) and sized to its area; its neighbors' walls meet it as they met the cell. (An
-outline of the grain's own, each kind's as `mineralSurf` lays it, blended in cellColor, was tried: it widened the
-neck-less cell pipelines on an Adreno 630 by 4-5 registers, the ellipse there by 1.3; the vertex shader's squash costs
-the fragments nothing.) It holds that last look
-until the stone cache shows the grain beneath it (`calcShown`: the oldest of the cache's last lightings drawn once the
-grain was old enough, as a crumbling grain's silt is timed), then fades over `CALCIFY_FADE` (0.4 s) to reveal it.
+`CALCIFIED` in its cause bits (any reef grain's are nonzero) and for `CALCIFY_T` (1.6 s of the world's time) is drawn
+in its own dedicated render pipeline (`vsCalcify` / `fsCalcify`, listed in `listMain`'s fourth `quadW` slot for the
+main view and drawn culled/direct in the loupe and close-up; `vsStone` leaves the grain out till then). Keeping
+calcification in its own pipeline avoids adding any registers to `fsPointLive` while allowing exact per-pixel shape
+morphing: `fsCalcify` smoothly deforms the cell's exact living outline (`cellOutline`, with no cyst snap or wither
+wrinkling) into the target reef grain's exact `mineralSurf` SDF across all five reef kinds (coiled foraminifer
+chambers with temporary mid-morph `smin` filleting, beveled shell shard, frosted sand pebble, centric/pennate diatom
+valve, and curved tapered sponge spicule). As the silhouette morphs, cytoplasmic flow stills and the darkfield
+membrane and fine internal organelles shift organically from the rim inward into the grain's `boulder`-lit mineral
+surface, while `liveTex` ramps smoothly to zero so `overCells` and `lensScene` hand off cleanly; neighbors' walls meet
+it and ease smoothly to the stone's contact radius. It holds that stone look until the stone cache shows the grain
+beneath it (`calcShown`: the oldest of the cache's last lightings drawn once the grain was old enough, as a crumbling
+grain's silt is timed), then crossfades over `CALCIFY_FADE` (0.45 s) to reveal it. Unresolved distant sprites
+(`px <= 2.8`) shift smoothly in `spriteOf`.
 
 ## Procedural interaction and death mechanics
 
