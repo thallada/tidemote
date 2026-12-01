@@ -160,15 +160,22 @@ function reticle(W, H, ctx) {
       ctx.beginPath(); ctx.arc(p.x, p.y, 1.7, 0, TAU); ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // every few seconds, lock onto the largest colony on the readout's side of the lens
+    // every few seconds, lock onto another colony on the readout's side of the lens: never the one just locked (the
+    // largest would win every time), one of the larger others at random (at least half the size of the largest)
     if (t - lockAt > 3.2 || (lock && lock.x < cx - R * 0.35)) {
-      let best = null, bn = 1;
+      // (the colony just locked: its kind about where it lies, which a colony's far side lies within)
+      const was = (p) => lock && p.t === lock.t && Math.hypot(p.x - lock.x, p.y - lock.y) < 40;
+      const seen = new Set(), cands = [];
       for (const p of P) {
-        if (p.x < cx - R * 0.15) continue;
-        const n = kinOf(p).length;
-        if (n > bn) { bn = n; best = p; }
+        if (p.x < cx - R * 0.15 || was(p) || seen.has(p)) continue;
+        const kin = kinOf(p);
+        if (kin.length < 2) continue;
+        for (const q of kin) seen.add(q);
+        cands.push({ p, n: kin.length });
       }
-      if (best) { lock = best; lockAt = t; serial += 1 + Math.floor(rnd() * 40); }
+      const top = Math.max(0, ...cands.map((c) => c.n)), pool = cands.filter((c) => c.n >= top / 2);
+      if (pool.length) { lock = pool[Math.floor(rnd() * pool.length)].p; lockAt = t; serial += 1 + Math.floor(rnd() * 40); }
+      else if (lock && lock.x < cx - R * 0.35) lock = null;
     }
     const rx = cx + R + (wide ? 22 : gap), ry = cy - 22, lead = wide ? 76 : colW;
     if (lock) {

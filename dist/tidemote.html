@@ -33440,20 +33440,21 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       ctx.globalAlpha = 1;
       if (t - lockAt > 3.2 || lock && lock.x < cx - R2 * 0.35) {
-        let best = null, bn = 1;
+        const was = (p2) => lock && p2.t === lock.t && Math.hypot(p2.x - lock.x, p2.y - lock.y) < 40;
+        const seen = /* @__PURE__ */ new Set(), cands = [];
         for (const p2 of P2) {
-          if (p2.x < cx - R2 * 0.15) continue;
-          const n = kinOf(p2).length;
-          if (n > bn) {
-            bn = n;
-            best = p2;
-          }
+          if (p2.x < cx - R2 * 0.15 || was(p2) || seen.has(p2)) continue;
+          const kin = kinOf(p2);
+          if (kin.length < 2) continue;
+          for (const q of kin) seen.add(q);
+          cands.push({ p: p2, n: kin.length });
         }
-        if (best) {
-          lock = best;
+        const top = Math.max(0, ...cands.map((c) => c.n)), pool = cands.filter((c) => c.n >= top / 2);
+        if (pool.length) {
+          lock = pool[Math.floor(rnd() * pool.length)].p;
           lockAt = t;
           serial += 1 + Math.floor(rnd() * 40);
-        }
+        } else if (lock && lock.x < cx - R2 * 0.35) lock = null;
       }
       const rx = cx + R2 + (wide ? 22 : gap), ry = cy - 22, lead = wide ? 76 : colW;
       if (lock) {
