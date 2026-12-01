@@ -638,7 +638,9 @@ class Engine {
     // stone lit beneath the cells, into the scene the composite, the bloom, the loupe and the close-up read: the main
     // view's from the stone cache (fsStoneCache, drawn when stale), with each pixel's place in the pile for the
     // composite's focus; the loupe's and the close-up's lit as they are drawn
-    this.pStoneCache = rp(this.postModule, 'vsFull', 'fsStoneCache', 'triangle-list', undefined);
+    this.pStoneCache = rPipe({ layout: 'auto', label: 'fsStoneCache', primitive: { topology: 'triangle-list' },
+      vertex: { module: this.postModule, entryPoint: 'vsFull' },
+      fragment: { module: this.postModule, entryPoint: 'fsStoneCache', targets: [{ format: HDR }, { format: HDR }] } });
     this.pStoneLit = rPipe({ layout: 'auto', label: 'fsStoneLit', primitive: { topology: 'triangle-list' },
       vertex: { module: this.postModule, entryPoint: 'vsFull' },
       fragment: { module: this.postModule, entryPoint: 'fsStoneLit', targets: [{ format: HDR }, { format: HDR }] } });
@@ -1215,18 +1217,21 @@ class Engine {
     const cw = Math.ceil(w * STONE_MARGIN), ch = Math.ceil(h * STONE_MARGIN);
     this.stoneSize = [cw, ch];
     this.stoneCam = null;
-    [...(this.stoneTex ?? []), this.stoneCache, this.sceneTex, this.orderTex].forEach((t) => t?.destroy());
+    [...(this.stoneTex ?? []), this.stoneCache, this.mudCache, this.sceneTex, this.orderTex].forEach((t) => t?.destroy());
     this.stoneTex = [tex(cw, ch), tex(cw, ch), d.createTexture({ size: [cw, ch], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT })];
     this.stoneView = this.stoneTex.map((t) => t.createView());
     this.stoneCache = tex(cw, ch);
     this.stoneCacheView = this.stoneCache.createView();
+    // (and the dry floor's look beside it: fsStoneCache's second target, which the composite reads)
+    this.mudCache = tex(cw, ch);
+    this.mudCacheView = this.mudCache.createView();
     this.sceneTex = tex(w, h);
     this.sceneView = this.sceneTex.createView();
     this.orderTex = tex(w, h);
     this.orderView = this.orderTex.createView();
     this.cacheBG = d.createBindGroup({ layout: this.pStoneCache.getBindGroupLayout(0), entries: [
-      { binding: 0, resource: this.sampler }, { binding: 6, resource: { buffer: this.b.viewC } },
-      { binding: 7, resource: this.stoneView[0] }, { binding: 8, resource: this.stoneView[1] }] });
+      { binding: 0, resource: this.sampler }, { binding: 2, resource: { buffer: this.b.post } }, { binding: 6, resource: { buffer: this.b.viewC } },
+      { binding: 7, resource: this.stoneView[0] }, { binding: 8, resource: this.stoneView[1] }, { binding: 11, resource: { buffer: this.b.thermal } }] });
     this.bloom = this._bloomChain(this.sceneView, w, h, this.bloom);
     this.murkTex = tex(w >> 2, h >> 2);
     // the eyepiece's field stop and dust for each pixel of the view (opticsMain, worked out again when they change: opticsKey)
@@ -1274,7 +1279,8 @@ class Engine {
       { binding: 7, resource: this.orderView }, { binding: 9, resource: this.murkView },
       { binding: 10, resource: this.microView }, { binding: 11, resource: { buffer: this.b.thermal } }, { binding: 12, resource: this.liveView },
       { binding: 18, resource: this.fieldViews[0] }, { binding: 19, resource: this.fieldViews[1] }, { binding: 28, resource: this.fieldViews[2] },
-      { binding: 26, resource: this.opticsTex.createView() }, { binding: 29, resource: this.iceView }] });
+      { binding: 26, resource: this.opticsTex.createView() }, { binding: 29, resource: this.iceView },
+      { binding: 17, resource: { buffer: this.b.stoneXf } }, { binding: 30, resource: this.mudCacheView }] });
     this.compBG = this.pComp ? compBG(this.pComp) : null;
     this.compClearBG = this.pCompClear ? compBG(this.pCompClear) : null;
     if (this.pCompLean) { this.compLeanBG = compBG(this.pCompLean); this.compClearLeanBG = compBG(this.pCompClearLean); }
@@ -1393,7 +1399,9 @@ class Engine {
   }
 
   _lightStone(enc, target, pipe, bg) {
-    const pass = enc.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
+    // (the main view's cache also takes the dry floor's look, mudCache: fsStoneCache's second target)
+    const views = target === this.stoneCacheView ? [target, this.mudCacheView] : [target];
+    const pass = enc.beginRenderPass({ colorAttachments: views.map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
     pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
   }
 

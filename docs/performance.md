@@ -1017,6 +1017,33 @@ picked, `lifeMain` 3.3 → 2.85 ms at 1 tick and 3.6 → 2.2 at 2 on the Pixel 3
 - **The RTX 4070 Ti** (Windows Chrome, `runs/night/lk-desk`, two loads each): `lifeMain` 0.033 → 0.030 ms at 32k, 0.17
   → 0.158 at 262k (fine), the coarse ones 0.028 → 0.026, 0.193 → 0.179; the step no slower at 1, 2 and 6 ticks.
 
+## The dry floor from the stone cache (2026-12-01)
+
+In a low water (any pool level below 1: a low-water era, a drought) the composite is the full one, which works out the
+dry floor's look (`dryGround`: three fbm octaves twice, a dozen value noises, three grain fields, frustules and two
+Voronoi crack networks) at every dry pixel of every frame. On an RTX 4070 Ti at 2560 x 1440 (a 1M world, the level held
+at 0.9 from a scenario's `eval`) that was 2.4 ms of a 2.3-2.4 ms composite against 0.3-0.4 at full water, and the frame
+5.4-5.8 ms. Ablations at the held level: the floor's bicubic lookup (16 reads, `fieldPost`) and the meniscus's noises
+cost nothing measurable; `dryGround` cut after its base colour took the composite to 0.7 ms. The floor's look changes
+only as fast as the water and the drought (its inputs: the point, its depth and slope, the view's scale, `parch`), so
+the stone cache's lighting pass (`fsStoneCache`, drawn when the cache is stale or every `fx.stoneEvery` while the world
+runs) now writes it into a second target (`mudCache`) where the floor is dry or within the edge's sway (`sd` under 2.5),
+and the composite reads it there (`PoolAt.mud`) instead; the edge, the meniscus, the rain on the mud and the light stay
+per frame. The loupe still works its own out. Result, ABBA, two rounds: composite 2.38 -> 0.6-0.7 ms in the drought, the
+frame 5.4-5.8 -> 3.0-3.7 ms (p95 7.4 -> 4.2-5.6), full water unchanged; the cache's pass 0.033 ms a frame amortized.
+Paused, the same moment: the two builds' pictures differ no more than one build's from itself (mean |d| 2.2-2.5 of 255,
+the sensor's noise).
+
+Also measured this night, no change kept:
+- `lifeWG` (the living kernels' workgroup size): 64 within 1% of 128, 256 10-35% slower (`senseMain` 3.4 -> 4.1-4.6 ms
+  at 4M).
+- A lean composite where no shore is in view (the GPU judging the floor about the view): in that world's low water the
+  floor lay within a few units of the edge nearly everywhere (no 20 x 18 unit window qualified), so it would seldom
+  apply.
+- The main/new comparison after the cell physics and animation merge: at Max the step within noise; at 1x `lerpApply` +
+  `lerpRestore` (sub-tick drawing on displays over 70 Hz) 0.35 ms a frame at 1M, `contactGather` 0.14 -> 0.32 ms at
+  40 px a unit (the contacts' walls, ghosts and records), `splatMain` 0.95 -> 0.57 ms.
+
 ## Where to look next (left off 2026-11-04, branch mac-perf merged; 2026-11-12 above)
 
 Where an M1's frame stood when this work paused, at 1×, the GPU about 96% busy (Instruments' encoder table; the

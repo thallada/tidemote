@@ -11739,14 +11739,26 @@ fn overCells(t: vec4f, l: vec4f, st: vec3f, cells: f32) -> vec4f {
 // The main view's stone is lit once into the stone cache, in the cache's own frame (microView: engine viewC), and
 // served from there until it goes stale (engine _stoneStale). Its alpha is the pixel's place in the pile (fsStone's
 // alpha past 1, or on a grain's edge over bare water its neighbor's; 0 for none), for the composite's focus.
-@fragment fn fsStoneCache(i: VO) -> @location(0) vec4f {
+// (and the dry floor's look in a low water, dryGround, where the floor is dry or nearly (within the edge's sway): the
+// composite reads it from here rather than working out its noises, grains and cracks at every pixel of every frame, 2 ms
+// of a 2560 x 1440 frame on an RTX 4070 Ti in a drought; it changes only as slowly as the water and the drought do)
+@group(0) @binding(30) var mudCacheTex: texture_2d<f32>;
+struct CacheOut { @location(0) stone: vec4f, @location(1) mud: vec4f };
+@fragment fn fsStoneCache(i: VO) -> CacheOut {
   let st = vec2f(textureDimensions(stoneTex));
   let at = vec2i(i.pos.xy);
   var sa = textureLoad(stoneTex, at, 0).a;
   if (sa > 0.0 && sa <= 1.0) {
     for (var k = 0; k < 4; k++) { sa = max(sa, textureLoad(stoneTex, clamp(at + beside(k), vec2i(0), vec2i(st) - 1), 0).a); }
   }
-  return vec4f(boulder(i.uv, microView.cam + (i.pos.xy - microView.res * 0.5) / microView.ppu, microView.ppu), select(0.0, sa, sa > 1.0));
+  let wp = microView.cam + (i.pos.xy - microView.res * 0.5) / microView.ppu;
+  var mud = vec3f(0.0);
+  if (post.pond.x < 1.0) {
+    let w = wp - post.world * floor(wp / post.world);
+    let pd = pondPost(w);
+    if (pd.x / max(length(pd.yz), 1e-4) < 2.5) { mud = dryGround(w, max(-pd.x / max(length(pd.yz), 0.015), 0.0), vec3f(post.pond.x - pd.x, pd.yz), microView.ppu, post.parch.x); }
+  }
+  return CacheOut(vec4f(boulder(i.uv, wp, microView.ppu), select(0.0, sa, sa > 1.0)), vec4f(mud, 1.0));
 }
 // each frame: the cached stone under the view's cells, and each pixel's place in the pile (a), with how much of it
 // the living cover (r: the scene's cover by their share of its light), for the composite's focus (lensScene)
@@ -13351,7 +13363,8 @@ fn duckRoot(p: vec2f, o: vec2f, dir: vec2f, len: f32, wr: f32, seed: f32, ppu: f
 }
 // The pool's edge (pondPost) and the ice (iceSeen) at wp, in the world's own coordinates, each only while there is
 // any: read once a pixel for both waterRoom and poolOver.
-struct PoolAt { pd: vec3f, ic: IceSeen, ice: vec3f }
+// (mud: the dry floor's look where it was cached (the main view's, fsStoneCache), w 1; w 0 to work it out here)
+struct PoolAt { pd: vec3f, ic: IceSeen, ice: vec3f, mud: vec4f }
 fn poolAt(wpIn: vec2f) -> PoolAt {
   let wp = wpIn - post.world * floor(wpIn / post.world);
   var o: PoolAt;
@@ -13840,7 +13853,8 @@ fn poolOver(cIn: vec3f, wpIn: vec2f, pool: PoolAt, ppu: f32, k: f32, behind: f32
     if (dry > 0.0) {
       // (how far onto the dry, by the floor's slope at least about half its usual: an island just bared at a
       // peak, where the slope vanishes, would otherwise read as far from the water, its mud baked at once)
-      var mud = dryGround(wp, max(-pd.x / max(length(pd.yz), 0.015), 0.0), vec3f(post.pond.x - pd.x, pd.yz), ppu, post.parch.x);
+      var mud = pool.mud.rgb;
+      if (pool.mud.w <= 0.0) { mud = dryGround(wp, max(-pd.x / max(length(pd.yz), 0.015), 0.0), vec3f(post.pond.x - pd.x, pd.yz), ppu, post.parch.x); }
       // the drought's rain: wet mud is darker, its front darker still; a fresh bead shines at its rim
       if (post.weather.w > 0.0) {
         let a = mudDrops(wp, post.weather.w, 6.0, 1.2, 3.5, 75.0, 0.0, 0);
@@ -14048,7 +14062,11 @@ fn fieldWater(c: vec4f) -> vec3f { return vec3f(c.z, c.w, 0.0); }
   let fc = fieldAt(fieldC, i.uv);
   // (the ice's look from fsIce, drawn before the composite wherever the ice is in view: not worked out here)
   var pool: PoolAt;
-  if (!LEAN && post.pond.x < 1.0) { pool.pd = pondPost(wp - post.world * floor(wp / post.world)); }
+  if (!LEAN && post.pond.x < 1.0) {
+    pool.pd = pondPost(wp - post.world * floor(wp / post.world));
+    // (the dry floor's look as the stone cache holds it: worked out when the cache is lit, fsStoneCache)
+    pool.mud = vec4f(textureSampleLevel(mudCacheTex, samp, i.uv * stoneXf.xy + stoneXf.zw, 0.0).rgb, 1.0);
+  }
   if (!LEAN || ICE) { pool.ice = textureSampleLevel(iceTex, samp, i.uv, 0.0).rgb; }
   c = poolOver(c, wp, pool, post.ppu, k, behind, fc.xy, lit);
   c = extremes(c, fieldWater(fc), behind, bub);
