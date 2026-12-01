@@ -1047,6 +1047,31 @@ Those passes: 4M 1.62 -> 0.62 ms, 1M 0.35 -> 0.12 ms (the remainder is reading e
 moment held between two steps, drawn with the culling and without (`lastCam` cleared for a frame): identical to the
 pixel, where the control (the same moment at another fraction) differs.
 
+**The night's sum** (RTX 4070 Ti, 2560 x 1440, 1x, uncapped at 146 Hz, ABBA two rounds; `d171109` against `ee78dee`):
+the 1M world in its own low water (level 0.99) 4.6-5.7 -> 2.4-3.8 ms of GPU a frame at fit, 40, 150 and 400 pixels a
+unit; the 4M world (full water) fit 13.1 -> 12.7, 40 px 9.9 -> 9.4, 400 px 9.0 -> 7.7.
+
+**Where the rest goes, and what did not pay** (2026-12-01):
+- `scatterMain` (1.5 ms at 4M) moves about 150 bytes a particle at some 420 GB/s, near the 4070 Ti's 504: leaving out the
+  partners' remap or the genome reads changed nothing. Only a smaller layout would help.
+- `contactGather` is twice main's from before the cell physics and animation work (an RTX 2080 Super at 40 pixels a
+  unit, the same spot: 0.55 -> 1.09 ms; the 4070 Ti 0.14 -> 0.32). With no grid cell searching it takes 0.47, every grid
+  cell every frame 1.44: about 64% search a frame (the checkerboard's half, and cells with a newborn or no kept contacts).
+  The motion record (-0.08), the contacts' merge, ghosts and stone as candidates (each under 0.03) are none of them the
+  cost: the search grew (last frame's contacts preferred, more candidates) and the kernel holds more (Adreno 24.5 ->
+  37.6 registers after its genome and record are read through pointers). The tuner's contacts knob (every 2nd or 4th
+  frame) is the lever where it matters.
+- The cells' pass in a dense crowd (cellab, the 128k world): insides compiled out (INTERIOR 0), the fragment's contact
+  loop skipped, or vsPoint's contact walls skipped each changed the scene pass by under 2% (the walls 4.6% at 150 px a
+  unit). Its cost is the outline itself at each pixel, the trails, bonds and small sprites together.
+- The ice's pass in a low water draws the whole view whether or not there is ice (0.12-0.26 ms): drawn only where ice
+  is in view, with the target cleared otherwise, it cost the same (the target's write is the cost, not the shader).
+  Only a full composite that does not read it would save it.
+- The JS of a frame: about 0.9 ms of the main thread (a 4070 Ti's host), spread over the engine's encoding, the HUD's
+  style and paint; nothing to take.
+- An RTX 2080 Super on Vulkan (symphony): what costs more there than on D3D12 is `contactGather` (3x) and the composite's
+  close-up paths; its timings were unreliable once its CPU was busy with other work.
+
 Also measured this night, no change kept:
 - `lifeWG` (the living kernels' workgroup size): 64 within 1% of 128, 256 10-35% slower (`senseMain` 3.4 -> 4.1-4.6 ms
   at 4M).
