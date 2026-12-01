@@ -91,8 +91,13 @@ Every change a cell's drawing makes should be eased, never a jump from one frame
   `contactGather` eases the sum over 0.2 s of the motion's clock into `Sway.ease`, which vsPoint reads.
 - **A dying neighbor** was dropped from the contacts at once (a husk is not living), so the walls pressed against it
   sprang round. Ghosts are gathered as contacts while drawn, and a wall against one recedes as it fades into its husk.
-- **A carcass eaten while its ghost showed** became a grain of silt at once (the scavenger's meal) and vanished; it is
-  now drawn as its ghost swallowed over `EATEN_GHOST_T` (0.5 s of the world's time).
+- **A carcass eaten** (by a scavenger or a grazer) becomes a grain of silt at once and vanished. It was then drawn as
+  its ghost started afresh where it lay, fading into its husk's yellow (a dead cell seen again, even one whose ghost had
+  long given way to its husk, beside the eater: "yellow ghosts"). Now one whose record is kept (`eatenOf`: how long it
+  had been dead when eaten, read against the records' clock, `View.simRec`) is drawn going into its eater over
+  `EATEN_GHOST_T` (0.4 s): its ghost carrying on as it was, or its husk if the ghost was over, shrinking as it is drawn
+  into the eater, whose place `eventSync` keeps in its record (`actInfo` 8). In a saved world's scavenging, 74 eaten in
+  12 s about the camera, most 0.02-0.3 s after dying; 7 eaten after their ghost was over.
 - **A cell's contacts** (`touch`, the six nearest it is flattened against) came and went at once: among a mat's
   cells a neighbor at about the sixth's distance traded places with another at each jostle (a set changed for 1-5% of
   cells a frame at 1x and 2x), one lost from a full list vanished, and a dying cell's list, no longer gathered, was

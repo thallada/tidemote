@@ -4646,8 +4646,8 @@ const WITHER_T = 1.6;
 // stone look until the stone cache shows the grain beneath it (calcShown), then fades over CALCIFY_FADE to reveal it.
 const CALCIFY_T = 1.6;
 const CALCIFY_FADE = 0.45;
-// how long a carcass eaten as its ghost showed is drawn being swallowed (ghostOf), sim seconds
-const EATEN_GHOST_T = 0.5;
+// how long a carcass eaten (a grain of silt now) is drawn going into its eater (eatenOf), sim seconds
+const EATEN_GHOST_T = 0.4;
 const BURST_T = 0.9;
 // a husk eaten (or rotted) away shrinks into the silt it leaves
 const EATEN_T = 0.6;
@@ -5874,6 +5874,9 @@ struct View {
   // the cells' own motion's clock (Engine._animTick): their shapes' flow, insides, cilia and bonds' streaming keep the
   // world's pace on it (still while paused, up to 4x); view.time stays the real time (pulses, freshness, dither)
   anim: f32,
+  // the moment drawn on the records' clock (contactGather's simNow: simTime + shownLag, modulo SIM_WRAP), so a record's
+  // simT can be read against it (eatenOf)
+  simRec: f32,
 };
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> parts: array<Particle>;
@@ -6520,20 +6523,40 @@ fn drawnPos(p: Particle) -> vec2f {
   } else if (p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) {
     let st = swayAt(p.id);
     if (st.id == p.id && (st.look & 1023u) >= FIRST_LIFE) { return p.pos + deathOffset(p, st) + actLungeOffset(p, st); }
+  } else if (p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T) {
+    // a carcass eaten, drawn into its eater (its place kept in the record by eventSync, actInfo 8), as far as it is eaten
+    let st = swayAt(p.id);
+    if (st.id == p.id && (st.actInfo & 15u) == 8u) {
+      let d = wrapd(st.actTarget - p.pos);
+      let dist = length(d);
+      if (dist < 0.75) { return p.pos + d * (0.85 * smoothstep(0.0, 1.0, p.age / EATEN_GHOST_T) * (1.0 - smoothstep(0.6, 0.75, dist))); }
+    }
   }
   return p.pos;
 }
 // A dead cell's last moments, drawn from its record while its husk is fresh: what it was (kind, role),
 // how it died (0 withered: starved, aged, scalded or frozen; 1 burst/engulfed: killed by a hunter; 2 grazed away),
 // how far along it is (0..1), the strike/bite world angle, the exact death cause (EV_*), and engulf flag.
-struct Ghost { kind: u32, role: u32, how: u32, t: f32, face: vec2f, pack: f32, fed: f32, strikeAt: f32, cause: u32, engulfed: bool };
+// (eat: how far an eaten carcass is gone into its eater, 0..1; 0 for one not eaten)
+struct Ghost { kind: u32, role: u32, how: u32, t: f32, face: vec2f, pack: f32, fed: f32, strikeAt: f32, cause: u32, engulfed: bool, eat: f32 };
+// A carcass eaten by a scavenger or a grazer is a grain of silt at once (cause 3, its age started again): one whose
+// record is kept (it was seen dying) is drawn going into its eater over EATEN_GHOST_T, as it was when eaten (its ghost
+// carrying on where it was, or its husk), shrinking as it is drawn in (drawnPos, its eater's place from eventSync); x how
+// far eaten (0..1, below 0: not such a grain), y how long it had been dead when eaten (sim seconds)
+fn eatenOf(p: Particle) -> vec2f {
+  if (p.kind != SILT || (p.info & 15u) != 3u || p.age >= EATEN_GHOST_T) { return vec2f(-1.0, 0.0); }
+  let st = swayAt(p.id);
+  if (st.id != p.id || (st.look & 1023u) < FIRST_LIFE) { return vec2f(-1.0, 0.0); }
+  var dd = view.simRec - st.simT;
+  dd -= SIM_WRAP * floor(dd / SIM_WRAP);
+  return vec2f(p.age / EATEN_GHOST_T, max(dd - p.age, 0.0));
+}
 fn ghostOf(p: Particle) -> Ghost {
-  var gh = Ghost(0u, 0u, 0u, 1.0, vec2f(1.0, 0.0), 0.0, 0.0, 0.0, 0u, false);
-  // (a carcass eaten while its ghost still showed is a grain of silt at once, cause 3, its record kept: drawn as the ghost
-  // swallowed, fading over EATEN_GHOST_T, rather than gone between one frame and the next)
-  let eaten = p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T;
+  var gh = Ghost(0u, 0u, 0u, 1.0, vec2f(1.0, 0.0), 0.0, 0.0, 0.0, 0u, false, 0.0);
+  let ea = eatenOf(p);
+  let eaten = ea.x >= 0.0;
   let calc = stoneGhost(p);
-  if ((p.kind != HUSK && !eaten && !calc) || (p.age >= WITHER_T * 1.6 && !calc) || (p.info & 15u) == 11u) { return gh; }
+  if ((p.kind != HUSK && !eaten && !calc) || (p.age >= WITHER_T * 1.6 && !calc && !eaten) || (p.info & 15u) == 11u) { return gh; }
   // (calcifying: the ghost until the stone cache shows the grain beneath it, then fading over CALCIFY_FADE to reveal it)
   var shownAgo = -1.0;
   if (calc) { shownAgo = calcShown(p.age); if (shownAgo >= CALCIFY_FADE) { return gh; } }
@@ -6541,8 +6564,9 @@ fn ghostOf(p: Particle) -> Ghost {
   let k = st.look & 1023u;
   if (st.id != p.id || k < FIRST_LIFE) { return gh; }
   gh.how = select(0u, select(1u, 2u, (p.info & LITTER) != 0u), (p.info & 15u) == 3u);
-  gh.t = p.age / (select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u) * cellTempo(p.id));
-  if (eaten) { gh.how = 1u; gh.t = p.age / EATEN_GHOST_T; }
+  // (eaten, its ghost goes on as it would have from its death; one already its husk when eaten is drawn as a husk, spriteOf)
+  gh.t = (p.age + select(0.0, ea.y, eaten)) / (select(select(WITHER_T, 0.72 * WITHER_T, gh.how == 2u), BURST_T, gh.how == 1u) * cellTempo(p.id));
+  gh.eat = max(ea.x, 0.0);
   // (its t: the first half turning to stone, the second fading once the grain shows: calcStage)
   if (calc) { gh.how = 3u; gh.t = min(0.5 * min(p.age / CALCIFY_T, 1.0) + 0.5 * max(shownAgo, 0.0) / CALCIFY_FADE, 0.999); }
   if (gh.t >= 1.0) { return gh; }
@@ -6553,7 +6577,7 @@ fn ghostOf(p: Particle) -> Ghost {
   gh.fed = unpack2x16float(st.fed).x;
   gh.strikeAt = f32((st.look >> 13u) & 255u) / 256.0 * TAU;
   gh.cause = (st.look >> 22u) & 15u;
-  gh.engulfed = eaten || (st.actInfo & 15u) == 5u;
+  gh.engulfed = (st.actInfo & 15u) == 5u;
   return gh;
 }
 // how far a ghost has given way to its husk
@@ -6681,6 +6705,8 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     a.fed = p.energy / max(g.reproE, 0.01);
     if (dead) {
       size *= packRoom(gh.pack, size);
+      // (eaten, it shrinks as it goes into its eater)
+      size *= 1.0 - smoothstep(0.0, 1.0, gh.eat);
       a.fed = gh.fed;
     } else {
       size *= packFit(p, ii, size);
@@ -6761,6 +6787,14 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
     shape = 14u;
     size = mix(crumbleR(p) / view.pointSize, 0.4, smoothstep(0.35, 1.0, u));
     col = mix(grainColor(p.id, (p.info & CRUMB_REEF) != 0u, cause == 13u, unpack4x8unorm(p.col).rgb), siltCol(), smoothstep(0.3, 1.0, u));
+  } else if (k == SILT && eatenOf(p).x >= 0.0) {
+    // a husk eaten, going into its eater: drawn as the husk it was, shrinking (eatenOf; its ghost, if it had one still,
+    // is drawn above)
+    let ex = eatenOf(p).x;
+    size = 0.62 * (1.0 - smoothstep(0.0, 1.0, ex));
+    shape = 12u;
+    let h = unpack4x8unorm(p.col).rgb;
+    col = mix(h * 0.6, vec3f(0.42, 0.28, 0.16), 0.55) * 0.55 * view.matterGain * 1.4;
   } else if (k == SILT) {
     size = 0.4;
     // seen from afar, grains smaller than a pixel are drawn a pixel wide, so silt covers more than it should and
@@ -15096,6 +15130,11 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
         st.actTarget = apos;
       }
       st.look = (st.look & ~(15u << 22u)) | ((ev & 15u) << 22u);
+      sway[tSlot] = st;
+    } else if (ev == EV_SCAVENGE && validPair) {
+      // the carcass eaten keeps where its eater is, to be drawn into it (drawnPos, eatenOf)
+      st.actInfo = 8u;
+      st.actTarget = apos;
       sway[tSlot] = st;
     }
   }

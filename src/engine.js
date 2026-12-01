@@ -162,6 +162,8 @@ export function viewWords(data, K, { cam, W, H, dpr, time, anim = time, selId, d
   v[80] = w.simT ?? 0; v[81] = w.shownLag ?? 0;
   // the cells' own motion's clock (Engine._animTick; real time where none is kept)
   v[82] = anim;
+  // the moment drawn on the records' clock (View.simRec, eatenOf)
+  v[83] = w.simRec ?? 0;
 }
 
 /** Seamless 64x64 RGBA8 tileable noise (R: N1, GB: analytical 2D gradient of N1, A: N2) for DRAW_WGSL cell interiors. */
@@ -3107,7 +3109,7 @@ class Engine {
     viewWords(data, this.K, { cam, W, H, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails }, {
       grid: this.grid, exposure: this.settings.exposure, focus: this.focus, level: this.K.pond ? this.level : 1,
       interiors: this.fx.interiors, tide: this.tide, tidePh: clk.tidePh, season: this.season, ambient: this.ambient,
-      sky: this.K.pond ? this.sky : 1, t: clk.t, hand: this.hand, wraps: Math.floor(this.simTime / SIM_CLOCK), simT: clk.t, shownLag: this._shownLag ?? 0 });
+      sky: this.K.pond ? this.sky : 1, t: clk.t, hand: this.hand, wraps: Math.floor(this.simTime / SIM_CLOCK), simT: clk.t, shownLag: this._shownLag ?? 0, simRec: (this.simTime + (this._shownLag ?? 0)) % 4096 });
     this.device.queue.writeBuffer(buf, 0, data);
   }
 
