@@ -4694,29 +4694,38 @@ fn birthDur(id: u32) -> f32 {
 // a newborn's growth, 0 at birth to 1 (overshooting a little, then settling)
 fn budGrowth(age: f32, dur: f32) -> f32 { let t = clamp(age / dur, 0.0, 1.0) - 1.0; return 1.0 + 2.0 * t * t * t + t * t; }
 // Shared physical contact-apposition offset for active living interactions (modes 1-4), used by drawnPos and flagellaStep
+// how far along its way a lunge of mode 1-4 is drawn at u (0..1 of its time): 0 at its start and its end
+fn actEnv(mode: u32, u: f32) -> f32 {
+  // Grazer glides flush into membrane-to-membrane apposition against the producer, holds, eases back
+  if (mode == 1u) { return sin(3.14159265 * smoothstep(0.0, 0.84, u)); }
+  // Whole-body fluid phagocytosis: predator flows smoothly over and around the immobilized prey
+  if (mode == 2u) { return sin(3.14159265 * smoothstep(0.0, 0.90, u)); }
+  // Contact paralysis / extrusome strike: crisp collision tap into contact, elastic snap-back
+  if (mode == 3u) { return smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.18, 0.56, u)); }
+  // Scavenger presses its pliable body flush against the dissolving husk
+  return sin(3.14159265 * u) * (0.90 + 0.10 * sin(u * TAU * 2.0));
+}
 fn actLungeStep(mode: u32, u: f32, dLive: vec2f, myR: f32, partR: f32) -> vec2f {
   let dist = length(dLive);
-  if (dist < 1e-4 || dist > 4.2 * (myR + partR) + 0.15) { return vec2f(0.0); }
-  var env = 0.0;
+  // (beyond reach of its target none, let go as it nears the reach rather than at it: drifted past mid-lunge, the cell
+  // snapped back to where it lies)
+  let reach = 4.2 * (myR + partR) + 0.15;
+  if (dist < 1e-4 || dist > reach) { return vec2f(0.0); }
   var gap = 0.0;
-  if (mode == 1u) {
-    // Grazer glides flush into membrane-to-membrane apposition against the producer, holds, eases back
-    env = sin(3.14159265 * smoothstep(0.0, 0.84, u));
-    gap = clamp(dist - (myR + partR) * 0.80, 0.0, myR * 1.45);
-  } else if (mode == 2u) {
-    // Whole-body fluid phagocytosis: predator flows smoothly over and around the immobilized prey
-    env = sin(3.14159265 * smoothstep(0.0, 0.90, u));
-    gap = clamp(dist - myR * 0.10, 0.0, myR * 1.55);
-  } else if (mode == 3u) {
-    // Contact paralysis / extrusome strike: crisp collision tap into contact, elastic snap-back
-    env = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.18, 0.56, u));
-    gap = clamp(dist - (myR + partR) * 0.82, 0.0, myR * 1.35);
-  } else {
-    // Scavenger presses its pliable body flush against the dissolving husk
-    env = sin(3.14159265 * u) * (0.90 + 0.10 * sin(u * TAU * 2.0));
-    gap = clamp(dist - (myR + partR) * 0.54, 0.0, myR * 1.40);
-  }
-  return (dLive / dist) * (gap * env);
+  if (mode == 1u) { gap = clamp(dist - (myR + partR) * 0.80, 0.0, myR * 1.45); }
+  else if (mode == 2u) { gap = clamp(dist - myR * 0.10, 0.0, myR * 1.55); }
+  else if (mode == 3u) { gap = clamp(dist - (myR + partR) * 0.82, 0.0, myR * 1.35); }
+  else { gap = clamp(dist - (myR + partR) * 0.54, 0.0, myR * 1.40); }
+  return (dLive / dist) * (gap * actEnv(mode, u) * (1.0 - smoothstep(0.75 * reach, reach, dist)));
+}
+// Whether a cell's lunge (Sway.actInfo, actTime) is so far along its way that starting another now would snap it back:
+// a bite or a kill while it lunges lets the lunge it is in run on (its knock and squash still felt) rather than drawing
+// it home in a frame, a jump its trails left behind as a ghost of it (a cell seemingly born and dying at once)
+fn actBusy(st: Sway) -> bool {
+  let m = st.actInfo & 15u;
+  let aT = unpack2x16float(st.actTime);
+  if (m < 1u || m > 4u || aT.y <= 0.01 || aT.x >= aT.y) { return false; }
+  return actEnv(m, clamp(aT.x / aT.y, 0.0, 1.0)) > 0.15;
 }
 `;
 
@@ -14547,7 +14556,8 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
       }
       if (ev == EV_GRAZED) {
         st.look = (st.look & ~(15u << 22u)) | (ev << 22u);
-        if (validPair) {
+        // (a cell grazed as it lunges itself keeps its lunge: actBusy)
+        if (validPair && !actBusy(st)) {
           st.actInfo = 7u | (angTAByte << 4u) | (aRadByte << 12u);
           st.actTime = pack2x16float(vec2f(0.0, 0.72 * WITHER_T * tTempo));
           st.actTarget = apos;
@@ -14604,9 +14614,12 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
           aDur = select(0.58 * evSlow, BURST_T * tTempo * mix(0.98, 1.18, seed), engulf);
         }
         else if (ev == EV_SCAVENGE) { aMode = 4u; aDur = 0.74 * evSlow; }
-        st.actInfo = aMode | (angATByte << 4u) | (tRadByte << 12u);
-        st.actTime = pack2x16float(vec2f(0.0, aDur));
-        st.actTarget = pos;
+        // (none started over one well under way: actBusy)
+        if (!actBusy(st)) {
+          st.actInfo = aMode | (angATByte << 4u) | (tRadByte << 12u);
+          st.actTime = pack2x16float(vec2f(0.0, aDur));
+          st.actTarget = pos;
+        }
         var vv = unpack2x16float(st.visVel);
         vv += dirAT * min(aSize * select(2.2, 3.2, ev == EV_KILL), 0.42);
         st.visVel = pack2x16float(vv);
