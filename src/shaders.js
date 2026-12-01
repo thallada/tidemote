@@ -11753,26 +11753,27 @@ fn overCells(t: vec4f, l: vec4f, st: vec3f, cells: f32) -> vec4f {
 // The main view's stone is lit once into the stone cache, in the cache's own frame (microView: engine viewC), and
 // served from there until it goes stale (engine _stoneStale). Its alpha is the pixel's place in the pile (fsStone's
 // alpha past 1, or on a grain's edge over bare water its neighbor's; 0 for none), for the composite's focus.
-// (and the dry floor's look in a low water, dryGround, where the floor is dry or nearly (within the edge's sway): the
-// composite reads it from here rather than working out its noises, grains and cracks at every pixel of every frame, 2 ms
-// of a 2560 x 1440 frame on an RTX 4070 Ti in a drought; it changes only as slowly as the water and the drought do)
 @group(0) @binding(30) var mudCacheTex: texture_2d<f32>;
-struct CacheOut { @location(0) stone: vec4f, @location(1) mud: vec4f };
-@fragment fn fsStoneCache(i: VO) -> CacheOut {
+@fragment fn fsStoneCache(i: VO) -> @location(0) vec4f {
   let st = vec2f(textureDimensions(stoneTex));
   let at = vec2i(i.pos.xy);
   var sa = textureLoad(stoneTex, at, 0).a;
   if (sa > 0.0 && sa <= 1.0) {
     for (var k = 0; k < 4; k++) { sa = max(sa, textureLoad(stoneTex, clamp(at + beside(k), vec2i(0), vec2i(st) - 1), 0).a); }
   }
+  return vec4f(boulder(i.uv, microView.cam + (i.pos.xy - microView.res * 0.5) / microView.ppu, microView.ppu), select(0.0, sa, sa > 1.0));
+}
+// The dry floor's look in a low water (dryGround) where the floor is dry or nearly (within the edge's sway), at the stone
+// cache's view (mudCache): the composite reads it from here rather than working out its noises, grains and cracks at every
+// pixel of every frame (2.4 ms of an RTX 4070 Ti's 2560 x 1440 frame in a drought, 6.5 of a 2080 Super's). Drawn only
+// when the cache's view, the water's level or the drought have changed (Engine._mudKey), not with the stone's relighting
+// every half second: it is as slow as they are, and dear to draw (some 7 ms on a 2080 Super).
+@fragment fn fsMudCache(i: VO) -> @location(0) vec4f {
   let wp = microView.cam + (i.pos.xy - microView.res * 0.5) / microView.ppu;
-  var mud = vec3f(0.0);
-  if (post.pond.x < 1.0) {
-    let w = wp - post.world * floor(wp / post.world);
-    let pd = pondPost(w);
-    if (pd.x / max(length(pd.yz), 1e-4) < 2.5) { mud = dryGround(w, max(-pd.x / max(length(pd.yz), 0.015), 0.0), vec3f(post.pond.x - pd.x, pd.yz), microView.ppu, post.parch.x); }
-  }
-  return CacheOut(vec4f(boulder(i.uv, wp, microView.ppu), select(0.0, sa, sa > 1.0)), vec4f(mud, 1.0));
+  let w = wp - post.world * floor(wp / post.world);
+  let pd = pondPost(w);
+  if (pd.x / max(length(pd.yz), 1e-4) >= 2.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  return vec4f(dryGround(w, max(-pd.x / max(length(pd.yz), 0.015), 0.0), vec3f(post.pond.x - pd.x, pd.yz), microView.ppu, post.parch.x), 1.0);
 }
 // each frame: the cached stone under the view's cells, and each pixel's place in the pile (a), with how much of it
 // the living cover (r: the scene's cover by their share of its light), for the composite's focus (lensScene)

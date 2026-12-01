@@ -641,9 +641,9 @@ class Engine {
     // stone lit beneath the cells, into the scene the composite, the bloom, the loupe and the close-up read: the main
     // view's from the stone cache (fsStoneCache, drawn when stale), with each pixel's place in the pile for the
     // composite's focus; the loupe's and the close-up's lit as they are drawn
-    this.pStoneCache = rPipe({ layout: 'auto', label: 'fsStoneCache', primitive: { topology: 'triangle-list' },
-      vertex: { module: this.postModule, entryPoint: 'vsFull' },
-      fragment: { module: this.postModule, entryPoint: 'fsStoneCache', targets: [{ format: HDR }, { format: HDR }] } });
+    this.pStoneCache = rp(this.postModule, 'vsFull', 'fsStoneCache', 'triangle-list', undefined);
+    // and the dry floor's look at the cache's view, when it has changed (fsMudCache, _mudKey)
+    this.pMudCache = rp(this.postModule, 'vsFull', 'fsMudCache', 'triangle-list', undefined);
     this.pStoneLit = rPipe({ layout: 'auto', label: 'fsStoneLit', primitive: { topology: 'triangle-list' },
       vertex: { module: this.postModule, entryPoint: 'vsFull' },
       fragment: { module: this.postModule, entryPoint: 'fsStoneLit', targets: [{ format: HDR }, { format: HDR }] } });
@@ -1233,8 +1233,11 @@ class Engine {
     this.orderTex = tex(w, h);
     this.orderView = this.orderTex.createView();
     this.cacheBG = d.createBindGroup({ layout: this.pStoneCache.getBindGroupLayout(0), entries: [
-      { binding: 0, resource: this.sampler }, { binding: 2, resource: { buffer: this.b.post } }, { binding: 6, resource: { buffer: this.b.viewC } },
-      { binding: 7, resource: this.stoneView[0] }, { binding: 8, resource: this.stoneView[1] }, { binding: 11, resource: { buffer: this.b.thermal } }] });
+      { binding: 0, resource: this.sampler }, { binding: 6, resource: { buffer: this.b.viewC } },
+      { binding: 7, resource: this.stoneView[0] }, { binding: 8, resource: this.stoneView[1] }] });
+    this.mudBG = d.createBindGroup({ layout: this.pMudCache.getBindGroupLayout(0), entries: [
+      { binding: 2, resource: { buffer: this.b.post } }, { binding: 6, resource: { buffer: this.b.viewC } }, { binding: 11, resource: { buffer: this.b.thermal } }] });
+    this._mudKey = null;
     this.bloom = this._bloomChain(this.sceneView, w, h, this.bloom);
     this.murkTex = tex(w >> 2, h >> 2);
     // the eyepiece's field stop and dust for each pixel of the view (opticsMain, worked out again when they change: opticsKey)
@@ -1402,9 +1405,7 @@ class Engine {
   }
 
   _lightStone(enc, target, pipe, bg) {
-    // (the main view's cache also takes the dry floor's look, mudCache: fsStoneCache's second target)
-    const views = target === this.stoneCacheView ? [target, this.mudCacheView] : [target];
-    const pass = enc.beginRenderPass({ colorAttachments: views.map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
+    const pass = enc.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
     pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
   }
 
@@ -3632,7 +3633,13 @@ class Engine {
         this._writeView(this.b.viewC, this.viewDataC, this.stoneCam, cw, ch, dpr, time, selId, lod);
         this._drawStone(enc, this.stoneView, this.bgStone, stonePart);
       }
-      if (stonePart === 0 || stonePart === 3) this._lightStone(enc, this.stoneCacheView, this.pStoneCache, this.cacheBG);
+      if (stonePart === 0 || stonePart === 3) {
+        this._lightStone(enc, this.stoneCacheView, this.pStoneCache, this.cacheBG);
+        // the dry floor's look, in a low water, when the cache's view, the level or the drought have moved on (the post
+        // uniforms it reads are this frame's, written above)
+        const c = this.stoneCam, key = [c.x, c.y, c.ppu, cw, ch, Math.round(this.level / 0.002), Math.round(this.parch / 0.02), this.worldGeneration].join();
+        if (this.K.pond && this.level < 1 && key !== this._mudKey) { this._mudKey = key; this._lightStone(enc, this.mudCacheView, this.pMudCache, this.mudBG); }
+      }
       this._stonePart = stonePart === 0 || stonePart === 3 ? 0 : stonePart + 1;
     }
     this.lastCam = { x: cam.x, y: cam.y, ppu: cam.ppu, w: W, h: H, t: realT };

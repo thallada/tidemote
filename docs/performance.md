@@ -1027,10 +1027,15 @@ at 0.9 from a scenario's `eval`) that was 2.4 ms of a 2.3-2.4 ms composite again
 cost nothing measurable; `dryGround` cut after its base colour took the composite to 0.7 ms. The floor's look changes
 only as fast as the water and the drought (its inputs: the point, its depth and slope, the view's scale, `parch`), so
 the stone cache's lighting pass (`fsStoneCache`, drawn when the cache is stale or every `fx.stoneEvery` while the world
-runs) now writes it into a second target (`mudCache`) where the floor is dry or within the edge's sway (`sd` under 2.5),
-and the composite reads it there (`PoolAt.mud`) instead; the edge, the meniscus, the rain on the mud and the light stay
-per frame. The loupe still works its own out. Result, ABBA, two rounds: composite 2.38 -> 0.6-0.7 ms in the drought, the
-frame 5.4-5.8 -> 3.0-3.7 ms (p95 7.4 -> 4.2-5.6), full water unchanged; the cache's pass 0.033 ms a frame amortized.
+runs) was made to write it into a second target (`mudCache`) where the floor is dry or within the edge's sway (`sd`
+under 2.5), and the composite reads it there (`PoolAt.mud`) instead; the edge, the meniscus, the rain on the mud and the
+light stay per frame. The loupe still works its own out. Result, ABBA, two rounds: composite 2.38 -> 0.6-0.7 ms in the
+drought, the frame 5.4-5.8 -> 3.0-3.7 ms (p95 7.4 -> 4.2-5.6), full water unchanged. On an RTX 2080 Super (symphony,
+Chromium on Vulkan) the composite in that low water was 6.5 ms, the frame 11.5-13.2: after, 0.6-1.4 and 6.5-7.7. There
+the floor's pass cost some 7 ms each time the stone cache was lit again (every `fx.stoneEvery` while the world runs: a
+frame of 14-15 ms every half second), so it is a pass of its own (`fsMudCache`) drawn only when the cache's view, the
+level (in steps of 0.002) or the drought (0.02) change (`_mudKey`): the 2080 Super's worst frame 14-15 -> 8-9 ms, the
+pass 0.23 -> 0.005 ms a frame.
 Paused, the same moment: the two builds' pictures differ no more than one build's from itself (mean |d| 2.2-2.5 of 255,
 the sensor's noise).
 
