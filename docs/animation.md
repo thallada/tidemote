@@ -132,7 +132,9 @@ membrane and fine internal organelles shift organically from the rim inward into
 surface, while `liveTex` ramps smoothly to zero so `overCells` and `lensScene` hand off cleanly; neighbors' walls meet
 it and ease smoothly to the stone's contact radius. It holds that stone look until the stone cache shows the grain
 beneath it (`calcShown`: the oldest of the cache's last lightings drawn once the grain was old enough, as a crumbling
-grain's silt is timed), then crossfades over `CALCIFY_FADE` (0.45 s) to reveal it. Unresolved distant sprites
+grain's silt is timed), then crossfades over `CALCIFY_FADE` (0.45 s) to reveal it. It leaves the living's layer (`liveTex`) within the
+first eighth of its time, before its outline swells toward the grain's, so the living lie over it as over stone (a
+cell crossing it had had the swelling mixed into its own light, over it). Unresolved distant sprites
 (`px <= 2.8`) shift smoothly in `spriteOf`.
 
 ## Procedural interaction and death mechanics

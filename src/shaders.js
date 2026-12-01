@@ -7320,7 +7320,6 @@ struct PO {
         let u = offset / dist;
         let e1 = outlineReach(k, shape, species, ownAspect, dir, u, g.calcify);
         var e2 = 0.8 * ratio;
-        var wide = 0.8 * ratio;
         if (!isStone) {
           var h2 = vec2f(1.0, 0.0);
           var pace2 = 0.0;
@@ -7336,18 +7335,14 @@ struct PO {
           }
           let g2 = genomes[otherKind];
           let s2 = morphOf(g2);
-          let plan2 = choosePlan(g2, role2);
-          let asp2 = bodyAspect(s2, g2.swim, max(pace2, 0.0));
-          e2 = outlineReach(otherKind, plan2, s2, asp2, h2, -u, g2.calcify) * ratio;
-          // (and across the way to it: how wide it is where it meets this cell)
-          // (one side: the plans are near enough symmetric across the way to the neighbor)
-          wide = outlineReach(otherKind, plan2, s2, asp2, h2, vec2f(-u.y, u.x), g2.calcify) * ratio;
+          e2 = outlineReach(otherKind, choosePlan(g2, role2), s2, bodyAspect(s2, g2.swim, max(pace2, 0.0)), h2, -u, g2.calcify) * ratio;
         }
         if (dist >= 1.05 * (e1 + e2)) { continue; }
         // (its wall let in from beyond the outline and the tissue's fill toward it to where it lies)
-        let tFull = max(select(0.55, 0.35, kin) / 0.8 * e1, (dist * dist + e1 * e1 - e2 * e2) / (2.0 * dist) - 0.012);
+        // (a soft cell squeezes to half its reach at most; past that the two overlap)
+        let tFull = max(select(0.5, 0.44, kin) * e1, (dist * dist + e1 * e1 - e2 * e2) / (2.0 * dist) - 0.012);
         let t = mix(max(tFull, e1 + 0.4), tFull, gain);
-        let foot = contactWord(u, t, wide, kin);
+        let foot = contactWord(u, t, max(e1 - t, 0.0), kin);
         if (n < 3u) { o.contact[n] = foot; } else { o.contact2[n - 3u] = foot; }
         n++;
         let x = min(t / max(e1, 0.15), 1.0);
@@ -7491,7 +7486,7 @@ fn soloCell(p: Particle, ii: u32) -> PO {
     let dist = length(offset);
     if (dist > 1.25 * (1.0 + ratio) || dist < 1e-3) { continue; }
     let t = max(0.35, (dist * dist + 0.64 - 0.64 * ratio * ratio) / (2.0 * dist) - 0.012);
-    let foot = contactWord(offset / dist, t, 0.8 * ratio, true);
+    let foot = contactWord(offset / dist, t, max(0.8 - t, 0.0), true);
     if (n < 3u) { o.contact[n] = foot; } else { o.contact2[n - 3u] = foot; }
     n++;
     let x = min(t / 0.8, 1.0);
@@ -7875,6 +7870,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     var plane = -1e9;
     var planeSoft = 0.05;
     var cuts = 0.0;
+    var squeezed = vec2f(0.0);
     let toward = own / max(length(own), 1e-4);
     for (var c = 0u; c < 6u; c++) {
       let word = select(i.contact2[c % 3u], i.contact[c % 3u], c < 3u);
@@ -7882,16 +7878,25 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let kin = (word & 0x40000000u) != 0u;
       let ang = f32(word & 4095u) * (TAU / 4096.0);
       let t = f32((word >> 12u) & 1023u) * (2.5 / 1023.0);
-      let wide = f32((word >> 22u) & 255u) * (2.5 / 255.0);
       let normal = vec2f(cos(ang), sin(ang));
-      let tang = dot(i.uv, vec2f(-normal.y, normal.x));
-      // (flat across where the neighbor is, curving away beyond its width; a tissue's walls run on as its polygon's)
-      let past = max(abs(tang) - wide, 0.0);
-      let level = dot(i.uv, normal) - t - select(0.14 * tang * tang, 0.0, kin) - 3.0 * past * past * select(1.0, 1.0 - i.tile.x, kin);
+      // Squeezed back where it presses on a neighbor (push: how far its outline reaches past where the two meet), within
+      // the overlap's breadth, so its shape and what lies in it (a vacuole's rim) are compressed against the neighbor
+      // rather than cut; only a tissue's cells are cut, flat at their shared wall, as far as they are tissue, and where
+      // the squeeze falls short the rest overlap rather than lose a piece
+      let push = f32((word >> 22u) & 255u) * (1.2 / 255.0);
+      let x = dot(i.uv, normal);
+      // (only where it pushes, and on its side toward the neighbor)
+      if (push > 0.0 && x > 0.0) {
+        let y = dot(i.uv, vec2f(-normal.y, normal.x));
+        let breadth = sqrt(1.6 * push) + 0.12;
+        squeezed += normal * (push * smoothstep(0.0, max(t, 0.05), x) * (1.0 - smoothstep(breadth, 1.8 * breadth + 0.1, abs(y))));
+      }
+      let level = select(-1e3, x - t - (1.0 - i.tile.x) * 4.0, kin && i.tile.x > 0.0);
       if (level > plane) { plane = level; planeSoft = select(0.18, 0.05, kin); }
       cuts += 1.0;
       if (kin && i.tile.x > 0.0) { fill = max(fill, smoothstep(0.15, 0.75, dot(toward, normal)) * smoothstep(1.15, 0.8, t)); }
     }
+    own += squeezed * ((1.0 - i.tile.x) / swell);
     // Without the interior (INTERIOR false) a pixel's light is its coverage alone, and a pixel deep enough inside its
     // own outline is covered whatever its partners and contact planes make of it: the partners only widen the outline
     // (a smooth union) and the plane (a cut, a max, then a soft bump of at most a quarter of its softness, 0.04) only
@@ -8888,13 +8893,13 @@ fn threadNetWays(e: BondEnds, net: bool) -> vec4f {
   }
   return ways;
 }
-// A contact as vsPoint hands it to fsPoint, in one word: bit 31 there is one, bit 30 kin; the way to it (the wall's
-// normal) in 12 bits of angle, the wall's distance t from the middle (10 bits, 0..2.5 radii), and how far the
-// neighbor reaches along the wall either side of the way to it (8 bits, 0..2.5 radii): beyond that the wall curves away
-// (fsPoint), so a neighbor presses in only where it is, not along a straight line through the whole cell
-fn contactWord(way: vec2f, t: f32, wide: f32, kin: bool) -> u32 {
+// A contact as vsPoint hands it to fsPoint, in one word: bit 31 there is one, bit 30 kin; the way to it in 12 bits of
+// angle, where the two cells meet, t (10 bits, 0..2.5 radii from the middle), and how far this cell's outline reaches
+// past that, push (8 bits, 0..1.2 radii): fsPoint squeezes the cell back by that much where the neighbor is, so it is
+// compressed against it rather than cut (a tissue's cells are cut flat at t, their shared wall)
+fn contactWord(way: vec2f, t: f32, push: f32, kin: bool) -> u32 {
   let a = u32(fract(atan2z(way.y, way.x) / TAU) * 4096.0) & 4095u;
-  return 0x80000000u | select(0u, 0x40000000u, kin) | a | (u32(clamp(t / 2.5, 0.0, 1.0) * 1023.0 + 0.5) << 12u) | (u32(clamp(wide / 2.5, 0.0, 1.0) * 255.0 + 0.5) << 22u);
+  return 0x80000000u | select(0u, 0x40000000u, kin) | a | (u32(clamp(t / 2.5, 0.0, 1.0) * 1023.0 + 0.5) << 12u) | (u32(clamp(push / 1.2, 0.0, 1.0) * 255.0 + 0.5) << 22u);
 }
 // How far a cell's outline reaches from its middle along way (a unit vector in the view's frame), in its radius: its plan
 // (shapeAt from the atlas, bodySD without it) laid along its heading h and drawn out by its aspect, as cellOutline lays it
@@ -8903,12 +8908,14 @@ fn contactWord(way: vec2f, t: f32, wide: f32, kin: bool) -> u32 {
 fn outlineReach(kind: u32, plan: u32, s: vec2f, aspect: f32, h: vec2f, way: vec2f, calcify: f32) -> f32 {
   let m = localPoint(way, h) * vec2f(1.0 / aspect, aspect);
   let mm = max(length(m), 0.05);
-  // (starting where a plan of 0.8 would lie along the way, so a long cell's tip is reached in the two steps)
-  var r = clamp(0.8 / mm, 0.15, 3.0);
-  for (var k = 0u; k < 2u; k++) {
+  // (from outside inward, each step as far as the outline's distance allows, so it stops at the outer edge, never at a
+  // vacuole's or a notch's that a ray from the middle crosses first: found from the middle out, an eye-holed cell's
+  // reach landed now on its hole, now on its rim, its wall leaping in and out and cutting its ring open)
+  var r = clamp(1.3 / mm, 0.3, 3.0);
+  for (var k = 0u; k < 3u; k++) {
     var sd = 0.0;
     if (SHAPE_ATLAS) { sd = shapeAt(m * r, kind, plan, s); } else { sd = bodySD(m * r, plan, s, view.anim, calcify); }
-    r = clamp(r - sd / mm, 0.15, 3.0);
+    r = clamp(r - max(sd, 0.0) / mm, 0.15, 3.0);
   }
   return r;
 }
@@ -11200,8 +11207,10 @@ fn reefGrainSurf(u: vec2f, ax: vec2f, ay: vec2f, H: vec2f, ty: u32, gpx: f32, fi
   let outRgb = mix(farRgb, resolvedRgb * body, lod) * keep;
   let outA = mix(far * SPRITE_COVER, body, lod) * keep;
   // Transition cellShare smoothly from living (1) to stone (0) before fade begins; keeping live.a == 0 lets
-  // overCells use exact energy-conserving underCells blending with zero darkening dip during the stone reveal
-  let liveW = 1.0 - smoothstep(0.15, 0.90, u);
+  // overCells use exact energy-conserving underCells blending with zero darkening dip during the stone reveal. Handed
+  // to the stone's layer early, before its outline swells toward the grain's: a living cell over it is laid over it
+  // (overCells) as over the stone it becomes, where the living layer's light had mixed the swelling into that cell
+  let liveW = 1.0 - smoothstep(0.0, 0.12, u);
   return PointOut(vec4f(outRgb, outA), vec4f(outRgb * liveW, 0.0));
 }
 
