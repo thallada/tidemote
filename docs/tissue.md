@@ -52,6 +52,15 @@ merged to main: these rules are now always on, and only their strengths remain t
 - A tight species' cells among their kin fill out toward the walls they share (`PO.tile`, per direction:
   only facing a kin contact, growing as it presses closer: `tile` in `vsPoint`'s output) and keep their own
   outline facing open water; bonds between them draw no tube (`vsBridge`, by `view.tightFrom`).
+- Cells pressing on each other are flattened where they meet (vsPoint hands fsPoint up to six contacts, `contactWord`).
+  Each wall stood on the radical axis of circles of 0.8 of the two radii and ran on as a straight line through the
+  whole cell, so a long cell passing another's end was cut clean across where nothing of the other was (2026-12-01).
+  Now each cell's outline is reached along the way to the other (`outlineReach`: its plan, from the shape atlas, laid
+  along its heading and drawn out by its aspect, as `cellOutline` lays it; two Newton steps from where a plan of 0.8
+  would lie), the wall stands where those two reaches meet (none where they do not), and it is flat only across the
+  neighbor's own width there, curving away beyond it (`3 · past²`), so a neighbor presses a dent the size of itself
+  rather than a line; a tissue's walls still run on as its polygon's (by `tile.x`). The cell fragment pipelines'
+  Adreno registers are as before (fsPointLive 47.5, no spills).
 - Every view's scene pass (the main view's, the loupe's, the close-up's: the same pipelines, `Engine._drawScene`)
   gathers the living alone in a second target (`fsPointLive`, `liveTex`): the scene the composite, its optics, the
   bloom, the loupe and the close-up read lays cells over the averaged matter (`overCells` in `fsStoneLit` and
