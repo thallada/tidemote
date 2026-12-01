@@ -10042,7 +10042,7 @@ fn dfVacuoles(q: vec2f, vScale: f32, rLo: f32, rHi: f32, su: u32, swell: f32) ->
   return vec2f(hole, crowd);
 }
 // Single-cell lattice grain evaluation (O(1), 1-hash early reject, zero-trig Brownian simmer + jewel twinkle).
-fn dfGrainCell(u: vec2f, hSp: f32, zEff: f32, vis: f32, keepLam: f32, energyGain: f32, tailGain: f32, tSec: f32, su: u32, spread: f32, sparklePow: f32) -> vec2f {
+fn dfGrainCell(u: vec2f, hSp: f32, zEff: f32, vis: f32, keepLam: f32, energyGain: f32, tailGain: f32, tSec: f32, su: u32, spread: f32, sparklePow: f32, still: f32) -> vec2f {
   let ci = vec2i(floor(u));
   let h0 = dfMixU((bitcast<u32>(ci.x) * 374761393u) ^ (bitcast<u32>(ci.y) * 668265263u) ^ su);
   if (f32(h0 & 0xffffu) * (1.0 / 65536.0) > keepLam) { return vec2f(0.0); }
@@ -10051,17 +10051,22 @@ fn dfGrainCell(u: vec2f, hSp: f32, zEff: f32, vis: f32, keepLam: f32, energyGain
   let ry = f32(h1 & 0xffffu) * (1.0 / 65536.0);
   let v = f32(h1 >> 16u) * (1.0 / 65536.0);
   let ph = (0.28 + 0.54 * rx) * tSec + ry;
-  let jit = 0.11 * vec2f(dfTri(ph), dfTri(ph * 1.13 + 0.25));
+  // (a granule too small to resolve holds still: its simmer and twinkle, a pixel or less, read as glitter: still)
+  let jit = 0.11 * (1.0 - still) * vec2f(dfTri(ph), dfTri(ph * 1.13 + 0.25));
   let ctr = vec2f(ci) + vec2f(0.5) + (vec2f(rx, ry) - 0.5) * spread + jit;
   let dv = (u - ctr) * hSp;
-  let maxR = min(zEff * 2.10, hSp * 0.25);
+  let maxR = min(zEff * 2.10, hSp * 0.34);
   let u2 = dot(dv, dv) / max(maxR * maxR, 1e-6);
   if (u2 >= 1.0) { return vec2f(0.0); }
   let w = 1.0 - u2;
   let v2 = v * v; let v4 = v2 * v2; let v10 = v4 * v4 * v2;
-  let tw = 1.0 + sparklePow * v4 * 0.42 * dfTri(tSec * (0.45 + 0.85 * rx) + v * 3.7);
+  let tw = 1.0 + (1.0 - still) * sparklePow * v4 * 0.42 * dfTri(tSec * (0.45 + 0.85 * rx) + v * 3.7);
   let bell = w * w * w * vis * energyGain * tw;
-  let bAmp = 0.56 + 0.82 * v + (6.8 * tailGain + 8.5 * sparklePow) * v10;
+  // (the bright few, a long tail of the granules' light, shared out over all of them while they are too small to
+  // resolve: points of a pixel, each many times its neighbors, read as glitter; its mean, (6.8 tail + 8.5 sparkle) / 11,
+  // kept so the light holds)
+  let tailK = 6.8 * tailGain + 8.5 * sparklePow;
+  let bAmp = 0.56 + 0.82 * v + tailK * mix(v10, 1.0 / 11.0, 0.85 * still);
   let isBig = smoothstep(0.76, 0.94, v);
   return vec2f(bell * bAmp * (1.0 - isBig), bell * bAmp * isBig);
 }
@@ -10070,22 +10075,48 @@ fn dfScatterCell(q: vec2f, hWorld: f32, zWorld: f32, rPx: f32, rWorld: f32, lam:
   let hBase = hWorld / rWorld;
   let zBase = zWorld / rWorld;
   let hPx0 = hBase * rPx;
-  let lod = floor(max(0.0, log2(1.55 / max(hPx0, 1e-4))));
-  if (lod > 4.0) { return vec2f(0.0); }
+  // The lattice coarsens by octaves as the cell shrinks on screen. It once kept its spacing 0.8-1.5 px, each granule a
+  // quarter of that at most: points under a pixel, which a cell drifting a fraction of a pixel lit now on one pixel,
+  // now on the next, and twinkled and simmered besides: a harsh glitter at middle zooms. Now spaced 2-4 px (the
+  // fewer granules each as much brighter, gainLod, so the light they give holds), each drawn at least a pixel's
+  // footprint wide (its brightness spread over that, energy kept: pxK), still while it is too small to resolve.
+  let lodOld = floor(max(0.0, log2(1.55 / max(hPx0, 1e-4))));
+  let lod = floor(max(0.0, log2(4.0 / max(hPx0, 1e-4))));
+  if (lodOld > 4.0) { return vec2f(0.0); }
   let lodSc = exp2(lod);
   let hSp = hBase * lodSc;
-  let zEff = max(zBase * (1.0 + 0.30 * lod), 0.54 / max(rPx, 1.0));
-  let vis = clamp((zBase * rPx * (1.0 + 0.28 * lod) - 0.12) / 0.34, 0.0, 1.0);
+  let gainLod = exp2(2.0 * (lod - lodOld));
+  let zTrue = max(zBase * (1.0 + 0.30 * lodOld), 0.54 / max(rPx, 1.0));
+  let zEff = max(zTrue, 0.75 / max(rPx, 1.0));
+  // (a granule's light goes as its drawn radius squared, dfGrainCell's maxR: as it was drawn, against as it is now)
+  let rOld = min(zTrue * 2.10, hBase * exp2(lodOld) * 0.25);
+  let rNew = min(zEff * 2.10, hBase * lodSc * 0.34);
+  let pxK = (rOld * rOld) / max(rNew * rNew, 1e-12);
+  let still = 1.0 - smoothstep(1.2, 3.5, zEff * rPx * 2.1);
+  let vis = clamp((zBase * rPx * (1.0 + 0.28 * lodOld) - 0.12) / 0.34, 0.0, 1.0);
   if (vis <= 0.0) { return vec2f(0.0); }
-  let rawLam = lam * (1.0 + 0.65 * lod);
+  let rawLam = lam * (1.0 + 0.65 * lodOld);
   let keepLam = min(rawLam * 0.62, 0.92);
-  let energyGain = (rawLam * 0.62) / max(keepLam, 1e-4);
-  var out = dfGrainCell(q / hSp, hSp, zEff, vis, keepLam, energyGain, tailGain, tSec, su, spread, sparklePow);
+  let energyGain = (rawLam * 0.62) / max(keepLam, 1e-4) * gainLod * pxK;
+  // Granules too small to draw cleanly (a radius under about a pixel) are drawn as the even glow they average to, so
+  // they do not glitter: points of a pixel, many times as bright as what lies about them, lit and unlit as the cell
+  // drifts across the pixel grid; they come in, sharp, as they grow to two pixels and more. Their mean: each granule's
+  // light (its bell over its disc, pi R^2 / 4, by its mean amplitude) by how many there are a spacing squared.
+  let rPxG = min(zEff * 2.10, hSp * 0.34) * rPx;
+  let sharp = smoothstep(0.9, 2.2, rPxG);
+  let rG = min(zEff * 2.10, hSp * 0.34);
+  let meanAmp = 0.97 + (6.8 * tailGain + 8.5 * sparklePow) / 11.0;
+  var meanL = vis * energyGain * keepLam * meanAmp * 0.7854 * rG * rG / (hSp * hSp);
+  var out = vec2f(0.0);
+  if (sharp > 0.0) { out = dfGrainCell(q / hSp, hSp, zEff, vis, keepLam, energyGain, tailGain, tSec, su, spread, sparklePow, still); }
   if (twoLayer) {
-    let q2 = vec2f(q.x * 0.7986355 - q.y * 0.6018150, q.x * 0.6018150 + q.y * 0.7986355) / hSp + vec2f(0.37, 0.61);
-    out += dfGrainCell(q2, hSp, zEff, vis, min(rawLam * 0.50, 0.88), energyGain, tailGain, tSec * 1.07, su ^ 0x85ebca6bu, spread, sparklePow);
+    meanL += vis * energyGain * min(rawLam * 0.50, 0.88) * meanAmp * 0.7854 * rG * rG / (hSp * hSp);
+    if (sharp > 0.0) {
+      let q2 = vec2f(q.x * 0.7986355 - q.y * 0.6018150, q.x * 0.6018150 + q.y * 0.7986355) / hSp + vec2f(0.37, 0.61);
+      out += dfGrainCell(q2, hSp, zEff, vis, min(rawLam * 0.50, 0.88), energyGain, tailGain, tSec * 1.07, su ^ 0x85ebca6bu, spread, sparklePow, still);
+    }
   }
-  return out;
+  return out * sharp + vec2f(meanL * (1.0 - sharp), 0.0);
 }
 // Continuous two-layer curl-warped protoplasmic flow & alveolar foam: returns vec4f(strand, pocket, node, foamSepta).
 fn dfOrganicFlow(qDeep: vec2f, qCort: vec2f, sc: f32, su: u32, wXY: vec2f) -> vec4f {
@@ -44641,9 +44672,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "57565b76d8ab80d0") return;
+      if (localStorage.getItem(key) === "d60430b5c52a12ac") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "57565b76d8ab80d0");
+      if (res) localStorage.setItem(key, "d60430b5c52a12ac");
     } catch {
     }
   }

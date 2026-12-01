@@ -138,6 +138,12 @@ thick soft glow, which read as clay or plastic. So (the membrane and the dark bo
   table per plan at 8 and 18 pixels, calibrated by the render test; vsPoint packs it above the area it hands the
   fragment, `geom.y`, so no fragment switches on the plan). The light holds as cells resolve: within 15% of the distant
   sprite for every plan up to 18 px.
+- A cell's granules (`dfScatterCell`, the insides' micro-scatterers) are drawn only as large as draws cleanly: under
+  about a pixel's radius each, points many times as bright as their surroundings that a cell drifting across the pixel
+  grid lit and unlit every frame, a harsh glitter at middle zooms (2026-12-01). There they give way to the even glow
+  they average to (its light worked out from the granules' density, size and brightness: render.test's light holds), and
+  come in sharp as they grow to two pixels; the lattice is spaced at least 2 px, each granule as much brighter as there
+  are fewer of them, and one too small to resolve neither simmers nor twinkles.
 - A cell just resolved from its sprite is a bright ring round a dark middle, and gives its light back to its fill by 7 px
   a radius (`ring`, 2026-11-30: held to the insides, a mat at a middle zoom read dark inside bright rims, unlike its
   color from afar or up close; the user asked for the real color there). Up to then the line takes the body's light until
