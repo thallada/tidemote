@@ -109,6 +109,9 @@ const FLOOR_MS = 2;
 const REAL_WRAP = 4096;
 // the fastest the cells' own motion runs, in times real time (_animTick)
 const ANIM_RATE_MAX = 4;
+// the world units past a view's edge that are still moved in between steps (lerpApply): every bond, contact, bud and
+// partner drawn from what is in view reaches no further
+const LERP_MARGIN = 3;
 
 // The draw's view uniforms (struct View in DRAW_WGSL) into data (VIEW_BYTES): the view (cam, its size in pixels W × H,
 // dpr, the real time, the selected cell, whether cells show their insides, culled, splat, lit, split) and the world it shows
@@ -960,7 +963,7 @@ class Engine {
     b.sortedFull = d.createBuffer({ size: n * P_BYTES, usage: U.STORAGE });
     b.lerpEnd?.destroy();
     b.lerpEnd = d.createBuffer({ size: n * 8, usage: U.STORAGE });
-    b.lerpU ??= d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
+    b.lerpU ??= d.createBuffer({ size: 64, usage: U.UNIFORM | U.COPY_DST });
     this._lerpN = 0; this._lerpOk = false;
     b.sortedLite = d.createBuffer({ size: n * LITE_BYTES, usage: U.STORAGE });
     b.aux = d.createBuffer({ size: n * 8, usage: U.STORAGE });
@@ -2214,7 +2217,7 @@ class Engine {
   // the true positions back in place of those drawn in between steps, for what reads the world itself
   _lerpBack() {
     if (!this._lerpN) return;
-    const d = this.device, lu = new Uint32Array(8);
+    const d = this.device, lu = new Uint32Array(8);  // (lerpRestore reads only the count: the views are left as they were)
     lu[4] = this._lerpN;
     d.queue.writeBuffer(this.b.lerpU, 0, lu);
     const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
@@ -2565,9 +2568,14 @@ class Engine {
           ...(pipe === this.cpLerp ? [{ binding: 2, resource: { buffer: b.sortedFull } }] : []), { binding: 3, resource: { buffer: b.lerpEnd } }] });
         this._lerpBG = { parts: b.parts, apply: bg(this.cpLerp), back: bg(this.cpLerpBack) };
       }
-      const lu = new ArrayBuffer(32), lv = new Uint32Array(lu), lf = new Float32Array(lu);
+      const lu = new ArrayBuffer(64), lv = new Uint32Array(lu), lf = new Float32Array(lu);
       // (lv[4]: the count put back, before anything runs and, on a frame that begins a half, after its drawing; lf[5]: step dt for Hermite tangents)
       lv[0] = lerpN; lf[1] = Math.min(1, Math.max(0, this.lerp ?? 1)); lf[2] = this.grid[0]; lf[3] = this.grid[1]; lv[4] = this._lerpN || lerpN; lf[5] = this.dt || (1 / 60);
+      // the views moved in between steps (lerpApply): the main view (its size as last drawn; all of the world until then)
+      // and the close-up, LERP_MARGIN units more each way; the rest stays at its step's end
+      const lc = this.lastCam, m = LERP_MARGIN;
+      lf.set(lc ? [cam.x, cam.y, lc.w / (2 * cam.ppu) + m, lc.h / (2 * cam.ppu) + m] : [0, 0, 1e9, 1e9], 8);
+      lf.set(specimen?.target && !specimen.studio ? [specimen.cx, specimen.cy, specimen.w / (2 * specimen.ppu) + m, specimen.h / (2 * specimen.ppu) + m] : [0, 0, -1, -1], 12);
       d.queue.writeBuffer(b.lerpU, 0, lu);
     }
     if (this._lerpN) {

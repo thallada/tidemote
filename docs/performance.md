@@ -1034,6 +1034,14 @@ frame 5.4-5.8 -> 3.0-3.7 ms (p95 7.4 -> 4.2-5.6), full water unchanged; the cach
 Paused, the same moment: the two builds' pictures differ no more than one build's from itself (mean |d| 2.2-2.5 of 255,
 the sensor's noise).
 
+**Sub-tick drawing only where it is seen.** On a display over 70 Hz most frames fall between steps and `lerpApply`
+moves every particle part way along (and `lerpRestore` puts them all back before the next step): 1.6 ms a frame at 4M
+on the RTX 4070 Ti, 0.35 at 1M, whatever the view showed. Now only particles within `LERP_MARGIN` (3) units of the main
+view or the close-up are moved; the rest keep their step's end, their `endPos` marked so `lerpRestore` passes them by.
+Those passes: 4M 1.62 -> 0.62 ms, 1M 0.35 -> 0.12 ms (the remainder is reading each position to test it). The same
+moment held between two steps, drawn with the culling and without (`lastCam` cleared for a frame): identical to the
+pixel, where the control (the same moment at another fraction) differs.
+
 Also measured this night, no change kept:
 - `lifeWG` (the living kernels' workgroup size): 64 within 1% of 128, 256 10-35% slower (`senseMain` 3.4 -> 4.1-4.6 ms
   at 4M).

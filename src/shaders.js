@@ -5764,7 +5764,10 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
 // end in endPos and moves parts to P(alpha); lerpRestore puts the ends back before anything steps or reads the world.
 export const LERP_WGSL = /* wgsl */ `
 struct Particle { pos: vec2f, vel: vec2f, kind: u32, energy: f32, age: f32, id: u32, col: u32, info: u32 };
-struct LerpU { n: u32, alpha: f32, w: f32, h: f32, nBack: u32, dt: f32, p1: u32, p2: u32 };
+// (views: the main view's and the close-up's, each its center and half-extent in world units with a margin; a particle
+// outside both is left at its step's end, its endPos marked unmoved (x below 0), so lerpRestore leaves it be: a world of
+// 4M moved whole, to show a few thousand of it, cost 1.6 ms a frame on an RTX 4070 Ti)
+struct LerpU { n: u32, alpha: f32, w: f32, h: f32, nBack: u32, dt: f32, p1: u32, p2: u32, views: array<vec4f, 2> };
 @group(0) @binding(0) var<uniform> u: LerpU;
 @group(0) @binding(1) var<storage, read_write> parts: array<Particle>;
 @group(0) @binding(2) var<storage, read> start: array<Particle>;
@@ -5773,11 +5776,19 @@ struct LerpU { n: u32, alpha: f32, w: f32, h: f32, nBack: u32, dt: f32, p1: u32,
 fn lerpApply(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= u.n) { return; }
+  let end = parts[i].pos;
+  let world = vec2f(u.w, u.h);
+  var seen = false;
+  for (var k = 0u; k < 2u; k++) {
+    var o = end - u.views[k].xy;
+    o -= world * round(o / world);
+    seen = seen || all(abs(o) <= u.views[k].zw);
+  }
+  if (!seen) { endPos[i] = vec2f(-1.0); return; }
+  endPos[i] = end;
   let p = parts[i];
-  endPos[i] = p.pos;
   let q = start[i];
   if (q.id != p.id) { return; }
-  let world = vec2f(u.w, u.h);
   var disp = p.pos - q.pos;
   disp -= world * round(disp / world);
   // (a jump of a whole cell or more is a birth or a wrap, not motion)
@@ -5797,7 +5808,8 @@ fn lerpApply(@builtin(global_invocation_id) gid: vec3u) {
 fn lerpRestore(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (i >= u.nBack) { return; }
-  parts[i].pos = endPos[i];
+  let e = endPos[i];
+  if (e.x >= 0.0) { parts[i].pos = e; }
 }
 `;
 
