@@ -653,7 +653,6 @@ const JELLY_CLOCK = ${f(TEAR_CLOCK.slow)};
 // the clock's marks, in its counts: spilling (JELLY_RENT) till; the jelly drawn whole till, then withering till;
 // growing again from, whole (a wall) at
 const TEAR_SPILL = ${tearCount(TEAR_CLOCK.spill)}u;
-const TEAR_WHOLE = ${tearCount(TEAR_CLOCK.whole)}u;
 const TEAR_GONE = ${tearCount(TEAR_CLOCK.whole + DEFAULT_K.tearFade)}u;
 const TEAR_HEAL = ${Math.min(234, tearCount(DEFAULT_K.tearHeal))}u;
 const TEAR_HEALED = ${Math.min(254, tearCount(DEFAULT_K.tearHeal + 10))}u;
@@ -3444,13 +3443,6 @@ fn backAt(i: u32, k: u32, p: Particle, n1: u32, n2: u32) -> u32 {
   return select(c, NONE, c == n1 || c == n2);
 }
 
-// The bond's other end as seen from p (wrapped), or zero for none.
-fn bondTo(j: u32, p: Particle) -> vec2f {
-  if (j == NONE) { return vec2f(0.0); }
-  var d = sortedFull[j].pos - p.pos;
-  d -= sim.world * round(d / sim.world);
-  return d;
-}
 
 @compute @workgroup_size(LIFE_WG)
 fn bondBackMain(@builtin(global_invocation_id) gid: vec3u) {
@@ -5101,6 +5093,13 @@ fn keptSlot(id: u32) -> u32 {
   if (sway[b].id == id && sway[b].time == last) { return b; }
   return NONE;
 }
+// the slot holding a cell's record, whenever it was written, or NONE
+fn heldSlot(id: u32) -> u32 {
+  let n = arrayLength(&sway);
+  if (sway[id % n].id == id) { return id % n; }
+  let b = swaySlot2(id, n);
+  return select(NONE, b, sway[b].id == id);
+}
 var<workgroup> stale: atomic<u32>;
 // A cell's slot: the one holding its record; else the first, unless another cell holds that one (seen within half a
 // second of real time or two of sim time: a dead cell's record is read for its last moments, 1.6 s at most), then the
@@ -5129,13 +5128,7 @@ fn touchCarry(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index)
     // which without following the sorts would name whatever particles came to lie at their old places)
     let ghost = (q.kind == HUSK && q.age < WITHER_T * 1.6) || (q.kind == SILT && (q.info & 15u) == 3u && q.age < EATEN_GHOST_T);
     if (q.kind < FIRST_LIFE && !ghost) { continue; }
-    var slot = NONE;
-    if (!ghost) { slot = keptSlot(q.id); }
-    else {
-      let n = arrayLength(&sway);
-      let b = swaySlot2(q.id, n);
-      slot = select(select(NONE, b, sway[b].id == q.id), q.id % n, sway[q.id % n].id == q.id);
-    }
+    let slot = select(keptSlot(q.id), heldSlot(q.id), ghost);
     if (slot == NONE) { continue; }
     for (var c = 0u; c < TOUCH_N; c++) {
       let t = touch[slot * TOUCH_N + c];
@@ -5709,17 +5702,16 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
         var p0 = p.pos - world * floor(p.pos / world);
         // Inherit reference displacement from any bonded or nearby kin already tracked in sway
         let it = intent[i];
-        let sn = arrayLength(&sway);
         for (var k = 0u; k < 2u + TOUCH_N; k++) {
           let pj = select(best[k - 2u], select(it.w, it.z, k == 0u), k < 2u);
           if (pj == NONE) { if (k >= 2u) { break; } continue; }
           if (pj >= arrayLength(&parts)) { continue; }
           let qp = parts[pj];
           if (qp.kind != p.kind) { continue; }
-          let qa = qp.id % sn;
-          let qs = select(swaySlot2(qp.id, sn), qa, sway[qa].id == qp.id);
+          let qs = heldSlot(qp.id);
+          if (qs == NONE) { continue; }
           let qst = sway[qs];
-          if (qst.id == qp.id && qst.anchor.x <= -1.5) {
+          if (qst.anchor.x <= -1.5) {
             let qp0 = -qst.anchor - vec2f(2.0);
             var qd = qp.pos - qp0;
             qd -= world * round(qd / world);
@@ -6342,7 +6334,6 @@ fn bodyAspect(s: vec2f, swim: f32, pace: f32) -> f32 {
 }
 // Turning, the body curves along its path with two coupled bend modes (front & delayed rear -> organic S-wave
 // undulation during reversals); past the body, the curve runs on straight.
-fn bendShift(x: f32, bend: f32) -> f32 { return bend * abs(x) * min(abs(x), 1.0); }
 fn bendShift2(x: f32, b1: f32, b2: f32) -> f32 {
   let b = select(b1, mix(b1, b2, smoothstep(0.0, 0.85, -x)), x < 0.0);
   return b * abs(x) * min(abs(x), 1.0);
@@ -7721,11 +7712,7 @@ fn dfGrainCell(u: vec2f, hSp: f32, zEff: f32, vis: f32, keepLam: f32, energyGain
   let v2 = v * v; let v4 = v2 * v2; let v10 = v4 * v4 * v2;
   let tw = 1.0 + (1.0 - still) * sparklePow * v4 * 0.42 * dfTri(tSec * (0.45 + 0.85 * rx) + v * 3.7);
   let bell = w * w * w * vis * energyGain * tw;
-  // (the bright few, a long tail of the granules' light, shared out over all of them while they are too small to
-  // resolve: points of a pixel, each many times its neighbors, read as glitter; its mean, (6.8 tail + 8.5 sparkle) / 11,
-  // kept so the light holds)
-  let tailK = 6.8 * tailGain + 8.5 * sparklePow;
-  let bAmp = 0.56 + 0.82 * v + tailK * mix(v10, 1.0 / 11.0, 0.85 * still);
+  let bAmp = 0.56 + 0.82 * v + (6.8 * tailGain + 8.5 * sparklePow) * v10;
   let isBig = smoothstep(0.76, 0.94, v);
   return vec2f(bell * bAmp * (1.0 - isBig), bell * bAmp * isBig);
 }
@@ -7749,8 +7736,7 @@ fn dfScatterCell(q: vec2f, hWorld: f32, zWorld: f32, rPx: f32, rWorld: f32, lam:
   let zEff = max(zTrue, 0.75 / max(rPx, 1.0));
   // (a granule's light goes as its drawn radius squared, dfGrainCell's maxR: as it was drawn, against as it is now)
   let rOld = min(zTrue * 2.10, hBase * exp2(lodOld) * 0.25);
-  let rNew = min(zEff * 2.10, hBase * lodSc * 0.34);
-  let pxK = (rOld * rOld) / max(rNew * rNew, 1e-12);
+  let pxK = (rOld * rOld) / max(sqr(min(zEff * 2.10, hSp * 0.34)), 1e-12);
   let still = 1.0 - smoothstep(1.2, 3.5, zEff * rPx * 2.1);
   let vis = clamp((zBase * rPx * (1.0 + 0.28 * lodOld) - 0.12) / 0.34, 0.0, 1.0);
   if (vis <= 0.0) { return vec2f(0.0); }
@@ -7761,9 +7747,8 @@ fn dfScatterCell(q: vec2f, hWorld: f32, zWorld: f32, rPx: f32, rWorld: f32, lam:
   // they do not glitter: points of a pixel, many times as bright as what lies about them, lit and unlit as the cell
   // drifts across the pixel grid; they come in, sharp, as they grow to two pixels and more. Their mean: each granule's
   // light (its bell over its disc, pi R^2 / 4, by its mean amplitude) by how many there are a spacing squared.
-  let rPxG = min(zEff * 2.10, hSp * 0.34) * rPx;
-  let sharp = smoothstep(0.9, 2.2, rPxG);
   let rG = min(zEff * 2.10, hSp * 0.34);
+  let sharp = smoothstep(0.9, 2.2, rG * rPx);
   let meanAmp = 0.97 + (6.8 * tailGain + 8.5 * sparklePow) / 11.0;
   var meanL = vis * energyGain * keepLam * meanAmp * 0.7854 * rG * rG / (hSp * hSp);
   var out = vec2f(0.0);
