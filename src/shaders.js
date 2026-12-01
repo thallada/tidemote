@@ -7894,7 +7894,10 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let level = select(-1e3, x - t - (1.0 - i.tile.x) * 4.0, kin && i.tile.x > 0.0);
       if (level > plane) { plane = level; planeSoft = select(0.18, 0.05, kin); }
       cuts += 1.0;
-      if (kin && i.tile.x > 0.0) { fill = max(fill, smoothstep(0.15, 0.75, dot(toward, normal)) * smoothstep(1.15, 0.8, t)); }
+      // (a tissue's cell fills out toward a kin it presses on as far as it presses: by its push, which is nothing as the two
+      // part, so the fill eases away as they drift apart; by its wall's distance, it was whole up to the contact's last
+      // frame and gone the next)
+      if (kin && i.tile.x > 0.0) { fill = max(fill, smoothstep(0.15, 0.75, dot(toward, normal)) * smoothstep(0.0, 0.18, push)); }
     }
     own += squeezed * ((1.0 - i.tile.x) / swell);
     // Without the interior (INTERIOR false) a pixel's light is its coverage alone, and a pixel deep enough inside its
