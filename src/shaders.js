@@ -5371,9 +5371,11 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     }
 
     let simNow = bitcast<f32>(views.grid.w);
-    let g = genomes[p.kind];
+    // (the genome and the record read through pointers, field by field where used: copied whole, their 86 words were
+    // held through the whole of what follows, most of this kernel's registers on a phone)
+    let g = &genomes[p.kind];
     let radius = 0.085 * si;
-    var was = sway[slot];
+    let was = &sway[slot];
     var dt = now - was.time;
     if (dt < 0.0) { dt += SIM_WRAP; } // real time reaches the GPU modulo SIM_WRAP too
 
@@ -5573,7 +5575,7 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       if (j == NONE) { break; }
       let q = parts[j];
       if (q.kind < FIRST_LIFE) { continue; }
-      if (q.kind == p.kind || budKin(g, genomes[q.kind])) { if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; } }
+      if (q.kind == p.kind || budKin(*g, genomes[q.kind])) { if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; } }
       else if (stranger == NONE) { stranger = j; }
     }
     if (same) {

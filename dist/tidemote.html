@@ -7720,9 +7720,11 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     }
 
     let simNow = bitcast<f32>(views.grid.w);
-    let g = genomes[p.kind];
+    // (the genome and the record read through pointers, field by field where used: copied whole, their 86 words were
+    // held through the whole of what follows, most of this kernel's registers on a phone)
+    let g = &genomes[p.kind];
     let radius = 0.085 * si;
-    var was = sway[slot];
+    let was = &sway[slot];
     var dt = now - was.time;
     if (dt < 0.0) { dt += SIM_WRAP; } // real time reaches the GPU modulo SIM_WRAP too
 
@@ -7922,7 +7924,7 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       if (j == NONE) { break; }
       let q = parts[j];
       if (q.kind < FIRST_LIFE) { continue; }
-      if (q.kind == p.kind || budKin(g, genomes[q.kind])) { if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; } }
+      if (q.kind == p.kind || budKin(*g, genomes[q.kind])) { if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; } }
       else if (stranger == NONE) { stranger = j; }
     }
     if (same) {
@@ -44704,9 +44706,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "2daddbb941315ba3") return;
+      if (localStorage.getItem(key) === "445f8b7672029359") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "2daddbb941315ba3");
+      if (res) localStorage.setItem(key, "445f8b7672029359");
     } catch {
     }
   }
