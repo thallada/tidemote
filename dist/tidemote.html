@@ -22935,6 +22935,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var REAL_WRAP = 4096;
   var ANIM_RATE_MAX = 4;
   var LERP_MARGIN = 3;
+  var LERP_PX = 1 / 8;
   function viewWords(data, K2, { cam, W: W3, H: H3, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w) {
     const ppu = cam.ppu;
     const pointSize = Math.max(1.1 * dpr, 0.085 * ppu);
@@ -25659,7 +25660,7 @@ ${e.message}` : String(e?.message || e));
       };
       const enc = d.createCommandEncoder();
       const prof = this.passProfile ? this._profileEncoder(enc) : null;
-      const lerpN = this.lerp != null && this._lerpOk && target2 && (hold == null || hold) && N > 0 ? N : 0;
+      const lerpN = this.lerp != null && this._lerpOk && target2 && (hold == null || hold) && N > 0 && cam.ppu * (this.dt || 1 / 60) >= LERP_PX ? N : 0;
       if (this._lerpN || lerpN) {
         if (this._lerpBG?.parts !== b.parts) {
           const bg = (pipe2) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [
@@ -44712,9 +44713,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "d9871075035a2e2b") return;
+      if (localStorage.getItem(key) === "daf63fbfe1a10b5f") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "d9871075035a2e2b");
+      if (res) localStorage.setItem(key, "daf63fbfe1a10b5f");
     } catch {
     }
   }

@@ -1046,6 +1046,10 @@ view or the close-up are moved; the rest keep their step's end, their `endPos` m
 Those passes: 4M 1.62 -> 0.62 ms, 1M 0.35 -> 0.12 ms (the remainder is reading each position to test it). The same
 moment held between two steps, drawn with the culling and without (`lastCam` cleared for a frame): identical to the
 pixel, where the control (the same moment at another fraction) differs.
+And where a step's motion is under a fraction of a pixel (`cam.ppu * dt` below `LERP_PX`, 1/8: a large world seen
+whole, about 7.5 pixels a unit at 1x) frames between steps draw the step's end: the 99.9th percentile of particles'
+speeds in a grown 1M world is 0.41 units/s, the fastest 2.2, so they move 0.05 and 0.28 px a step there (half that at
+most between). The 4M world at fit: the frame's GPU 12.8 -> 9.3 ms (76 -> 93 fps at 146 Hz).
 
 **The night's sum** (RTX 4070 Ti, 2560 x 1440, 1x, uncapped at 146 Hz, ABBA two rounds; `d171109` against `ee78dee`):
 the 1M world in its own low water (level 0.99) 4.6-5.7 -> 2.4-3.8 ms of GPU a frame at fit, 40, 150 and 400 pixels a

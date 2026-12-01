@@ -112,6 +112,9 @@ const ANIM_RATE_MAX = 4;
 // the world units past a view's edge that are still moved in between steps (lerpApply): every bond, contact, bud and
 // partner drawn from what is in view reaches no further
 const LERP_MARGIN = 3;
+// pixels a world unit times a step's seconds below which frames between steps draw the step's end: there the 99.9th
+// percentile of particles' speeds (0.4 units/s) moves 0.05 px a step, the fastest (2.2) under 0.3
+const LERP_PX = 1 / 8;
 
 // The draw's view uniforms (struct View in DRAW_WGSL) into data (VIEW_BYTES): the view (cam, its size in pixels W × H,
 // dpr, the real time, the selected cell, whether cells show their insides, culled, splat, lit, split) and the world it shows
@@ -2561,7 +2564,9 @@ class Engine {
     const prof = this.passProfile ? this._profileEncoder(enc) : null;
     // the ends a frame drawn in between steps moved back, put back before anything else runs;
     // this frame's own blend is decided now, so one uniform write serves both
-    const lerpN = this.lerp != null && this._lerpOk && target && (hold == null || hold) && N > 0 ? N : 0;
+    // (not where a step's motion is a fraction of a pixel: a whole large world in view moved part way along cost a 4M world
+    // 1.7 ms a frame for no difference seen, LERP_PX)
+    const lerpN = this.lerp != null && this._lerpOk && target && (hold == null || hold) && N > 0 && cam.ppu * (this.dt || 1 / 60) >= LERP_PX ? N : 0;
     if (this._lerpN || lerpN) {
       if (this._lerpBG?.parts !== b.parts) {
         const bg = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
