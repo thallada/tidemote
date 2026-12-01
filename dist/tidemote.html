@@ -7986,22 +7986,56 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     if (born) {
       var mother = NONE;
       var kinFound = false;
+      // (seen budding a moment ago, its mother is the one of its kind it touches that its shift points to, not whichever
+      // is nearest this frame: a newborn among several of its kind was drawn budding from one, then another)
+      let wasBud = same && recent && (was.look & LOOK_BORN) != 0u;
+      let wasShift = unpack2x16float(was.shift);
+      var fit = 1e9;
       for (var c = 0u; c < TOUCH_N; c++) {
         let j = best[c];
         if (j == NONE) { break; }
         let m = parts[j];
         if (m.kind < FIRST_LIFE || ((m.info & 15u) == 9u && m.age < p.age)) { continue; }
-        if (m.kind == p.kind) { kinFound = true; mother = j; break; }
-        if (mother == NONE && genomes[m.kind].serial == g.parent) { mother = j; }
+        if (m.kind == p.kind) {
+          var dm = m.pos - p.pos;
+          dm -= world * round(dm / world);
+          let e = select(f32(c), 1.0 - dot(dirz(dm), dirz(wasShift)) + f32(c) * 1e-4, wasBud && dot(wasShift, wasShift) > 1e-8);
+          if (!kinFound || e < fit) { mother = j; fit = e; }
+          kinFound = true;
+          if (!wasBud) { break; }
+          continue;
+        }
+        if (!kinFound && mother == NONE && genomes[m.kind].serial == g.parent) { mother = j; }
       }
+      // and first among its contacts, so vsPoint's neck (the first of its kind it finds) joins it to the same cell
+      if (mother != NONE) {
+        let base = slot * TOUCH_N;
+        for (var c = 1u; c < TOUCH_N; c++) {
+          let t = touch[base + c];
+          if (t != NONE && (t & TOUCH_IDX) == mother) { touch[base + c] = touch[base]; touch[base] = t; break; }
+        }
+      }
+      var shiftT = vec2f(0.0);
+      var haveT = false;
       if (mother != NONE) {
         let m = parts[mother];
         var d = m.pos - p.pos;
         d -= world * round(d / world);
         let dist = length(d);
         let inner = 0.7 * 0.085 * drawnSize(m);
-        if (dist > inner && dist < 4.0 * radius + 2.0 * inner) { shift = d / dist * (dist - inner) * (1.0 - budGrowth(p.age, bDur)); }
+        if (dist > inner && dist < 4.0 * radius + 2.0 * inner) { shiftT = d / dist * (dist - inner) * (1.0 - budGrowth(p.age, bDur)); haveT = true; }
         if (!same && !kinFound && cause == 9u) { novel = true; }
+      }
+      shift = shiftT;
+      // Seen budding a moment ago: its shift carries on rather than jumping. A frame that finds no mother keeps the shift
+      // it had, shrinking as the bud grows (it was set to nothing, and the newborn snapped out to where it lies and back);
+      // a mother found anew (the nearest of its kind it touches is another) is eased to over 0.06 s of the motion's clock
+      if (same && recent && (was.look & LOOK_BORN) != 0u) {
+        let grown = 1.0 - budGrowth(p.age, bDur);
+        let before = 1.0 - budGrowth(max(p.age - sdt, 0.0), bDur);
+        let held = unpack2x16float(was.shift) * clamp(grown / max(before, 1e-3), 0.0, 1.0);
+        let dtS = min(dt * bitcast<f32>(views.count[0].z), 0.5);
+        shift = mix(held, select(held, shiftT, haveT), 1.0 - exp(-dtS / 0.06));
       }
     }
     let look = p.kind | (roleOf(p.info) << 10u) | select(0u, LOOK_BORN, born) | (biteAt << 13u) | select(0u, LOOK_NOVEL, novel);
@@ -8785,13 +8819,33 @@ fn actLungeOffset(p: Particle, st: Sway) -> vec2f {
     let dTo = wrapd(st.actTarget - p.pos);
     let dist = length(dTo);
     if (dist < 1e-4 || dist > 0.75) { return vec2f(0.0); }
+    // (let go as its predator nears the reach, 0.75, rather than at it)
+    let reachK = 1.0 - smoothstep(0.6, 0.75, dist);
     if (mode == 5u) {
       let s = smoothstep(0.05, 0.68, u);
-      return dTo * (s * s * (3.0 - 2.0 * s) * 0.92);
+      return dTo * (s * s * (3.0 - 2.0 * s) * 0.92 * reachK);
     }
-    return dTo * (0.20 * smoothstep(0.0, 0.62, u));
+    return dTo * (0.20 * smoothstep(0.0, 0.62, u) * reachK);
   }
   return vec2f(0.0);
+}
+// A dead cell's ghost starts where the living cell was drawn (its follow-through, a lunge it was in, a bud's shift, all
+// held in its record as they were when it died, which no gathering writes after) and eases to where it lies over
+// DEATH_EASE sim seconds: drawn at its place at once, it jumped as it died (a cell killed mid-lunge by up to 1.5 radii)
+const DEATH_EASE = 0.35;
+fn deathOffset(p: Particle, st: Sway) -> vec2f {
+  let ease = 1.0 - smoothstep(0.0, DEATH_EASE, p.age);
+  if (ease <= 0.0) { return vec2f(0.0); }
+  var off = unpack2x16float(st.visOff);
+  let m = st.actInfo & 15u;
+  let aT = unpack2x16float(st.actTime);
+  let k = st.look & 1023u;
+  if (m >= 1u && m <= 4u && aT.y > 0.01 && aT.x < aT.y) {
+    let myR = 0.085 * genomes[k].size * (1.0 - 0.12 * f32((st.look >> 10u) & 3u));
+    off += actLungeStep(m, clamp(aT.x / aT.y, 0.0, 1.0), wrapd(st.actTarget - p.pos), myR, f32((st.actInfo >> 12u) & 255u) / 255.0 * 0.4);
+  }
+  if ((st.look & LOOK_BORN) != 0u) { off += unpack2x16float(st.shift); }
+  return off * ease;
 }
 // where a cell is drawn: a newborn buds from its mother's side, plus smooth visual follow-through & interaction lunge
 fn drawnPos(p: Particle) -> vec2f {
@@ -8799,12 +8853,14 @@ fn drawnPos(p: Particle) -> vec2f {
     let st = swayOf(p);
     if (st.id == p.id) {
       var pos = p.pos + unpack2x16float(st.visOff) + actLungeOffset(p, st);
-      if ((p.info & 15u) == 9u && p.age < birthDur(p.id) && (st.look & LOOK_BORN) != 0u) { pos += unpack2x16float(st.shift); }
+      // (a bud's shift, let go over the last of its budding rather than at its end)
+      let bd = birthDur(p.id);
+      if ((p.info & 15u) == 9u && p.age < bd && (st.look & LOOK_BORN) != 0u) { pos += unpack2x16float(st.shift) * (1.0 - smoothstep(0.85, 1.0, p.age / bd)); }
       return pos;
     }
-  } else if (p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) == 3u) {
+  } else if (p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) {
     let st = swayAt(p.id);
-    if (st.id == p.id) { return p.pos + actLungeOffset(p, st); }
+    if (st.id == p.id && (st.look & 1023u) >= FIRST_LIFE) { return p.pos + deathOffset(p, st) + actLungeOffset(p, st); }
   }
   return p.pos;
 }
@@ -44472,9 +44528,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "182f7f761f60e61c") return;
+      if (localStorage.getItem(key) === "2c78c0526b779ae3") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "182f7f761f60e61c");
+      if (res) localStorage.setItem(key, "2c78c0526b779ae3");
     } catch {
     }
   }
