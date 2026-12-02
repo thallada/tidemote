@@ -49,7 +49,11 @@ releases: its channels are public downloads, so whatever is pushed is what playe
   headless platform loses the page's GPU instance at the first frame). Windows' runner, a Hyper-V VM with
   the Microsoft Basic Render Driver, is on Chromium's GPU blocklist, so WebGPU there needs
   `--ignore-gpu-blocklist` and `--use-webgpu-adapter=swiftshader`: past the blocklist WebGPU would take
-  D3D12's WARP, which hangs the GPU process on the world's shaders. On these software GPUs a frame takes
+  D3D12's WARP, which hangs the GPU process on the world's shaders. Both run without Chromium's GPU
+  watchdog (`--disable-gpu-watchdog`): SwiftShader on a 4-core runner can keep the GPU process's main thread
+  busy past its timeout once the world runs, and the watchdog then ends the process (`abnormal-exit`, exit
+  code 2, Chromium's `RESULT_CODE_HUNG`), which failed about half of Linux's Quit checks (the page loses its
+  device and its error screen covers the menu). On these software GPUs a frame takes
   about a second, so the Quit check takes minutes, and keeping a world takes about 40 s, longer than the
   30 s a closed window waits for the page (`TIDEMOTE_CLOSE_WAIT_MS` lengthens it for the check). Each OS's
   result is a line

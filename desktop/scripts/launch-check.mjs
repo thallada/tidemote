@@ -12,7 +12,10 @@
 // On Linux it runs on the X server in DISPLAY (the workflow's xvfb-run) and without Chromium's sandbox (an unpacked
 // build's chrome-sandbox is not setuid root). Ozone's headless platform, used when there is no DISPLAY, has no shared
 // images for a WebGPU canvas: its first frame drops the page's GPU instance. A world that steps must also still
-// answer a GPU readback (gpuAlive), since a lost device leaves its clock running.
+// answer a GPU readback (gpuAlive), since a lost device leaves its clock running. Both software GPUs (Linux, Windows)
+// run without Chromium's GPU watchdog: on a 4-core runner SwiftShader can hold the GPU process's main thread past
+// the watchdog's timeout while the world runs and its lazy pipelines compile, and the watchdog then ends the process
+// (child-process-gone: abnormal-exit, exit code 2, Chromium's RESULT_CODE_HUNG), losing the page's device mid-check.
 import { _electron } from 'playwright-core';
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -34,8 +37,8 @@ await mkdir(out, { recursive: true });
 // blocklist WebGPU would take D3D12's WARP, which hangs the GPU process on the world's shaders, so SwiftShader, as
 // Linux's runner has)
 const base = ['--windowed', '--enable-unsafe-swiftshader',
-  ...(process.platform === 'linux' ? [`--ozone-platform=${process.env.DISPLAY ? 'x11' : 'headless'}`, '--no-sandbox'] : []),
-  ...(process.platform === 'win32' ? ['--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'] : [])];
+  ...(process.platform === 'linux' ? [`--ozone-platform=${process.env.DISPLAY ? 'x11' : 'headless'}`, '--no-sandbox', '--disable-gpu-watchdog'] : []),
+  ...(process.platform === 'win32' ? ['--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader', '--disable-gpu-watchdog'] : [])];
 const gha = !!process.env.GITHUB_ACTIONS;
 // Chromium's child processes that die while the app runs (the GPU's above all), into list
 async function watchGone(app, list) {
