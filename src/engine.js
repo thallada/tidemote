@@ -1846,7 +1846,7 @@ class Engine {
 
   // The sea for the post pass, into pd from 92: how strongly its slope shades the view, how far below it lie the focal
   // plane its slope bends the view of and the plane it focuses the lamp's light onto (units), all as high as the sea
-  // (a share of a storm's in calm water: seaTune.calm); and each cascade's patch, how far it carries the water toward
+  // (calm water's a share of the setting's height, seaTune.calm, a full storm's seaTune.storm); and each cascade's patch, how far it carries the water toward
   // its crests (a storm's choppy waves, none in calm water's gentle swell), and whether it holds any waves (a cascade
   // whose band lies past the damping holds next to none).
   _bloom() { return this.settings.bloom * this.fxFade.bloom; }
@@ -1880,10 +1880,10 @@ class Engine {
   _seaPost(pd) {
     pd.fill(0, 92);
     if (!this._seaOn) return;
-    const t = this.seaTune, r = this.seaRough, a = (t.calm + (1 - t.calm) * r) * t.height * this.fxFade.sea;
+    const t = this.seaTune, r = this.seaRough, a = (t.calm * t.height * (1 - r) + t.storm * r) * this.fxFade.sea;
     pd[92] = t.tilt * a; pd[93] = t.refract * a; pd[94] = this._seaShown() ? 1 : 0; pd[95] = t.caustic * a;
     const kc = (2 * Math.PI) / this.seaSpec.lmin;
-    seaLayout(this.grid, this.seaSpec).forEach((c, i) => pd.set([c.L[0], c.L[1], t.chop * r * t.height * this.fxFade.sea, c.k0 < 2.5 * kc ? 1 : 0], 96 + i * 4));
+    seaLayout(this.grid, this.seaSpec).forEach((c, i) => pd.set([c.L[0], c.L[1], t.chop * r * t.storm * this.fxFade.sea, c.k0 < 2.5 * kc ? 1 : 0], 96 + i * 4));
     // how the caustics' focus is softened and capped, and what is drawn (seaTune.view); and the composite reads the
     // sea from its field (seaFieldMain, a point every 4 pixels) where the shortest waves left (lmin, damped past it:
     // the light's focus, from the surface's curvature, holds them to about half of it) span 128 pixels or more,

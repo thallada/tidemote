@@ -223,7 +223,7 @@ Chrome reports its adapter's vendor (`img-tec`) but neither architecture nor des
   0.5, 1 or 2 s. On the Pixel 11 the sea goes to half and quarter rate before the resolution falls; on an RTX 4070 Ti,
   where the dressing costs next to nothing, only the resolution would. A climb that is late again within 6 s is held
   (`perf.hold`). An emergency (`overload`: three frames over max(50 ms, 3 frames)) takes every free knob to its floor
-  and the scale down at once, held for a minute, but never at fast speeds (their steps are planned to a budget,
+  and the scale down at once (never below Auto lowest), held for a minute, but never at fast speeds (their steps are planned to a budget,
   `fastCost`) or in a world's first 2 s (its loading). The sea is no longer turned while paused, on any device. Leaving
   out `contactGather` up close (3.3 ms) was tried and dropped: crowded cells lost the walls their tissue fills out to
   and showed their bare body plans.
@@ -1272,9 +1272,19 @@ The weakest GPU at hand (Android 12, Chrome, 393×786 CSS pixels at 2.75). Chrom
   which grows with life (4 ms a tick at 700 living, about 22 at 3900, 64 neighbors), and heat: the phone went from
   thermal state 0 to 3 within two minutes of load, and everything slows hot. More frames there would take a simpler
   simulation, not cheaper dressing.
-- **The emergency's last rung.** With every Auto knob at its floor, a further emergency takes the render scale a step
-  below its floor, to a quarter at most: a soft view rather than a lost device. Cells drawn as their distant sprites
+- **The emergency's last rung** (removed 2026-12: it overrode the viewer's Auto lowest, misfired with another program
+  busy on the GPU, and was never shown to save a device). With every Auto knob at its floor, a further emergency took
+  the render scale a step below its floor, to a quarter at most. Cells drawn as their distant sprites
   past that were tried and dropped: a sprite keeps its world size, so up close it fills as much as the cell.
+- **Stutters** (2026-12). Frames on time on average still skipped now and then (a frame a second or two missed), and
+  a long pan showed each as a jump; the judge, by the mean interval, never saw them. A hitch is now a frame over half
+  an interval late (and over 8 ms), a window with 3 of them stutters, and two such windows in a row ease a step
+  (effects and resolution before the frame rate: `jerky` skips `slowerFirst`), only while the page's own work, the
+  GPU's or the script's, fills over 60% of the frame (`tuner.js` `BUSY`). With room to spare the skips are another
+  program's (a recorder, the compositor): nothing is eased and the readout's Adapting says so. A stuttering window is
+  never on time, so nothing climbs back into them. The camera moves by a drawn frame's time (it took the time since
+  the last animation frame, so at 30 fps the auto camera ran at half speed), at most 1.3 times the median of the last
+  15 frames' (`steadyDt`): a late frame shows a frame held rather than a hold and then a jump.
 - **The frame target flipped on a 150 Hz display.** The aim (60) is rounded to whole display frames, and a display near
   150 Hz sits on the edge between every second frame and every third (2.5): the interval measured there, 6.6 to 7 ms
   with the load, flipped the target between 75 fps and 50, and the adaptation, judging frames against a target that

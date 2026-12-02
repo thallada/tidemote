@@ -14797,7 +14797,6 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let effSwim = g.swim * (1.0 - clamp(g.photo, 0.0, 1.0));
     if (effSwim <= 0.22 || g.photo > 0.55 || g.advect < 0.35) { continue; }
     let cause = p.info & 15u;
-    if (cause == CYST) { continue; }
     let size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
     if (size * fu.weather.w < 6.5) { continue; }
     // Bonded colony/tissue cells (and tree/tail stalks) do not trail flagella; only free-swimming individuals do
@@ -14815,13 +14814,16 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     if ((spHash % 10u) < 3u || (amoeboidShape && effSwim < 0.85)) { continue; }
     let st = flagSwayAt(p.id);
     let hasSt = st.id == p.id && abs(fract((rt - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
-    let sleep = select(0.0, unpack2x16float(st.sleep).x, hasSt);
-    if (sleep > 0.92) { continue; }
+    // a cell going dormant folds its flagellum in as it curls up (the sleep its record eases over SLEEP_T: shorter,
+    // coiled against the body, gone only once folded), and unfolds it waking; a cyst with no record has none
+    let sleep = select(select(0.0, 1.0, cause == CYST), unpack2x16float(st.sleep).x, hasSt);
+    if (sleep > 0.95) { continue; }
+    let fold = smoothstep(0.0, 0.9, sleep);
 
     let radius = 0.085 * size;
     let seed = renderHash(p.id);
     let spLen = 1.10 + 0.85 * (f32(spHash & 0xffffu) * (1.0 / 65536.0)) + 0.32 * min(effSwim, 1.2);
-    let segLen = radius * spLen * 0.2; // 5 segments -> 6 nodes
+    let segLen = radius * spLen * 0.2 * (1.0 - 0.85 * fold); // 5 segments -> 6 nodes
     let vel = select(p.vel, unpack2x16float(st.vel), hasSt);
     let face = select(dirz(vel), dirz(unpack2x16float(st.face)), hasSt);
     let dir = select(vec2f(cos(seed * TAU), sin(seed * TAU)), face, dot(face, face) > 1e-6);
@@ -14915,10 +14917,11 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
           let swirlDir = select(-1.0, 1.0, fract(seed * 13.7) > 0.5);
           let restCurl = (1.0 - effort) * (0.34 * swirlDir * (0.4 + 0.6 * u) * sin(subT * (0.75 + 0.45 * seed) + seed * 19.0 + fk * 0.55)
             + 0.22 * cos(subT * 0.55 - fk * 0.9 + seed * 31.0));
-          let targetAng = prevAng + targetKappa + restCurl;
+          // (folding in: each joint bends one way, so the shortening flagellum coils against the body)
+          let targetAng = prevAng + targetKappa + restCurl * (1.0 - fold) + fold * 0.85 * swirlDir;
           var dAng = targetAng - curAng;
           dAng -= TAU * round(dAng / TAU);
-          let stiff = select(mix(2.6, 22.0, effort), mix(4.8, 28.0, effort), k == 1u);
+          let stiff = select(mix(2.6, 22.0, effort), mix(4.8, 28.0, effort), k == 1u) + 10.0 * fold;
           let newAng = curAng + dAng * min(1.0, stiff * hs);
           nodes[k] = nodes[k - 1u] + vec2f(cos(newAng), sin(newAng)) * segLen;
           prevAng = newAng;
@@ -14942,7 +14945,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 
     // Emit 1 or 2 flagellum ribbons for rendering (twin flagella on ~28% of active flagellate species)
     let twin = (spHash % 7u) < 2u && effSwim > 0.48;
-    let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - sleep);
+    let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - smoothstep(0.7, 0.95, sleep));
     let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), 0u);
     if (twin) {
       let at = atomicAdd(&flagArgs[1], 2u);

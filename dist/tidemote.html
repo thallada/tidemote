@@ -754,8 +754,6 @@ body.set-grabbing, body.set-grabbing * { cursor: var(--grab-cursor) !important; 
 .opt .segs:has(.auto-pick) .auto-now { display: none; }
 .opt .chip.auto-pick:not([aria-pressed="true"]) { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--sun) 60%, transparent); }
 /* Auto below its own lowest (the render scale's emergency step when the GPU is overloaded): red, not the sun's */
-.opt .chip.auto-pick.auto-sos:not([aria-pressed="true"]) { box-shadow: inset 0 -2px 0 var(--hot); }
-.opt .auto-now.auto-sos { color: var(--hot); }
 .hot-btn { border-color: var(--hot); color: var(--ink); background: rgba(255, 95, 58, 0.14); justify-self: start; }
 .hot-btn:hover { background: rgba(255, 95, 58, 0.26); border-color: var(--hot); }
 /* a button that is a row's value (Start a new world with ...) may wrap: it grows, padded, rather than crowd its lines */
@@ -17118,7 +17116,6 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let effSwim = g.swim * (1.0 - clamp(g.photo, 0.0, 1.0));
     if (effSwim <= 0.22 || g.photo > 0.55 || g.advect < 0.35) { continue; }
     let cause = p.info & 15u;
-    if (cause == CYST) { continue; }
     let size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
     if (size * fu.weather.w < 6.5) { continue; }
     // Bonded colony/tissue cells (and tree/tail stalks) do not trail flagella; only free-swimming individuals do
@@ -17136,13 +17133,16 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     if ((spHash % 10u) < 3u || (amoeboidShape && effSwim < 0.85)) { continue; }
     let st = flagSwayAt(p.id);
     let hasSt = st.id == p.id && abs(fract((rt - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
-    let sleep = select(0.0, unpack2x16float(st.sleep).x, hasSt);
-    if (sleep > 0.92) { continue; }
+    // a cell going dormant folds its flagellum in as it curls up (the sleep its record eases over SLEEP_T: shorter,
+    // coiled against the body, gone only once folded), and unfolds it waking; a cyst with no record has none
+    let sleep = select(select(0.0, 1.0, cause == CYST), unpack2x16float(st.sleep).x, hasSt);
+    if (sleep > 0.95) { continue; }
+    let fold = smoothstep(0.0, 0.9, sleep);
 
     let radius = 0.085 * size;
     let seed = renderHash(p.id);
     let spLen = 1.10 + 0.85 * (f32(spHash & 0xffffu) * (1.0 / 65536.0)) + 0.32 * min(effSwim, 1.2);
-    let segLen = radius * spLen * 0.2; // 5 segments -> 6 nodes
+    let segLen = radius * spLen * 0.2 * (1.0 - 0.85 * fold); // 5 segments -> 6 nodes
     let vel = select(p.vel, unpack2x16float(st.vel), hasSt);
     let face = select(dirz(vel), dirz(unpack2x16float(st.face)), hasSt);
     let dir = select(vec2f(cos(seed * TAU), sin(seed * TAU)), face, dot(face, face) > 1e-6);
@@ -17236,10 +17236,11 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
           let swirlDir = select(-1.0, 1.0, fract(seed * 13.7) > 0.5);
           let restCurl = (1.0 - effort) * (0.34 * swirlDir * (0.4 + 0.6 * u) * sin(subT * (0.75 + 0.45 * seed) + seed * 19.0 + fk * 0.55)
             + 0.22 * cos(subT * 0.55 - fk * 0.9 + seed * 31.0));
-          let targetAng = prevAng + targetKappa + restCurl;
+          // (folding in: each joint bends one way, so the shortening flagellum coils against the body)
+          let targetAng = prevAng + targetKappa + restCurl * (1.0 - fold) + fold * 0.85 * swirlDir;
           var dAng = targetAng - curAng;
           dAng -= TAU * round(dAng / TAU);
-          let stiff = select(mix(2.6, 22.0, effort), mix(4.8, 28.0, effort), k == 1u);
+          let stiff = select(mix(2.6, 22.0, effort), mix(4.8, 28.0, effort), k == 1u) + 10.0 * fold;
           let newAng = curAng + dAng * min(1.0, stiff * hs);
           nodes[k] = nodes[k - 1u] + vec2f(cos(newAng), sin(newAng)) * segLen;
           prevAng = newAng;
@@ -17263,7 +17264,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 
     // Emit 1 or 2 flagellum ribbons for rendering (twin flagella on ~28% of active flagellate species)
     let twin = (spHash % 7u) < 2u && effSwim > 0.48;
-    let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - sleep);
+    let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - smoothstep(0.7, 0.95, sleep));
     let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), 0u);
     if (twin) {
       let at = atomicAdd(&flagArgs[1], 2u);
@@ -22720,6 +22721,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       Tp: P2.Tp,
       beta: P2.beta,
       height: 1,
+      storm: 1,
       tilt: 0.25,
       refract: 1.5,
       caustic: 3.5,
@@ -24849,7 +24851,7 @@ ${e.message}` : String(e?.message || e));
     }
     // The sea for the post pass, into pd from 92: how strongly its slope shades the view, how far below it lie the focal
     // plane its slope bends the view of and the plane it focuses the lamp's light onto (units), all as high as the sea
-    // (a share of a storm's in calm water: seaTune.calm); and each cascade's patch, how far it carries the water toward
+    // (calm water's a share of the setting's height, seaTune.calm, a full storm's seaTune.storm); and each cascade's patch, how far it carries the water toward
     // its crests (a storm's choppy waves, none in calm water's gentle swell), and whether it holds any waves (a cascade
     // whose band lies past the damping holds next to none).
     _bloom() {
@@ -24895,13 +24897,13 @@ ${e.message}` : String(e?.message || e));
     _seaPost(pd) {
       pd.fill(0, 92);
       if (!this._seaOn) return;
-      const t = this.seaTune, r = this.seaRough, a = (t.calm + (1 - t.calm) * r) * t.height * this.fxFade.sea;
+      const t = this.seaTune, r = this.seaRough, a = (t.calm * t.height * (1 - r) + t.storm * r) * this.fxFade.sea;
       pd[92] = t.tilt * a;
       pd[93] = t.refract * a;
       pd[94] = this._seaShown() ? 1 : 0;
       pd[95] = t.caustic * a;
       const kc = 2 * Math.PI / this.seaSpec.lmin;
-      seaLayout(this.grid, this.seaSpec).forEach((c, i) => pd.set([c.L[0], c.L[1], t.chop * r * t.height * this.fxFade.sea, c.k0 < 2.5 * kc ? 1 : 0], 96 + i * 4));
+      seaLayout(this.grid, this.seaSpec).forEach((c, i) => pd.set([c.L[0], c.L[1], t.chop * r * t.storm * this.fxFade.sea, c.k0 < 2.5 * kc ? 1 : 0], 96 + i * 4));
       this._seaField = this.seaSpec.lmin * pd[7] >= 128;
       pd.set([t.lightSoft, t.lightCap, t.view, this._seaField ? 1 : 0], 96 + 4 * SEA_CASCADES);
       pd[100 + 4 * SEA_CASCADES] = a / (this._seaHrms || 1);
@@ -28497,7 +28499,7 @@ ${e.message}` : String(e?.message || e));
     saves: tr("gloss.saves", "{app, select,desktop {A save records the whole world: every particle, each species with its name and lineage, the chronicle, the history, and the climate’s eras. Saves are files on this computer, and are synced to Steam Cloud when connected. Download saves to open them on another device.}other {A save records the whole world: every particle, each species with its name and lineage, the chronicle, the history, and the climate’s eras. Saves live in this browser’s storage, which clearing site data erases; download saves to keep them safe or to open them on another device.}}", { app: globalThis.tidemoteDesktop ? "desktop" : "web" }),
     profile: tr("gloss.profile", "Times three seconds of frames on the GPU and one simulation step, and copies the result with this device’s details. This is a shareable report on how the simulation runs on this device."),
     worldfps: tr("gloss.worldfps", "How many times a second the world itself is redrawn. Normally this equals the target frame rate. At Max, the maximum simulation speed, it is redrawn about 30 times a second so more GPU time can be reserved for simulation steps. The camera, the loupe, and the UI panels always keep the full frame rate."),
-    adapting: tr("gloss.adapting", "The simulation may reduce render quality if it is unable to maintain full quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), or the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then). With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. Adaptation will gradually restore quality if conditions improve, returning to 60 fps last."),
+    adapting: tr("gloss.adapting", "The simulation may reduce render quality if it is unable to maintain full quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then), or frames skipped now and then while the page’s own work fills most of each frame (eased a step at a time, effects and resolution before the frame rate). Frames skipped while the page has work to spare are another app’s doing, which lowering quality here would not prevent: the reason then says so, and nothing is lowered. With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. Adaptation will gradually restore quality if conditions improve, returning to 60 fps last."),
     renderres: tr("gloss.renderres", "The render scale the world is drawn at right now, on top of the pixel density (Scene px is the two together). With Render scale on Auto it drops when frames run late and climbs back when conditions improve."),
     drawms: tr("gloss.drawms", "GPU time drawing the world once takes: cells, stone, bloom, and the final image."),
     stride: tr("gloss.stride", "How much simulated time each step moves the world forward. Normally a step is 1/60 s, the most exact. At higher simulation speeds when the GPU can’t keep up, it takes bigger strides per step instead, up to 6/60 s. A device that runs the world at 30 fps needs to double the stride to keep the same speed (2/60 s). Bigger steps are a little coarser and interpolate cell actions, but births, deaths, and the variety of species stay roughly the same over long runs."),
@@ -28539,7 +28541,7 @@ ${e.message}` : String(e?.message || e));
     card: tr("gloss.card", "A species card: its portrait, sigil, song, lineage and natural history on one image, with the chronicler’s latest line about it. Save it as a PNG, and its song as a short clip. You can give the species a name of your own there."),
     film: tr("gloss.film", "Records the view as a video, with the auto camera’s captions and the soundtrack, until you stop it (R, or Stop on the red strip). On devices that support it, the film is written to disk as it is recorded. It stops itself before it grows too big (up to 8 GB, or an hour or more at 1080p)."),
     autoidle: tr("gloss.autoidle", "Left alone for a minute (three with a panel open), the camera starts exploring the world on its own. Drag, scroll, or tap to take it back."),
-    renderscale: tr("gloss.renderscale", "The percent of the screen’s full resolution the world is drawn at. Auto mode lowers it while frames run late and raises it again when conditions improve. In Auto mode, it may go as low as the Auto lowest setting, and in an emergency lower still, to 25%. Select a fixed value to disable Auto mode and ensure the resolution always stays at that percent."),
+    renderscale: tr("gloss.renderscale", "The percent of the screen’s full resolution the world is drawn at. Auto mode lowers it while frames run late and raises it again when conditions improve. In Auto mode, it never goes below the Auto lowest setting. Select a fixed value to disable Auto mode and ensure the resolution always stays at that percent."),
     autofloor: tr("gloss.autofloor", "The lowest render scale Auto mode may drop to."),
     icescale: tr("gloss.icescale", "The resolution the ice is drawn at: Full, or Half. Auto draws it in full, and Adaptation may halve it while frames run late. Setting to Full or Half disables auto adaptation."),
     seaevery: tr("gloss.seaevery", "How often the water’s waves are calculated: every frame (Full), every second frame, or every fourth. Setting this to less often should save some performance and only show a little less motion in the light. Auto Adaptation may lower this setting while frames run late. Setting this to a value other than Auto will disable the auto adaptation for this setting. Display → Surface sets how strong the waves are."),
@@ -35365,7 +35367,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if (p2.n < 4 || !name(p2.akind) || !name(p2.kind)) continue;
           const g = S.by.get(p2.akind);
           if (!g || g.n < 2) continue;
-          const pin = close && p2.last && seen(p2.last.aid) && seen(p2.last.id);
+          const pin = close && p2.last && p2.last.t >= t - 4 && seen(p2.last.aid) && seen(p2.last.id);
           out.push({
             type: "graze",
             key: `graze:${p2.akind}>${p2.kind}`,
@@ -36699,6 +36701,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     head: [500, 11, 0.2, "semi-expanded"],
     dial: [300, 15, 0.04, "normal"]
   };
+  var GRAZE_REACH = 2.5;
   var STEADY = {
     settle: 0.12,
     // a cell's mark eases out a new sample's correction
@@ -37927,6 +37930,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const c = M.cell(id);
         return c ? markAt(id, c, c.kind === -1 ? d.akind ?? d.kind : c.kind, F.project, F.dt) : null;
       };
+      const near = (a, b) => {
+        if (!a || !b) return b;
+        const wx = F.world[0] * F.ppu, wy = F.world[1] * F.ppu;
+        return [b[0] + wx * Math.round((a[0] - b[0]) / wx), b[1] + wy * Math.round((a[1] - b[1]) / wy)];
+      };
       const shows = (p2, m = 0) => p2[0] > F.open.l + m && p2[0] < F.open.r - m && p2[1] > F.open.t + m && p2[1] < F.open.b - m && !F.block.some((b) => p2[0] > b.l - m && p2[0] < b.r + m && p2[1] > b.t - m && p2[1] < b.b + m);
       const group = (key2, rows) => steady(S.c[key2] ||= {}, rows, F);
       const viewRows = (key2, dep, scan) => {
@@ -37971,7 +37979,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const glyphOf = (k) => clamp9(F.radius(k) * 0.22, 4, 8);
       if (d.type === "hunt" || d.type === "scavenge") {
         const a = pos(d.actor);
-        const b = d.type === "hunt" ? pos(d.target) : F.project({ x: d.spot[0], y: d.spot[1], vx: 0, vy: 0, t: M.view.simTime }, -1);
+        const b = near(a, d.type === "hunt" ? pos(d.target) : F.project({ x: d.spot[0], y: d.spot[1], vx: 0, vy: 0, t: M.view.simTime }, -1));
         if (!a || !b) return null;
         const r = F.radius(d.akind), verb = d.type === "hunt" ? tr("notes.hunt.verb", "KILL") : tr("notes.scavenge.verb", "EATS HUSKS");
         P2.tone = d.type === "hunt" ? HOT : INK4;
@@ -37986,11 +37994,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (d.type === "hunt") P2.keys.push({ glyph: "cross", text: tr("notes.key.killed", "KILLED"), tone: HOT });
       } else if (d.type === "graze") {
         const pts = group("g", M.rows(d.census));
-        const a = d.actor !== NONE4 ? pos(d.actor) : null, b = d.target !== NONE4 ? pos(d.target) : null;
+        const a = d.actor !== NONE4 ? pos(d.actor) : null, b = d.target !== NONE4 ? near(a, pos(d.target)) : null;
         const c = a || hang(0, pts, d.akind);
         if (!c) return null;
         P2.draws.push((t) => census(pts, "plus", INK4, t, c, glyphOf(d.akind)));
-        if (a && b) {
+        if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) <= GRAZE_REACH * F.ppu + 2 * F.radius(d.akind)) {
           const verb = tr("notes.graze.verb", "GRAZES"), va = verbBox(a, b, verb, -0.18);
           P2.draws.push((t) => link(a, b, verb, INK4, t - 0.2, F.now, -0.18, 9, false, va));
           P2.draws.push((t) => lock(a[0], a[1], F.radius(d.akind), INK4, t));
@@ -38017,7 +38025,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       } else if (d.type === "newsp" || d.type === "spark") {
         const c = pos(d.target);
         if (!c) return null;
-        const m = d.actor !== NONE4 ? pos(d.actor) : null;
+        const m = d.actor !== NONE4 ? near(c, pos(d.actor)) : null;
         P2.tone = HOT;
         if (m) {
           const verb = tr("notes.newsp.verb", "BUDS"), va = verbBox(m, c, verb, 0.22);
@@ -38168,7 +38176,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P2.label = swim ? { tone: HOT, eye: tr("notes.swim.eye", "SWIMMING"), num: d.lengths.toFixed(1), main: tr("notes.swim.main", "BODY LENGTHS / S"), data: [tr("notes.body.cells", "{name} · {n}-CELL {form}", { name: nm(d.kind), n: d.cells, form }), tr("notes.swim.speed", "{speed} · HEADING {heading}", { speed: fmtLen(d.speed, "/s"), heading: compass2(d.heading) })], dataKinds: [kd(d.kind), null] } : { tone: INK4, eye: tr("notes.body.eye", "ORGANISM"), num: String(d.cells), main: tr("notes.body.main", "CELLS · {name}", { name: nm(d.kind) }), data: [tr("notes.body.data", "ONE BODY: A {form} {size} ACROSS", { form, size: fmtLen(d.size) }), tr("notes.body.share", "{guild} · BONDED CELLS SHARE ENERGY", { guild: guildUp(g2?.guild) })] };
         P2.keys.push({ glyph: "plus", text: tr("notes.key.body", "{name}: ONE BODY", { name: nm(d.kind) }), tone });
       } else if (d.type === "stalk") {
-        const a = pos(d.actor), b = pos(d.target);
+        const a = pos(d.actor), b = near(a, pos(d.target));
         if (!a || !b) return null;
         const r = F.radius(d.akind), wa = F.toWorld(a), wb = F.toWorld(b), dist = Math.hypot(wb[0] - wa[0], wb[1] - wa[1]) - 0;
         P2.tone = HOT;
@@ -44150,11 +44158,18 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
   var ON_TIME = 1.05;
   var BAD = 1.5;
   var LATE_WINDOWS = 3;
-  function judge(w, dts, T2, { climbed = false, cheap = false, stressed = false } = {}) {
+  var STUTTER = 3;
+  var STUTTER_WINDOWS = 2;
+  var BUSY = 0.6;
+  var hitches = (dts, T2) => dts.reduce((n, d) => n + (d > 1.5 * T2 && d - T2 > 8 ? 1 : 0), 0);
+  function judge(w, dts, T2, { climbed = false, cheap = false, stressed = false, busy = false } = {}) {
     const m = dts.reduce((a, b) => a + b, 0) / Math.max(1, dts.length), slipped = m > ON_TIME * T2 && !cheap;
     const over = m > LATE2 * T2, late = over ? w.late + 1 : 0;
-    const good = late || slipped || stressed ? 0 : w.good + 1;
-    return { m, late, good, behind: late >= LATE_WINDOWS || late >= 2 && m > BAD * T2 || climbed && over, room: good >= 3 };
+    const jerk = hitches(dts, T2) >= STUTTER, stutters = jerk ? (w.stutters ?? 0) + 1 : 0;
+    const good = late || slipped || stressed || jerk ? 0 : w.good + 1;
+    const behindLate = late >= LATE_WINDOWS || late >= 2 && m > BAD * T2 || climbed && over;
+    const behindJerk = busy && !cheap && (stutters >= STUTTER_WINDOWS || climbed && jerk);
+    return { m, late, good, stutters, behind: behindLate || behindJerk, jerky: behindJerk && !behindLate, external: jerk && !busy, room: good >= 3 };
   }
   var HOLDS = [2e4, 4e4, 6e4];
   var holdAfter = (fails) => HOLDS[Math.min(HOLDS.length - 1, Math.max(0, fails))];
@@ -44713,9 +44728,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "daf63fbfe1a10b5f") return;
+      if (localStorage.getItem(key) === "065d56fde292d4e1") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "daf63fbfe1a10b5f");
+      if (res) localStorage.setItem(key, "065d56fde292d4e1");
     } catch {
     }
   }
@@ -44809,6 +44824,8 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
   var fastMode = false;
   var fmtStop = (v) => v === "fast" ? tr("speed.fast", "Fast") : v === Infinity ? tr("speed.max", "Max") : tr("speed.times", "×{v}", { v });
   var WARM_UNTIL = 120;
+  var LATE_WAIT = 15e3;
+  var LATE_BAR = 0.85;
   var MIN_PARTICLES = 8192;
   var PARTICLE_SIZES = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608].filter((n) => n >= MIN_PARTICLES);
   var EVENTS_ON = () => ({ on: true, ...Object.fromEntries(EVENT_TYPES.map((x) => [x, true])) });
@@ -44988,6 +45005,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const applyWater = () => {
       const t = eng.seaTune;
       t.height = [0, 0.5, 1, 1.8][state.water];
+      t.storm = [0, 0.3, 0.55, 1.1][state.water];
       t.view = state.water === 0 ? 3 : 0;
       t.pace = [0.5, 1, 1.7][state.waves];
     };
@@ -45166,6 +45184,8 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       slow: 1,
       slowCeiling: 0,
       why: "",
+      stutterWindows: 0,
+      externalAt: -Infinity,
       raisedAt: 0,
       hold: 0,
       fails: 0,
@@ -45225,7 +45245,6 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       if (++overN < 3) return;
       overN = 0;
       const now = performance.now();
-      const spent = Object.keys(tune).every((id) => !tuneAuto(id) || tune[id].level <= tuneFloor(id));
       for (const id of Object.keys(tune)) if (tuneAuto(id)) {
         const f2 = tuneFloor(id);
         if (tune[id].level > f2) tune[id].since = now;
@@ -45240,12 +45259,6 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         if (next < renderScale - 0.01) {
           renderScale = next;
           resizeDue = true;
-        } else if (spent) {
-          const below = SCALES.find((s) => s < renderScale - 0.01);
-          if (below != null && below >= filmScale()) {
-            renderScale = below;
-            resizeDue = true;
-          }
         }
       }
       if (filmDense) {
@@ -45503,10 +45516,22 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     }
     const calText = $2("calib");
     const calBar = document.querySelector(".intro-rule i");
+    let barEnd = eng.late && eng.late.done < eng.late.total ? LATE_BAR : 1;
     const calStep = (text2, frac) => {
       calText.textContent = text2;
-      calBar.style.width = `${Math.round(frac * 100)}%`;
+      calBar.style.width = `${Math.round(frac * barEnd * 100)}%`;
     };
+    const lateReady = () => !eng.late || eng.late.done >= eng.late.total;
+    async function awaitLate() {
+      const L = eng.late, t0 = performance.now(), text2 = calText.textContent;
+      while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
+        calText.textContent = tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.done, total: L.total });
+        calBar.style.width = `${Math.round((LATE_BAR + (1 - LATE_BAR) * L.done / L.total) * 100)}%`;
+        await sleep(100);
+      }
+      barEnd = 1;
+      calStep(text2, 1);
+    }
     function maxParticles() {
       const lim = device.limits;
       const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 40 / 4096) * 4096;
@@ -47512,9 +47537,8 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       let tab = "display";
       const choice = (id, title, key, items, cur, tip, cols = 0) => {
         const now = String(cur) === "auto" ? autoNow(id) : null;
-        const sos = now?.sos ? " auto-sos" : "";
-        const label3 = (v, l) => v === "auto" && now ? `${l} <span class="auto-now${sos}" data-auto="${id}">${now.text}</span>` : l;
-        return `<div class="opt"><span class="lbl">${tip ? term(tip, title) : title}${key ? ` <kbd>${key}</kbd>` : ""}</span><div class="row segs${cols ? ` many" style="--cols: ${cols}` : items.length > 7 ? " many" : ""}" role="group" aria-label="${title}">${items.map(([v, l, dis, hot]) => `<button type="button" class="chip${now && String(v) === now.pick ? ` auto-pick${sos}` : ""}${hot ? " heavy" : ""}" data-o="${id}" data-v="${v}" aria-pressed="${String(v) === String(cur)}"${hot ? ` data-hint="${esc2(hot)}"` : ""}${dis ? " disabled" : ""}>${label3(v, l)}</button>`).join("")}</div></div>`;
+        const label3 = (v, l) => v === "auto" && now ? `${l} <span class="auto-now" data-auto="${id}">${now.text}</span>` : l;
+        return `<div class="opt"><span class="lbl">${tip ? term(tip, title) : title}${key ? ` <kbd>${key}</kbd>` : ""}</span><div class="row segs${cols ? ` many" style="--cols: ${cols}` : items.length > 7 ? " many" : ""}" role="group" aria-label="${title}">${items.map(([v, l, dis, hot]) => `<button type="button" class="chip${now && String(v) === now.pick ? ` auto-pick` : ""}${hot ? " heavy" : ""}" data-o="${id}" data-v="${v}" aria-pressed="${String(v) === String(cur)}"${hot ? ` data-hint="${esc2(hot)}"` : ""}${dis ? " disabled" : ""}>${label3(v, l)}</button>`).join("")}</div></div>`;
       };
       function autoNow(id) {
         if (EASES[id]) return { text: "", pick: String(tune[EASES[id]].level === 0 ? 0 : rowVal[id]()) };
@@ -47525,7 +47549,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
           const f2 = Math.round(1e3 / frameTarget());
           return { text: String(f2), pick: String([30, 60].find((v) => Math.abs(v - f2) <= 3) ?? "") };
         }
-        if (id === "scale") return { text: pctOf(Math.round(renderScale * 100)), pick: String(+renderScale.toFixed(2)), sos: scaleSOS() };
+        if (id === "scale") return { text: pctOf(Math.round(renderScale * 100)), pick: String(+renderScale.toFixed(2)) };
         if (id === "density") {
           const d = +density().toFixed(2);
           return { text: timesOf(d), pick: String(d) };
@@ -47539,12 +47563,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
           const now = autoNow(sp.dataset.auto);
           if (!now) continue;
           setText(sp, now.text);
-          sp.classList.toggle("auto-sos", !!now.sos);
-          for (const b of sp.closest(".segs").children) {
-            const pick4 = b.dataset.v === now.pick;
-            b.classList.toggle("auto-pick", pick4);
-            b.classList.toggle("auto-sos", pick4 && !!now.sos);
-          }
+          for (const b of sp.closest(".segs").children) b.classList.toggle("auto-pick", b.dataset.v === now.pick);
         }
       };
       const onoff = (id, title, key, on, tip) => choice(id, title, key, [[1, tr("settings.on", "On")], [0, tr("settings.off", "Off")]], on ? 1 : 0, tip);
@@ -47685,7 +47704,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         readout(true);
       }
       let roAt = 0;
-      const WHY_WORDS = { "GPU overloaded": tr("readout.why-overloaded", "GPU overloaded"), "frames late": tr("readout.why-late", "frames late"), "browser pace": tr("readout.why-pace", "browser pace") };
+      const WHY_WORDS = { "GPU overloaded": tr("readout.why-overloaded", "GPU overloaded"), "frames late": tr("readout.why-late", "frames late"), "browser pace": tr("readout.why-pace", "browser pace"), stutters: tr("readout.why-stutters", "frames skipped") };
       function readout(force) {
         if (el2.hidden || tab !== "performance" && tab !== "display") return;
         const now = performance.now();
@@ -47716,7 +47735,8 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         setText2("ro-steps", state.phase === "running" && !state.paused ? fmt(Math.round(perf.stepsS)) : "–");
         setText2("ro-rate", state.phase === "running" && !state.paused ? tr("readout.rate", "×{n}", { n: perf.rate < 10 ? perf.rate.toFixed(1) : Math.round(perf.rate) }) : "–");
         setText2("ro-world", perf.fps ? perf.worldFps.toFixed(0) : "–");
-        setText2("ro-why", state.speed > 1 ? tr("readout.why-fast", "running fast") : WHY_WORDS[perf.why] ?? (perf.why || "–"));
+        const outside = !perf.why && now - perf.externalAt < 1e4;
+        setText2("ro-why", state.speed > 1 ? tr("readout.why-fast", "running fast") : outside ? tr("readout.why-external", "skips from other apps") : WHY_WORDS[perf.why] ?? (perf.why || "–"));
       }
       const strip = $2("sys");
       const EASED = tr("dock.adapt.eased", "Eased"), FIXED = tr("dock.adapt.fixed", "Fixed"), ON = tr("settings.on", "On");
@@ -49246,7 +49266,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const pads = createPads();
     const nav = createFocus();
     const zoomHeld = /* @__PURE__ */ new Map();
-    const input = { way: [0, 0], stick: null, apply: null, lastTool: "loupe", grab: null, panel: null };
+    const input = { way: [0, 0], pan: null, zoom: 0, stick: null, apply: null, lastTool: "loupe", grab: null, panel: null };
     for (const id of ["intro", "card", "gmenu", "help", "settings", "ladder", "bench", "held", "spec", "lab", "dock", "rail"]) $2(id).dataset.navRoot = "";
     const rose = createRose($2("rose"));
     const FAMILY_NAME = () => ({ xbox: tr("prompts.xbox", "Xbox"), ps: tr("prompts.ps", "PlayStation"), switch: tr("prompts.switch", "Switch"), deck: tr("prompts.deck", "Steam") });
@@ -49847,15 +49867,13 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       const running = state.phase === "running" && !introUp();
       input.stickPan = running && !ride.on && way === P2.left && mode.pointer === "pad";
       if (input.stickPan) padDefault();
-      if (running && !ride.on && (way[0] || way[1])) {
+      input.pan = running && !ride.on && (way[0] || way[1]) ? way : null;
+      if (input.pan) {
         takeOver();
         if (state.follow) {
           state.follow = false;
           dirty = true;
         }
-        const v = viewShort() * 0.9 * s;
-        cam.x += way[0] * v;
-        cam.y += way[1] * v;
       }
       const [lx, ly] = P2.left, flat = Math.abs(lx) > Math.abs(ly), tilt = Math.hypot(lx, ly);
       if (panel && input.grab?.type === "range") {
@@ -49874,10 +49892,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       for (const d of zoomHeld.values()) z += d;
       if (!rose.shown) z += P2.rt - P2.lt;
       z = clamp6(z, -1, 1);
-      if (running && z) {
+      input.zoom = running ? z : 0;
+      if (input.zoom) {
         takeOver();
-        const [x, y] = aim();
-        zoomAt(Math.exp(z * 1.8 * s), x, y);
         zoomedByHand();
       }
       const ry = P2.right[1];
@@ -50020,7 +50037,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const warmEl = $2("warm");
     function updateWarm() {
       if (state.phase !== "running") return;
-      if (warmDue && introHidden) {
+      if (warmDue && introHidden && lateReady()) {
         warmDue = false;
         if (eng.simTime < WARM_UNTIL) {
           state.warm = true;
@@ -50565,6 +50582,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       clearFrames();
       perf.goodWindows = 0;
       perf.lateWindows = 0;
+      perf.stutterWindows = 0;
       perf.ceiling = 1;
       perf.ceilingUntil = 0;
       perf.lastAdjust = performance.now();
@@ -50580,7 +50598,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       perf.calmUntil = performance.now() + 2e3;
       for (const k of Object.values(tune)) k.hold = 0;
     }
-    const scaleSOS = () => state.perf.scale === "auto" && renderScale < state.perf.floor - 0.01;
+    const belowFloor = () => state.perf.scale === "auto" && renderScale < state.perf.floor - 0.01;
     function freshAdapt(best = false) {
       if (best) {
         for (const [id, k] of Object.entries(tune)) k.level = KNOBS[id].levels.length - 1;
@@ -50590,7 +50608,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
           resizeDue = true;
           perf.renderR = 0;
         }
-      } else if (scaleSOS()) {
+      } else if (belowFloor()) {
         renderScale = Math.max(state.perf.floor, filmScale());
         resizeDue = true;
         perf.renderR = 0;
@@ -50619,17 +50637,20 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       }
       const T2 = frameTarget(), auto = state.perf.scale === "auto", autoD = state.perf.density === "auto", autoF = state.perf.fps === "auto";
       const cheap = perf.gpu + perf.mainMs * frameEvery() < T2 / 4;
-      const j = judge({ late: perf.lateWindows, good: perf.goodWindows }, perf.frameDt, T2, { climbed: !!perf.raised && now - perf.raisedAt < 6e3, cheap, stressed: stressed() });
+      const busy = Math.max(perf.gpu, perf.frameMain) > BUSY * T2;
+      const j = judge({ late: perf.lateWindows, good: perf.goodWindows, stutters: perf.stutterWindows }, perf.frameDt, T2, { climbed: !!perf.raised && now - perf.raisedAt < 6e3, cheap, stressed: stressed(), busy });
       const m = j.m;
       clearFrames();
       perf.lastAdjust = now;
       perf.lateWindows = j.late;
       perf.goodWindows = j.good;
+      perf.stutterWindows = j.stutters;
       perf.judged = m / T2;
+      if (j.external) perf.externalAt = now;
       const floor = auto ? Math.max(state.perf.floor, filmScale()) : renderScale;
       const simBound2 = hasTS && !state.paused && (perf.split ? halfShare() : 1) * perf.simS > 2 * perf.renderR;
       if (j.behind) {
-        perf.why = "frames late";
+        perf.why = j.jerky ? "stutters" : "frames late";
         const climbed = !!perf.raised && now - perf.raisedAt < 6e3;
         if (climbed && perf.probed) {
           perf.probeFails++;
@@ -50654,7 +50675,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         } else if (autoD && density() > 1.01 && !(film.state === "recording" && filmScale(1) > renderScale)) {
           filmDense = false;
           resizeDue = true;
-        } else if (autoF && slowerFirst({ slow: perf.slow, simBound: simBound2, lighter })) {
+        } else if (autoF && !j.jerky && slowerFirst({ slow: perf.slow, simBound: simBound2, lighter })) {
           perf.slowCeiling = perf.slow;
           perf.slow = Math.min(4, perf.slow + (perf.slow > 1 && m > 2 * T2 ? 2 : 1));
           tuneLog(now, "fps", perf.slow);
@@ -51987,6 +52008,25 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       return { steps: n, dt };
     }
     const rafDt = [];
+    const camDts = [];
+    function steadyDt(ms) {
+      camDts.push(ms);
+      if (camDts.length > 15) camDts.shift();
+      const m = [...camDts].sort((a, b) => a - b)[camDts.length >> 1];
+      return Math.min(ms, 1.3 * m);
+    }
+    function camMove(dt) {
+      const s = dt / 1e3;
+      if (input.pan) {
+        const v = viewShort() * 0.9 * s;
+        cam.x += input.pan[0] * v;
+        cam.y += input.pan[1] * v;
+      }
+      if (input.zoom) {
+        const [x, y] = aim();
+        zoomAt(Math.exp(input.zoom * 1.8 * s), x, y);
+      }
+    }
     function frameWork(now) {
       const t0 = performance.now();
       const dt = Math.min(100, now - last);
@@ -52050,6 +52090,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         const T2 = frameTarget(), gap = perf.lastSubmit ? now - perf.lastSubmit : T2;
         perf.budget = !perf.gpuHeld && gap > 1.5 * T2 ? Math.min(gap, 2 * T2) : T2;
         const fdt = Math.min(100, gap);
+        const camDt = steadyDt(fdt);
         perf.gpuHeld = false;
         perf.lastSubmit = now;
         eng.season = seasonAt(eng.simTime);
@@ -52066,21 +52107,22 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         eng.lerp = !lerpOn ? null : perf.split && state.speed === 1 ? fresh ? 0.25 : 0.75 : subTick ? clamp6((state.speed === 1 ? clock2.owed + 0.25 * H2 : clock2.owed) / (perf.lerpDt || H2), 0, 1) : state.speed === 1 ? 0.5 : clamp6(state.speed === Infinity ? perf.stepCredit : clock2.owed / perf.lerpDt, 0, 1);
         viewSimTime = eng.simTime + (state.paused || split ? 0 : step.steps * step.dt) - (eng.lerp != null ? (1 - eng.lerp) * perf.lerpDt : 0);
         if (state.phase === "running" && !state.paused) climate.tick(step.steps * step.dt);
-        autoCamera(now, dt);
+        autoCamera(now, camDt);
+        camMove(camDt);
         renderCaption(now);
         document.body.classList.toggle("cursor-off", director.active && now - lastPtr.moved > CURSOR_REST);
-        rideCamera(fdt);
+        rideCamera(camDt);
         if (state.follow && sel) {
           const [px, py] = predicted();
           const [ox, oy] = viewOffset();
-          const k = Math.min(1, fdt / (ride.cam && ride.cam.t < 1 ? 70 + 130 * (1 - ride.cam.t) : 70));
+          const k = Math.min(1, camDt / (ride.cam && ride.cam.t < 1 ? 70 + 130 * (1 - ride.cam.t) : 70));
           cam.x += wrapD2(px + ox - cam.x, eng.grid[0]) * k;
           cam.y += wrapD2(py + oy - cam.y, eng.grid[1]) * k;
         }
         if (Math.abs(cam.zoom - cam.zoomTarget) > 1e-4) {
           const a = state.follow && sel ? toScreen(sel.disp[0], sel.disp[1]) : cam.anchor || [innerWidth / 2, innerHeight / 2];
           const before = toWorld(a[0], a[1]);
-          cam.zoom += (cam.zoomTarget - cam.zoom) * Math.min(1, fdt / 90);
+          cam.zoom += (cam.zoomTarget - cam.zoom) * Math.min(1, camDt / 90);
           const after = toWorld(a[0], a[1]);
           cam.x += before[0] - after[0];
           cam.y += before[1] - after[1];
@@ -52095,15 +52137,15 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         else hand.hover(null);
         hand.wet = clamp6(NEEDLE.wetPx / cssPPU(), NEEDLE.wet, NEEDLE.wetMax);
         hand.slop = NEEDLE.slopPx / cssPPU();
-        hand.update(dt / 1e3, eng.simTime);
-        hearHand(R2, dt / 1e3);
-        showInstrument(R2, dt / 1e3);
-        drawBore(R2, dt);
+        hand.update(fdt / 1e3, eng.simTime);
+        hearHand(R2, fdt / 1e3);
+        showInstrument(R2, fdt / 1e3);
+        drawBore(R2, fdt);
         if (R2 && (hand.tool === "warm" || hand.tool === "cold") && K2.heat) eng.lens.set([...toWorld(R2.sx, R2.sy), 1.5 * R2.r / cssPPU(), 1]);
         else eng.lens.fill(0);
         let [fx, fy] = sel && !sel.lost ? toScreen(sel.disp[0], sel.disp[1]) : [];
         if (!(fx >= 0 && fx <= innerWidth && fy >= 0 && fy <= innerHeight)) [fx, fy] = [innerWidth / 2, innerHeight / 2];
-        const fk = Math.min(1, dt / 200);
+        const fk = Math.min(1, fdt / 200);
         eng.focusAt[0] += (fx / innerWidth - eng.focusAt[0]) * fk;
         eng.focusAt[1] += (fy / innerHeight - eng.focusAt[1]) * fk;
         eng.trackId = sel && !sel.lost ? sel.id : NONE7;
@@ -52115,11 +52157,11 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
         const seen = inflight && shownFrame ? shownFrame : cur;
         Object.assign(cam, { x: seen.x, y: seen.y, zoom: seen.zoom });
         viewSimTime = seen.t;
-        drawOverlay(dt, inflight && shownFrame ? loupeGeom() : L);
+        drawOverlay(fdt, inflight && shownFrame ? loupeGeom() : L);
         Object.assign(cam, { x: cur.x, y: cur.y, zoom: cur.zoom });
         viewSimTime = cur.t;
         noteGL.begin(canvas.width / innerWidth);
-        if (notesShown) drawNotes(dt, L);
+        if (notesShown) drawNotes(fdt, L);
         specimen.drawViewerUI(now);
         specimen.mindTick(now);
         const hold = (state.speed === Infinity || perf.held) && !state.paused && state.phase === "running" ? !!step.world : null;
@@ -52360,11 +52402,16 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
         held: () => ({ grab: input.grab?.id || (input.grab ? input.grab.tagName : null), focus: toolFocus, dispensing: pipDispensing(), tip: !$2("tip").hidden })
       }
     };
-    calibrate().then(() => {
+    calibrate().then(async () => {
       state.phase = "running";
       bootTimes.running = Math.round(performance.now());
       renderWorld();
       updateHud(performance.now() + 1e3);
+      const was = state.paused;
+      state.paused = true;
+      await awaitLate();
+      state.paused = was;
+      bootTimes.ready = Math.round(performance.now());
       $2("intro").classList.add("ready");
       menu.ready();
     }).catch((e) => fail(tr("err.start", "Could not start the simulation"), String(e.message || e), [RELOAD]));

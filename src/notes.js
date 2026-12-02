@@ -436,7 +436,8 @@ export class Notes {
       if (p.n < 4 || !name(p.akind) || !name(p.kind)) continue;
         const g = S.by.get(p.akind);
         if (!g || g.n < 2) continue;
-        const pin = close && p.last && seen(p.last.aid) && seen(p.last.id);
+        // (pinned to its last bite only while that is fresh: a bite from most of the window ago links a grazer long gone)
+        const pin = close && p.last && p.last.t >= t - 4 && seen(p.last.aid) && seen(p.last.id);
         out.push({ type: 'graze', key: `graze:${p.akind}>${p.kind}`, prio: 0.55 + (p.dead ? 0.08 : 0), strength: p.n,
           akind: p.akind, kind: p.kind, bites: p.n, dead: p.dead, actor: pin ? p.last.aid : NONE, target: pin ? p.last.id : NONE,
           track: pin ? [p.last.aid] : [], census: p.akind });

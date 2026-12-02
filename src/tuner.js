@@ -113,19 +113,33 @@ export const ROOM = 0.85;
 // most of the frame whatever it has to spare (an M1 at 60 fps, judged behind by a GPU busy over 92% of the frame, gave
 // up the microscope, the glow and the insides with its frames on time, and never took them back).
 export const LATE = 1.15, ON_TIME = 1.05, BAD = 1.5, LATE_WINDOWS = 3;
+// Stutters (2026-12): frames on time on average can still skip now and then, which a long pan shows as a jump. A hitch
+// is a frame over half an interval late (and over 8 ms: at 175 Hz a display frame's jitter is not one); a window with
+// STUTTER hitches or more stutters, and STUTTER_WINDOWS in a row of them ease a step, but only while the page's own
+// work (the GPU's, or the script's) fills over BUSY of the frame: with room to spare the hitches are another
+// program's (a recorder, the compositor, a tab switch), which nothing given up here would prevent. A window that
+// stutters is never one on time, so nothing climbs back into them.
+export const STUTTER = 3, STUTTER_WINDOWS = 2, BUSY = 0.6;
+export const hitches = (dts, T) => dts.reduce((n, d) => n + (d > 1.5 * T && d - T > 8 ? 1 : 0), 0);
 /**
- * A window's verdict. w: { late, good }, the windows late and on time in a row before this one; dts: its frames'
- * intervals (ms); T: the frame's interval (ms). o: { climbed: a step up was just taken, cheap: the page's own work
- * fills under a quarter of the interval (frames a little late are the browser's pace, which nothing here can
- * help), stressed: Compute Pressure serious or worse (no step up) }. Returns { m: the mean interval, late, good,
+ * A window's verdict. w: { late, good, stutters }, the windows late, on time and stuttering in a row before this
+ * one; dts: its frames' intervals (ms); T: the frame's interval (ms). o: { climbed: a step up was just taken, cheap:
+ * the page's own work fills under a quarter of the interval (frames a little late are the browser's pace, which
+ * nothing here can help), stressed: Compute Pressure serious or worse (no step up), busy: the page's own work fills
+ * over BUSY of the interval (its stutters are its own) }. Returns { m: the mean interval, late, good, stutters,
  * behind: give something up (LATE_WINDOWS late in a row, or two BAD: a hitch or two is not a frame rate missed; or
- * frames late just after a step up, which takes it back), room: three windows on time }.
+ * frames late just after a step up, which takes it back; or STUTTER_WINDOWS stuttering while busy), jerky: behind
+ * for stutters alone, external: this window stutters with the page's work light (another program's), room: three
+ * windows on time }.
  */
-export function judge(w, dts, T, { climbed = false, cheap = false, stressed = false } = {}) {
+export function judge(w, dts, T, { climbed = false, cheap = false, stressed = false, busy = false } = {}) {
   const m = dts.reduce((a, b) => a + b, 0) / Math.max(1, dts.length), slipped = m > ON_TIME * T && !cheap;
   const over = m > LATE * T, late = over ? w.late + 1 : 0;
-  const good = late || slipped || stressed ? 0 : w.good + 1;
-  return { m, late, good, behind: late >= LATE_WINDOWS || (late >= 2 && m > BAD * T) || (climbed && over), room: good >= 3 };
+  const jerk = hitches(dts, T) >= STUTTER, stutters = jerk ? (w.stutters ?? 0) + 1 : 0;
+  const good = late || slipped || stressed || jerk ? 0 : w.good + 1;
+  const behindLate = late >= LATE_WINDOWS || (late >= 2 && m > BAD * T) || (climbed && over);
+  const behindJerk = busy && !cheap && (stutters >= STUTTER_WINDOWS || (climbed && jerk));
+  return { m, late, good, stutters, behind: behindLate || behindJerk, jerky: behindJerk && !behindLate, external: jerk && !busy, room: good >= 3 };
 }
 
 // How long a frame rate or a knob that just proved too slow is held off (main.js adaptQuality): a climb taken back is

@@ -40,7 +40,7 @@ import { miniCard, setThumb, hasThumb, dropThumb } from './minicard.js';
 import { stage, bodyOf, portraitCells } from './studio.js';
 import { studioPortrait } from './studiorender.js';
 import { encodeImages, encodeBytes } from './encode.js';
-import { KNOBS, decide, costOf, adaptation, judge, holdAfter, slowerFirst, fasterFirst } from './tuner.js';
+import { KNOBS, decide, costOf, adaptation, judge, BUSY, holdAfter, slowerFirst, fasterFirst } from './tuner.js';
 import { trackGlass } from './glass.js';
 import { keyWay, pointerWay, createThrottle, stepThrottle, throttleGrip, createRideCam, stepRideCam, willSpeed } from './ride.js';
 import { createCabinetStore, encodeCard, decodeCard, cardLink, cardFromHash, cardFromPng, cardIntoPng } from './cabinet.js';
@@ -286,6 +286,9 @@ const fmtStop = (v) => (v === 'fast' ? tr('speed.fast', 'Fast') : v === Infinity
 // smoothly), with a notice saying why, then real time. Choosing a speed with the time controls ends the warm-up
 // (Max to hurry it, real time to skip it); a pause only holds it. A loaded world never warms up.
 const WARM_UNTIL = 120;
+// Begin waits at most this long (ms) after the GPU is measured for the second wave of shaders (awaitLate), whose
+// compiling fills the loading bar from LATE_BAR to its end
+const LATE_WAIT = 15000, LATE_BAR = 0.85;
 // The fewest particles a world is made with (Auto's measure and Settings' smallest): 8k for the weakest phones (4k
 // worlds collapse, docs/performance.md)
 const MIN_PARTICLES = 8192;
@@ -438,7 +441,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // anyone who would rather the view held still) and how quickly they move
   const applyWater = () => {
     const t = eng.seaTune;
+    // (calm water's height, and a full storm's apart: a storm heaves the view far more than calm water, so each step's
+    // storm is gentler than its calm water scaled up, Normal's about what Subtle's was until 2026-12)
     t.height = [0, 0.5, 1, 1.8][state.water];
+    t.storm = [0, 0.3, 0.55, 1.1][state.water];
     t.view = state.water === 0 ? 3 : 0;
     t.pace = [0.5, 1, 1.7][state.waves];
   };
@@ -601,7 +607,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // ------------------------------------------------------------ perf
   const perf = { samples: [], gpu: 0, fps: 0, frames: 0, worldFps: 0, worldFrames: 0, fpsT: performance.now(), frameDt: [], lastSubmit: 0, rafMs: 0, rafLonger: 0, mainMs: 0, goodWindows: 0, ceiling: 1, ceilingUntil: 0, lastAdjust: performance.now(),
     stepMs: 0, simS: 0, renderR: 0, presentR: 0, worldAt: 0, stepCredit: 0, ticks: 1, held: false, fine: 0, split: false, halfShare: 0, half0: null, ticksAt: 0, rate: 1, rateT: performance.now(), rateSim: 0, stepsS: 0, rateSteps: 0,
-    slow: 1, slowCeiling: 0, why: '', raisedAt: 0, hold: 0, fails: 0, probeFails: 0, probeUntil: 0, probed: false, raised: null, profAt: performance.now(), calmUntil: 0, lateWindows: 0, judged: 1, log: [], waits: 0, frameMain: 0, mainAcc: 0 };
+    slow: 1, slowCeiling: 0, why: '', stutterWindows: 0, externalAt: -Infinity, raisedAt: 0, hold: 0, fails: 0, probeFails: 0, probeUntil: 0, probed: false, raised: null, profAt: performance.now(), calmUntil: 0, lateWindows: 0, judged: 1, log: [], waits: 0, frameMain: 0, mainAcc: 0 };
   // the frames since the adaptation last judged (their intervals, and how many of them waited on the GPU)
   const clearFrames = () => { perf.frameDt.length = 0; perf.waits = 0; };
   let calibWait = null;
@@ -641,8 +647,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // Frames far over budget at once, not judged every two seconds (adaptQuality): a GPU kept on frames of 80 ms or more
   // can be judged hung by its driver and its context lost (a Pixel 3's Adreno 630). Three drawn frames running over
   // max(50 ms, three intervals), while frames come at under half the rate aimed for, take Auto's knobs to their floors
-  // and its render scale down by the overrun at once, and hold them there a minute. With nothing left above the
-  // floors, the render scale goes below its floor, a step at a time to a quarter: a soft view rather than a lost one.
+  // and its render scale down by the overrun at once, and hold them there a minute. Never below Auto lowest (until
+  // 2026-12 it went on below it, a step at a time to a quarter, once nothing else was left: it misfired with another
+  // program busy on the GPU, overrode the viewer's floor, and was never shown to keep a GPU from hanging).
   let overN = 0;
   function overload(ms) {
     const T = frameTarget();
@@ -653,7 +660,6 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     if (++overN < 3) return;
     overN = 0;
     const now = performance.now();
-    const spent = Object.keys(tune).every((id) => !tuneAuto(id) || tune[id].level <= tuneFloor(id));
     for (const id of Object.keys(tune)) if (tuneAuto(id)) { const f = tuneFloor(id); if (tune[id].level > f) tune[id].since = now; tune[id].level = f; tune[id].hold = now + 60000; }
     applyTune();
     if (state.perf.scale === 'auto') {
@@ -661,10 +667,6 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const want = renderScale * clamp(Math.sqrt(T / ms), 0.35, 0.9);
       const next = Math.max(floor, SCALES.find((s) => s <= want + 0.01) ?? floor);
       if (next < renderScale - 0.01) { renderScale = next; resizeDue = true; }
-      else if (spent) {
-        const below = SCALES.find((s) => s < renderScale - 0.01);
-        if (below != null && below >= filmScale()) { renderScale = below; resizeDue = true; }
-      }
     }
     if (filmDense) { filmDense = false; resizeDue = true; }
     perf.why = 'GPU overloaded'; /* i18n-ignore (a key, shown through WHY_WORDS) */ perf.goodWindows = 0; perf.lastAdjust = now; clearFrames();
@@ -888,7 +890,25 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 
   const calText = $('calib');
   const calBar = document.querySelector('.intro-rule i');
-  const calStep = (text, frac) => { calText.textContent = text; calBar.style.width = `${Math.round(frac * 100)}%`; };
+  // (the measuring's share of the bar ends short of full while the second wave of shaders still compiles: awaitLate)
+  let barEnd = eng.late && eng.late.done < eng.late.total ? LATE_BAR : 1;
+  const calStep = (text, frac) => { calText.textContent = text; calBar.style.width = `${Math.round(frac * barEnd * 100)}%`; };
+  const lateReady = () => !eng.late || eng.late.done >= eng.late.total;
+  // The second wave of shaders (Engine._compileLate: the loupe, the close-up, fast speeds) compiles on while the GPU is
+  // measured, and Begin waits for it too, up to LATE_WAIT: begun while it compiled, a world's first moments (the
+  // warm-up at Fast) shared the GPU with the compiler and stuttered for seconds, a poor first look (2026-12). The bar's
+  // last stretch is its. Past LATE_WAIT (a slow phone) the world begins, and the warm-up waits for it (updateWarm).
+  async function awaitLate() {
+    const L = eng.late, t0 = performance.now(), text = calText.textContent;
+    while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
+      // i18n: the intro's loading line while the last shaders compile: {done} of {total} compiled
+      calText.textContent = tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.done, total: L.total });
+      calBar.style.width = `${Math.round((LATE_BAR + ((1 - LATE_BAR) * L.done) / L.total) * 100)}%`;
+      await sleep(100);
+    }
+    barEnd = 1;
+    calStep(text, 1);
+  }
   function maxParticles() {
     const lim = device.limits;
     const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 40 / 4096) * 4096;
@@ -2774,9 +2794,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // bar of more than seven always is
     const choice = (id, title, key, items, cur, tip, cols = 0) => {
       const now = String(cur) === 'auto' ? autoNow(id) : null;
-      const sos = now?.sos ? ' auto-sos' : '';
-      const label = (v, l) => (v === 'auto' && now ? `${l} <span class="auto-now${sos}" data-auto="${id}">${now.text}</span>` : l);
-      return `<div class="opt"><span class="lbl">${tip ? term(tip, title) : title}${key ? ` <kbd>${key}</kbd>` : ''}</span><div class="row segs${cols ? ` many" style="--cols: ${cols}` : items.length > 7 ? ' many' : ''}" role="group" aria-label="${title}">${items.map(([v, l, dis, hot]) => `<button type="button" class="chip${now && String(v) === now.pick ? ` auto-pick${sos}` : ''}${hot ? ' heavy' : ''}" data-o="${id}" data-v="${v}" aria-pressed="${String(v) === String(cur)}"${hot ? ` data-hint="${esc(hot)}"` : ''}${dis ? ' disabled' : ''}>${label(v, l)}</button>`).join('')}</div></div>`;
+      const label = (v, l) => (v === 'auto' && now ? `${l} <span class="auto-now" data-auto="${id}">${now.text}</span>` : l);
+      return `<div class="opt"><span class="lbl">${tip ? term(tip, title) : title}${key ? ` <kbd>${key}</kbd>` : ''}</span><div class="row segs${cols ? ` many" style="--cols: ${cols}` : items.length > 7 ? ' many' : ''}" role="group" aria-label="${title}">${items.map(([v, l, dis, hot]) => `<button type="button" class="chip${now && String(v) === now.pick ? ` auto-pick` : ''}${hot ? ' heavy' : ''}" data-o="${id}" data-v="${v}" aria-pressed="${String(v) === String(cur)}"${hot ? ` data-hint="${esc(hot)}"` : ''}${dis ? ' disabled' : ''}>${label(v, l)}</button>`).join('')}</div></div>`;
     };
     // what an Auto option is using now ({ text, pick: the data-v of the choice it matches, if any }):
     // the render scale, the pixel density, the frame rate aimed for, a measured world's particle count, and a Display
@@ -2788,8 +2807,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (id === 'prompts') return { text: FAMILY_NAME()[padFamily()], pick: '' };
       if (id === 'split') return perf.split ? { text: tr('settings.on', 'On'), pick: '' } : { text: '', pick: 'off' };
       if (id === 'fps') { const f = Math.round(1000 / frameTarget()); return { text: String(f), pick: String([30, 60].find((v) => Math.abs(v - f) <= 3) ?? '') }; }
-      // (sos: below Auto lowest, overload's emergency: marked in red)
-      if (id === 'scale') return { text: pctOf(Math.round(renderScale * 100)), pick: String(+renderScale.toFixed(2)), sos: scaleSOS() };
+      if (id === 'scale') return { text: pctOf(Math.round(renderScale * 100)), pick: String(+renderScale.toFixed(2)) };
       if (id === 'density') { const d = +density().toFixed(2); return { text: timesOf(d), pick: String(d) }; }
       if (id === 'n' && !state.perf.particles) return { text: kfmt(eng.count), pick: String(eng.count) };
       if (id === 'scan') return { text: String(eng.maxScan), pick: String(eng.maxScan) };
@@ -2800,8 +2818,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         const now = autoNow(sp.dataset.auto);
         if (!now) continue;
         setLive(sp, now.text);
-        sp.classList.toggle('auto-sos', !!now.sos);
-        for (const b of sp.closest('.segs').children) { const pick = b.dataset.v === now.pick; b.classList.toggle('auto-pick', pick); b.classList.toggle('auto-sos', pick && !!now.sos); }
+        for (const b of sp.closest('.segs').children) b.classList.toggle('auto-pick', b.dataset.v === now.pick);
       }
     };
     const onoff = (id, title, key, on, tip) => choice(id, title, key, [[1, tr('settings.on', 'On')], [0, tr('settings.off', 'Off')]], on ? 1 : 0, tip);
@@ -2994,7 +3011,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     let roAt = 0;
     // i18n: the readout: why the page lowered its frame rate or resolution
-    const WHY_WORDS = { 'GPU overloaded': tr('readout.why-overloaded', 'GPU overloaded'), 'frames late': tr('readout.why-late', 'frames late'), 'browser pace': tr('readout.why-pace', 'browser pace') };
+    const WHY_WORDS = { 'GPU overloaded': tr('readout.why-overloaded', 'GPU overloaded'), 'frames late': tr('readout.why-late', 'frames late'), 'browser pace': tr('readout.why-pace', 'browser pace'), stutters: tr('readout.why-stutters', 'frames skipped') };
     function readout(force) {
       if (el.hidden || (tab !== 'performance' && tab !== 'display')) return;
       const now = performance.now();
@@ -3029,7 +3046,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // how often the world itself is redrawn: every frame, but at Max and held fast speeds only every
       // MAX_FRAME_MS (the camera and loupe keep the full rate)
       setText('ro-world', perf.fps ? perf.worldFps.toFixed(0) : '–');
-      setText('ro-why', state.speed > 1 ? tr('readout.why-fast', 'running fast') : WHY_WORDS[perf.why] ?? (perf.why || '–'));
+      // i18n: the readout's Adapting: nothing eased, but frames skipped lately while the page's own work was light (another program's doing)
+      const outside = !perf.why && now - perf.externalAt < 10000;
+      setText('ro-why', state.speed > 1 ? tr('readout.why-fast', 'running fast') : outside ? tr('readout.why-external', 'skips from other apps') : WHY_WORDS[perf.why] ?? (perf.why || '–'));
     }
     // The adapting summary, the dock's readout its button: why the page adapts, if it does, then every setting it may
     // adapt and where each stands (eased in the sun's color, a value the viewer chose dim). The readout marks what is
@@ -4275,7 +4294,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const zoomHeld = new Map(); // a zoom key held, by its code: its direction
   // (stick: a direction held on the stick, repeating; grab: the slider or list A took hold of, which the d-pad and the
   // stick change until A or B lets go; panel: the side panel the pad's focus went into, kept until B or Y leaves it)
-  const input = { way: [0, 0], stick: null, apply: null, lastTool: 'loupe', grab: null, panel: null };
+  const input = { way: [0, 0], pan: null, zoom: 0, stick: null, apply: null, lastTool: 'loupe', grab: null, panel: null };
   // the panels a controller's focus moves within (focus.js remembers each one's last control)
   for (const id of ['intro', 'card', 'gmenu', 'help', 'settings', 'ladder', 'bench', 'held', 'spec', 'lab', 'dock', 'rail']) $(id).dataset.navRoot = '';
   const rose = createRose($('rose'));
@@ -4720,11 +4739,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const running = state.phase === 'running' && !introUp();
     input.stickPan = running && !ride.on && way === P.left && mode.pointer === 'pad';
     if (input.stickPan) padDefault();
-    if (running && !ride.on && (way[0] || way[1])) {
+    // (moved in the frame drawn, by its time: camMove)
+    input.pan = running && !ride.on && (way[0] || way[1]) ? way : null;
+    if (input.pan) {
       takeOver();
       if (state.follow) { state.follow = false; dirty = true; }
-      const v = viewShort() * 0.9 * s;
-      cam.x += way[0] * v; cam.y += way[1] * v;
     }
     // In a panel the stick moves focus, a step for a direction held and repeating as a held d-pad does; on a slider taken
     // hold of it sweeps it smoothly (its span in about a second and a half at full tilt), on a list it steps it
@@ -4740,7 +4759,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     for (const d of zoomHeld.values()) z += d;
     if (!rose.shown) z += P.rt - P.lt;
     z = clamp(z, -1, 1);
-    if (running && z) { takeOver(); const [x, y] = aim(); zoomAt(Math.exp(z * 1.8 * s), x, y); zoomedByHand(); }
+    input.zoom = running ? z : 0;
+    if (input.zoom) { takeOver(); zoomedByHand(); }
     // the right stick: a panel's scroll, the tool's reach (or the loupe's magnification), else the side panel's scroll
     const ry = P.right[1];
     if (ry) {
@@ -4873,7 +4893,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const warmEl = $('warm');
   function updateWarm() {
     if (state.phase !== 'running') return;
-    if (warmDue && introHidden) {
+    // (once the last shaders have compiled: awaitLate)
+    if (warmDue && introHidden && lateReady()) {
       warmDue = false;
       if (eng.simTime < WARM_UNTIL) { state.warm = true; applySpeed(Infinity, true); warmEl.hidden = false; sound.warm(true); }
     }
@@ -5426,24 +5447,21 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // render scales the auto resolution steps between (down to the floor chosen in Settings)
   const SCALES = [1, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.25];
   function resetAdapt() {
-    clearFrames(); perf.goodWindows = 0; perf.lateWindows = 0; perf.ceiling = 1; perf.ceilingUntil = 0; perf.lastAdjust = performance.now();
+    clearFrames(); perf.goodWindows = 0; perf.lateWindows = 0; perf.stutterWindows = 0; perf.ceiling = 1; perf.ceilingUntil = 0; perf.lastAdjust = performance.now();
     perf.slow = 1; perf.why = ''; perf.raisedAt = 0; perf.hold = 0; perf.fails = 0; perf.probeFails = 0; perf.probeUntil = 0; perf.probed = false; perf.raised = null; perf.calmUntil = performance.now() + 2000;
     for (const k of Object.values(tune)) k.hold = 0;
   }
-  // The render scale below Auto lowest: overload's emergency, for the moment that called for it (the view goes no
-  // lower than the viewer's floor otherwise)
-  const scaleSOS = () => state.perf.scale === 'auto' && renderScale < state.perf.floor - 0.01;
-  // A new world: overload's emergency scale was the last world's (a 4M world started from an 8M one's 25% climbed
-  // back a step every few windows, from minutes into its life, behind the frame rate and every knob's hold), so the
-  // scale comes back to the floor and the adaptation judges afresh. best: every knob back at its best and the scale at
-  // full, as a page opens (a world of another count, before its count is measured: a measure at the last world's floor
-  // settings would overstate what the GPU can draw)
+  // The render scale below Auto lowest (a floor raised since it was set, a film's scale let go)
+  const belowFloor = () => state.perf.scale === 'auto' && renderScale < state.perf.floor - 0.01;
+  // A new world: the scale comes back up to the floor if it is below, and the adaptation judges afresh. best: every
+  // knob back at its best and the scale at full, as a page opens (a world of another count, before its count is
+  // measured: a measure at the last world's floor settings would overstate what the GPU can draw)
   function freshAdapt(best = false) {
     if (best) {
       for (const [id, k] of Object.entries(tune)) k.level = KNOBS[id].levels.length - 1;
       applyTune();
       if (state.perf.scale === 'auto' && renderScale < 1) { renderScale = 1; resizeDue = true; perf.renderR = 0; }
-    } else if (scaleSOS()) { renderScale = Math.max(state.perf.floor, filmScale()); resizeDue = true; perf.renderR = 0; }
+    } else if (belowFloor()) { renderScale = Math.max(state.perf.floor, filmScale()); resizeDue = true; perf.renderR = 0; }
     resetAdapt();
   }
   // where the browser reports it (Compute Pressure), a device under serious pressure, hot or busy, takes nothing back
@@ -5476,18 +5494,23 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // GPU's and the script's, fills under a quarter of the interval: no cut could help them, and judged
     // against 1.03 they held the slowest rung forever (15 fps, its frames 4% late on a 175 Hz display).
     const cheap = perf.gpu + perf.mainMs * frameEvery() < T / 4;
-    const j = judge({ late: perf.lateWindows, good: perf.goodWindows }, perf.frameDt, T, { climbed: !!perf.raised && now - perf.raisedAt < 6000, cheap, stressed: stressed() });
+    // (the page's own work filling most of the frame, the GPU's or the script's: its stutters are its own; tuner.js BUSY)
+    const busy = Math.max(perf.gpu, perf.frameMain) > BUSY * T;
+    const j = judge({ late: perf.lateWindows, good: perf.goodWindows, stutters: perf.stutterWindows }, perf.frameDt, T, { climbed: !!perf.raised && now - perf.raisedAt < 6000, cheap, stressed: stressed(), busy });
     const m = j.m;
     clearFrames();
     perf.lastAdjust = now;
-    perf.lateWindows = j.late; perf.goodWindows = j.good; perf.judged = m / T;
+    perf.lateWindows = j.late; perf.goodWindows = j.good; perf.stutterWindows = j.stutters; perf.judged = m / T;
+    // (stutters with the page's own work light: another program's, which nothing given up here would prevent; said in
+    // the readout for a while, and nothing eased for them)
+    if (j.external) perf.externalAt = now;
     // while a film rolls, the canvas keeps at least the film's size (filmScale): its frames would be
     // stretched up otherwise, and a film's cost is mostly its encoder's, which pixels don't change
     const floor = auto ? Math.max(state.perf.floor, filmScale()) : renderScale;
     // (paused, a frame is all drawing; a step split over two frames is its dearer half a frame)
     const simBound = hasTS && !state.paused && (perf.split ? halfShare() : 1) * perf.simS > 2 * perf.renderR;
     if (j.behind) {
-      perf.why = 'frames late'; // i18n-ignore (a key, shown through WHY_WORDS; the profile keeps it)
+      perf.why = j.jerky ? 'stutters' : 'frames late'; // i18n-ignore (a key, shown through WHY_WORDS; the profile keeps it)
       // A level that just proved too slow is not tried again for a while, so the view doesn't keep climbing back into
       // the same stutter: 20 s, 40 s after a climb back that failed, at most a minute (tuner.js HOLDS). A probe (a step
       // up the GPU's time said would not fit, tried anyway: below) that failed is tried again only after 30 s, twice as
@@ -5510,7 +5533,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (pace) { if (autoF && perf.slow < 4) { perf.slowCeiling = perf.slow; perf.slow = Math.min(4, perf.slow + 1); tuneLog(now, 'fps', perf.slow); } }
       else if (autoD && density() > 1.01 && !(film.state === 'recording' && filmScale(1) > renderScale)) {
         filmDense = false; resizeDue = true;
-      } else if (autoF && slowerFirst({ slow: perf.slow, simBound, lighter })) {
+      } else if (autoF && !j.jerky && slowerFirst({ slow: perf.slow, simBound, lighter })) {
         // (60 to 30 a step alone; slower, as late as frames are)
         perf.slowCeiling = perf.slow; perf.slow = Math.min(4, perf.slow + (perf.slow > 1 && m > 2 * T ? 2 : 1)); tuneLog(now, 'fps', perf.slow);
       } else if (tuneSteps(true, now, T, floor, m > 2 * T ? 3 : m > 1.4 * T ? 2 : 1, false, autoF && perf.slow > 1 && simBound ? ['neighbors'] : null)) {
@@ -6774,6 +6797,22 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     return { steps: n, dt };
   }
   const rafDt = [];
+  // A drawn frame's time for what moves the camera (frameWork's camDt): at most a little over the median of the last
+  // frames', so a hitch's long frame does not jump the view; frames steadily slower (30 fps aimed for, or the device
+  // behind) raise the median and keep their full time.
+  const camDts = [];
+  function steadyDt(ms) {
+    camDts.push(ms);
+    if (camDts.length > 15) camDts.shift();
+    const m = [...camDts].sort((a, b) => a - b)[camDts.length >> 1];
+    return Math.min(ms, 1.3 * m);
+  }
+  // the keys' and the pad's pan and zoom held (driveInput), moved by the drawn frame's time
+  function camMove(dt) {
+    const s = dt / 1000;
+    if (input.pan) { const v = viewShort() * 0.9 * s; cam.x += input.pan[0] * v; cam.y += input.pan[1] * v; }
+    if (input.zoom) { const [x, y] = aim(); zoomAt(Math.exp(input.zoom * 1.8 * s), x, y); }
+  }
   function frameWork(now) {
     const t0 = performance.now();
     const dt = Math.min(100, now - last);
@@ -6842,6 +6881,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // (the time since the last frame drawn, not the last display frame: below the display's rate, or with the GPU
       // behind, display frames go by undrawn, and what eases by the frame's time here eased at half speed)
       const fdt = Math.min(100, gap);
+      // what the camera moves by: the frame's time, but a frame that came late (a hitch: the GPU, or another program,
+      // held it) moves it only as far as frames lately have, so a pan or the auto camera's glide shows a frame held,
+      // not a frame held and then a jump to catch up (the moment lost is simply not panned through)
+      const camDt = steadyDt(fdt);
       perf.gpuHeld = false;
       perf.lastSubmit = now;
       eng.season = seasonAt(eng.simTime);
@@ -6877,23 +6920,24 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // is not yet shown)
       viewSimTime = eng.simTime + (state.paused || split ? 0 : step.steps * step.dt) - (eng.lerp != null ? (1 - eng.lerp) * perf.lerpDt : 0);
       if (state.phase === 'running' && !state.paused) climate.tick(step.steps * step.dt);
-      autoCamera(now, dt);
+      autoCamera(now, camDt);
+      camMove(camDt);
       renderCaption(now);
       // and the pointer hides once the mouse has rested a few seconds
       document.body.classList.toggle('cursor-off', director.active && now - lastPtr.moved > CURSOR_REST);
-      rideCamera(fdt);
+      rideCamera(camDt);
       if (state.follow && sel) {
         const [px, py] = predicted();
         const [ox, oy] = viewOffset();
         // (a ride's first second pans in more gently, as its zoom dives)
-        const k = Math.min(1, fdt / (ride.cam && ride.cam.t < 1 ? 70 + 130 * (1 - ride.cam.t) : 70));
+        const k = Math.min(1, camDt / (ride.cam && ride.cam.t < 1 ? 70 + 130 * (1 - ride.cam.t) : 70));
         cam.x += wrapD(px + ox - cam.x, eng.grid[0]) * k;
         cam.y += wrapD(py + oy - cam.y, eng.grid[1]) * k;
       }
       if (Math.abs(cam.zoom - cam.zoomTarget) > 1e-4) {
         const a = state.follow && sel ? toScreen(sel.disp[0], sel.disp[1]) : cam.anchor || [innerWidth / 2, innerHeight / 2];
         const before = toWorld(a[0], a[1]);
-        cam.zoom += (cam.zoomTarget - cam.zoom) * Math.min(1, fdt / 90);
+        cam.zoom += (cam.zoomTarget - cam.zoom) * Math.min(1, camDt / 90);
         const after = toWorld(a[0], a[1]);
         cam.x += before[0] - after[0]; cam.y += before[1] - after[1];
       }
@@ -6909,10 +6953,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       hand.wet = clamp(NEEDLE.wetPx / cssPPU(), NEEDLE.wet, NEEDLE.wetMax);
       // (and how far a held needle goes before it cuts again: NEEDLE.slopPx on the screen)
       hand.slop = NEEDLE.slopPx / cssPPU();
-      hand.update(dt / 1000, eng.simTime);
-      hearHand(R, dt / 1000);
-      showInstrument(R, dt / 1000);
-      drawBore(R, dt);
+      hand.update(fdt / 1000, eng.simTime);
+      hearHand(R, fdt / 1000);
+      showInstrument(R, fdt / 1000);
+      drawBore(R, fdt);
       // the warm stage and the cold probe show the water's warmth inside their reach
       if (R && (hand.tool === 'warm' || hand.tool === 'cold') && K.heat) eng.lens.set([...toWorld(R.sx, R.sy), (1.5 * R.r) / cssPPU(), 1]);
       else eng.lens.fill(0);
@@ -6920,7 +6964,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // eased to it as a microscopist refocuses
       let [fx, fy] = sel && !sel.lost ? toScreen(sel.disp[0], sel.disp[1]) : [];
       if (!(fx >= 0 && fx <= innerWidth && fy >= 0 && fy <= innerHeight)) [fx, fy] = [innerWidth / 2, innerHeight / 2];
-      const fk = Math.min(1, dt / 200);
+      const fk = Math.min(1, fdt / 200);
       eng.focusAt[0] += (fx / innerWidth - eng.focusAt[0]) * fk;
       eng.focusAt[1] += (fy / innerHeight - eng.focusAt[1]) * fk;
       eng.trackId = sel && !sel.lost ? sel.id : NONE;
@@ -6934,11 +6978,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const cur = { x: cam.x, y: cam.y, zoom: cam.zoom, t: viewSimTime };
       const seen = inflight && shownFrame ? shownFrame : cur;
       Object.assign(cam, { x: seen.x, y: seen.y, zoom: seen.zoom }); viewSimTime = seen.t;
-      drawOverlay(dt, inflight && shownFrame ? loupeGeom() : L);
+      drawOverlay(fdt, inflight && shownFrame ? loupeGeom() : L);
       Object.assign(cam, { x: cur.x, y: cur.y, zoom: cur.zoom }); viewSimTime = cur.t;
       // (the notes drawn into this frame itself, with its own camera and moment: they no longer trail the world it shows)
       noteGL.begin(canvas.width / innerWidth);
-      if (notesShown) drawNotes(dt, L);
+      if (notesShown) drawNotes(fdt, L);
       specimen.drawViewerUI(now);
       specimen.mindTick(now);
       // Max and coarse speeds draw the world only when due (step.world), carrying it with the camera between
@@ -7090,11 +7134,17 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       loupeAt: () => { const L = loupeGeom(); return L ? [L.sx, L.sy] : null; },
       held: () => ({ grab: input.grab?.id || (input.grab ? input.grab.tagName : null), focus: toolFocus, dispensing: pipDispensing(), tip: !$('tip').hidden }) } };
 
-  calibrate().then(() => {
+  calibrate().then(async () => {
     state.phase = 'running';
     bootTimes.running = Math.round(performance.now());
     renderWorld();
     updateHud(performance.now() + 1000);
+    // (the world held still behind the intro meanwhile, as on Begin)
+    const was = state.paused;
+    state.paused = true;
+    await awaitLate();
+    state.paused = was;
+    bootTimes.ready = Math.round(performance.now());
     $('intro').classList.add('ready');
     menu.ready();
   }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD]));

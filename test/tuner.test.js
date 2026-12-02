@@ -269,6 +269,21 @@ test('frames 15% late three windows in a row ease, half again as long two; a cli
   assert.equal(judge({ late: 0, good: 0 }, win(6), T60).behind, false);
 });
 
+test('stutters ease only while the page\'s own work fills the frame, and are never on time', () => {
+  // a few frames skipped a window at 60 fps on average: with the page busy, two windows in a row ease (for stutters alone)
+  const busy = { busy: true };
+  const r = run([win(), win(4), win(4)], busy);
+  assert.deepEqual(r.map((j) => j.behind), [false, false, true]);
+  assert.equal(r.at(-1).jerky, true);
+  // with the page's work light, another program's: nothing eased, said as external, and no room to climb
+  const r2 = run(Array.from({ length: 10 }, () => win(4)));
+  assert.ok(r2.every((j) => !j.behind && j.external && !j.room));
+  // a climb that frames then skip after is taken back
+  assert.equal(judge({ late: 0, good: 0 }, win(3), T60, { climbed: true, busy: true }).behind, true);
+  // a missed frame or two a window is no stutter
+  assert.ok(run(Array.from({ length: 30 }, () => win(2)), busy).every((j) => !j.behind));
+});
+
 // A 175 Hz display (the RTX 4070 Ti's, runs/perf/fps20): 60 fps aimed as every third display frame (17.14 ms), a frame
 // a display frame late a third late. Frames 3% late on average were one in eleven late, and gave up 60 fps.
 test('at 175 Hz, frames now and then a display frame late, at 55 fps, ease nothing and keep a climb', () => {

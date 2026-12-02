@@ -45,6 +45,9 @@ const TYPE = {
   dial: [300, 15, 0.04, 'normal'],
 };
 
+// a grazer is linked to the cell it bit while it is within this many world units of it (and of its own size)
+const GRAZE_REACH = 2.5;
+
 // how steadily (seconds, but for the placement's score and px)
 const STEADY = {
   settle: 0.12,    // a cell's mark eases out a new sample's correction
@@ -997,6 +1000,13 @@ export function createNoteView(g) {
     // a label names a species by its kind beside the words (its glyph drawn by its name: kind, and dataKinds a line's)
     const kd = (k) => (k != null && k >= 0 ? k : null);
     const pos = (id) => { const c = M.cell(id); return c ? markAt(id, c, c.kind === -1 ? (d.akind ?? d.kind) : c.kind, F.project, F.dt) : null; };
+    // b where it shows nearest a: each point is drawn where it lies nearest the view's middle, so where the view spans
+    // much of a small world a pair side by side across the world's seam would land at opposite edges of the view
+    const near = (a, b) => {
+      if (!a || !b) return b;
+      const wx = F.world[0] * F.ppu, wy = F.world[1] * F.ppu;
+      return [b[0] + wx * Math.round((a[0] - b[0]) / wx), b[1] + wy * Math.round((a[1] - b[1]) / wy)];
+    };
     // in the open world, out from under the frame's panels (by a margin, for what a label hangs on)
     const shows = (p, m = 0) => p[0] > F.open.l + m && p[0] < F.open.r - m && p[1] > F.open.t + m && p[1] < F.open.b - m
       && !F.block.some((b) => p[0] > b.l - m && p[0] < b.r + m && p[1] > b.t - m && p[1] < b.b + m);
@@ -1047,7 +1057,7 @@ export function createNoteView(g) {
     const glyphOf = (k) => clamp(F.radius(k) * 0.22, 4, 8);
     if (d.type === 'hunt' || d.type === 'scavenge') {
       const a = pos(d.actor);
-      const b = d.type === 'hunt' ? pos(d.target) : F.project({ x: d.spot[0], y: d.spot[1], vx: 0, vy: 0, t: M.view.simTime }, -1);
+      const b = near(a, d.type === 'hunt' ? pos(d.target) : F.project({ x: d.spot[0], y: d.spot[1], vx: 0, vy: 0, t: M.view.simTime }, -1));
       if (!a || !b) return null;
       // i18n: Live annotations: the verb on the line from a hunter to its kill, or from a scavenger to what it eats
       const r = F.radius(d.akind), verb = d.type === 'hunt' ? tr('notes.hunt.verb', 'KILL') : tr('notes.scavenge.verb', 'EATS HUSKS');
@@ -1066,11 +1076,12 @@ export function createNoteView(g) {
       if (d.type === 'hunt') P.keys.push({ glyph: 'cross', text: tr('notes.key.killed', 'KILLED'), tone: HOT });
     } else if (d.type === 'graze') {
       const pts = group('g', M.rows(d.census));
-      const a = d.actor !== NONE ? pos(d.actor) : null, b = d.target !== NONE ? pos(d.target) : null;
+      const a = d.actor !== NONE ? pos(d.actor) : null, b = d.target !== NONE ? near(a, pos(d.target)) : null;
       const c = a || hang(0, pts, d.akind);
       if (!c) return null;
       P.draws.push((t) => census(pts, 'plus', INK, t, c, glyphOf(d.akind)));
-      if (a && b) {
+      // (linked only while the grazer is still beside the cell it bit: GRAZE_REACH world units)
+      if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) <= GRAZE_REACH * F.ppu + 2 * F.radius(d.akind)) {
         // i18n: Live annotations: the verb on the line from a grazer to the cell it bites
         const verb = tr('notes.graze.verb', 'GRAZES'), va = verbBox(a, b, verb, -0.18);
         P.draws.push((t) => link(a, b, verb, INK, t - 0.2, F.now, -0.18, 9, false, va));
@@ -1092,7 +1103,7 @@ export function createNoteView(g) {
     } else if (d.type === 'newsp' || d.type === 'spark') {
       const c = pos(d.target);
       if (!c) return null;
-      const m = d.actor !== NONE ? pos(d.actor) : null;
+      const m = d.actor !== NONE ? near(c, pos(d.actor)) : null;
       P.tone = HOT;
       // i18n: Live annotations: the verb on the line from a parent to the new species it budded
       if (m) { const verb = tr('notes.newsp.verb', 'BUDS'), va = verbBox(m, c, verb, 0.22); P.draws.push((t) => link(m, c, verb, INK, t - 0.2, F.now, 0.22, 9, false, va)); }
@@ -1241,7 +1252,7 @@ export function createNoteView(g) {
       P.keys.push({ glyph: 'plus', text: tr('notes.key.body', '{name}: ONE BODY', { name: nm(d.kind) }), tone });
     } else if (d.type === 'stalk') {
       // a hunter closing on its quarry: its lock, a dashed line to the quarry with how far it has to go
-      const a = pos(d.actor), b = pos(d.target);
+      const a = pos(d.actor), b = near(a, pos(d.target));
       if (!a || !b) return null;
       const r = F.radius(d.akind), wa = F.toWorld(a), wb = F.toWorld(b), dist = Math.hypot(wb[0] - wa[0], wb[1] - wa[1]) - 0;
       P.tone = HOT;
