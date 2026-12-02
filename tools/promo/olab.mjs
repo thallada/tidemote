@@ -176,6 +176,7 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
   const shot = async (name, frames, { pre = 0, each = null, setup = null, meta = {} } = {}) => {
     pre = Math.max(pre, 12); // the switch to stepped frames settles over a few frames
     if (setup) await setup();
+    for (let k = 0; k < 4 && (await menuOpen()); k++) { console.log('[shot] the game menu was open: closed'); await page.keyboard.press('Escape'); await wait(0.2); }
     await freeze();
     await T(() => { const T = globalThis.__tidemote; T.sound.reset(T.climate().music); });
     for (let f = 0; f < pre; f++) { if (each) await each(f - pre); await step(); }
@@ -253,7 +254,13 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     return res.entries.filter((e) => e.kind >= 5).map((e) => ({ id: e.id, x: innerWidth / 2 + (e.x - c[0]) * z, y: innerHeight / 2 + (e.y - c[1]) * z, kind: e.kind, sp: Math.hypot(e.vx, e.vy) }))
       .filter((e) => e.x > 40 && e.y > 40 && e.x < innerWidth - 40 && e.y < innerHeight - 40);
   });
-  const esc = async (n = 3) => { for (let i = 0; i < n; i++) { await page.keyboard.press('Escape'); await wait(0.15); } };
+  // Escape n times to close what is open (panels, the selection), never leaving the game menu up: Escape with nothing
+  // left to close opens it (2026-11), so a press that opens it is answered by one that closes it
+  const menuOpen = () => T(() => !!globalThis.__tidemote.input?.open().menu).catch(() => false);
+  const esc = async (n = 3) => {
+    for (let i = 0; i < n; i++) { if (await menuOpen()) break; await page.keyboard.press('Escape'); await wait(0.15); }
+    for (let k = 0; k < 4 && (await menuOpen()); k++) { await page.keyboard.press('Escape'); await wait(0.2); }
+  };
   /** The Field Lab open or shut. */
   const lab = async (on) => { if ((await page.evaluate(() => document.body.classList.contains('lab-open'))) !== on) { await page.keyboard.press('k'); await wait(1); } };
   /** Nothing open, nothing in hand, no auto camera, no notes: the page as a still subject. */

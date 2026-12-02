@@ -112,7 +112,7 @@ export function slotCat(c) {
   return c.cat;
 }
 // Which library kinds may fill a slot of a kind (the first preferred).
-export const FAMILY = { close: ['close', 'deep'], deep: ['deep', 'close'], dive: ['dive', 'drift'], wide: ['wide', 'pan', 'drift'], pan: ['pan', 'wide'], drift: ['drift', 'pan', 'dive'],
+export const FAMILY = { close: ['close', 'deep', 'jelly'], deep: ['deep', 'close', 'jelly'], jelly: ['jelly', 'close', 'deep'], dive: ['dive', 'drift'], wide: ['wide', 'pan', 'drift'], pan: ['pan', 'wide'], drift: ['drift', 'pan', 'dive'],
   dance112: ['dance112', 'dance116'], dance116: ['dance116', 'dance112'], lapse4: ['lapse4'], lapse16: ['lapse16', 'lapse4'], event: ['event'], trails: ['trails'],
   outro: ['outro'], macro: ['macro'], ui: ['ui', 'notes'], notes: ['notes', 'auto'], auto: ['auto', 'notes'] };
 export const slotFamily = (k) => FAMILY[k] || [k];

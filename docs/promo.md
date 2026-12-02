@@ -6,10 +6,10 @@ live outside the repository, under `PROMO_ROOT` (`/mnt/d/tidemote-promo` by defa
 
 | Path | What |
 | --- | --- |
-| `lib2/<world>/<shot>.mp4`, `.json` | the library: 4K masters (8K for the interface), each shot's log (meta, the world, every frame's camera and sim time, the tracked panels' rects, the sound's messages); `world.json` per world (climate, count, the build filmed) |
-| `lib2/catalog.json`, `_proxy/` | the catalogue (`catalog.mjs`): 540p proxies, posters, filmstrips, QC |
-| `lib2/_preview/`, `_renders/` | the editor's rendered preview segments, and drafts and masters |
-| `track/` | the song: `track.wav`, its grid (`times.json`), its notes (`events.json`), its hits (`accent.json`) |
+| `lib3/<world>/<shot>.mp4`, `.json` | the library: 4K masters (8K for the interface), each shot's log (meta, the world, every frame's camera and sim time, the tracked panels' rects, the sound's messages); `world.json` per world (climate, count, the build filmed) |
+| `lib3/catalog.json`, `_proxy/` | the catalogue (`catalog.mjs`): 540p proxies, posters, filmstrips, QC |
+| `lib3/_preview/`, `_renders/` | the editor's rendered preview segments, and drafts and masters |
+| `track/` | the song: `track.wav`, its grid (`times.json`), its notes (`events.json`), its hits (`accent.json`); `track-v13/` the 8-bar-break song the v9-v13 edits were cut to |
 | `titles/*.png` | title cards, 3840×2160 with alpha |
 | `edl/*.json`, `ratings.json` | the edits, and the library's stars and rejects |
 
@@ -26,7 +26,7 @@ Max to `--mature` simulated seconds first. Shots carry `meta` (category, zoom, s
 
 | Script | Shots |
 | --- | --- |
-| `shoot.mjs` | one world, clean: macro pull-backs, the dive, close-ups at a ladder of zooms, deep holds, pans, push-ins and pull-outs, swimmers dancing on the beat (filmed at the speed that puts their strokes on 112 or 116 bpm), long exposures, the auto camera, time-lapses, a catastrophe through its stages, the pull-back to the whole (`--parts`) |
+| `shoot.mjs` | one world, clean: macro pull-backs, the dive, close-ups at a ladder of zooms, deep holds, pans, push-ins and pull-outs, swimmers dancing on the beat (filmed at the speed that puts their strokes on 112 or 116 bpm), jelly bodies, long exposures, the auto camera, time-lapses, a catastrophe through its stages, the pull-back to the whole (`--parts`) |
 | `ui.mjs` | the interface at 8K: overview, loupe, the mind compass, the inspector's tabs, the species card, the Field Lab and Lineage, the maps, the bench's tools, riding, the speed ladder |
 | `notes.mjs` | the live annotations over a still camera, paced for reading on film |
 | `hand.mjs` | the glass rod: tap, swirl, plow, zigzag, figure eight |
@@ -34,12 +34,16 @@ Max to `--mature` simulated seconds first. Shots carry `meta` (category, zoom, s
 
 `queue.sh` films the worlds in `queue.txt` one after another (those not done yet), stops when the disk falls under
 25 GB, and catalogues each world as it finishes. It films `PROMO_HTML`, the build pinned for the library: a worktree
-of main (`git worktree add ../tidemote-wt/promo2 main`), so every shot is of one build; `world.json` records each
-world's commit and whether main has it.
+of main (`git worktree add --detach ../tidemote-wt/promo3 main`), so every shot is of one build; `world.json` records
+each world's commit and whether main has it. Two queues can run at once on one GPU, each on its own list (`QUEUE`;
+`queue.txt` holds the larger worlds, `queue-b.txt` the smaller ones and the interface, so two 4K pages fit in 12 GB):
+a job is claimed by a lock directory beside its log. Pin every world's count (`--n`): left to itself the page measures
+the GPU, which the other film is sharing. A library is `PROMO_LIB` under the root (`lib3` now; `lib2` was November's).
 
 ```
-setsid nohup tools/promo/queue.sh >> /mnt/d/tidemote-promo/lib2/queue.log 2>&1 &
-tools/gpu-node.sh tools/promo/pick.mjs --out /mnt/d/tidemote-promo/lib2/p09 --mature 1500 --takes 2   # one world by hand
+setsid nohup tools/promo/queue.sh >> /mnt/d/tidemote-promo/lib3/queue.log 2>&1 &
+QUEUE=tools/promo/queue-b.txt setsid nohup tools/promo/queue.sh >> /mnt/d/tidemote-promo/lib3/queue-b.log 2>&1 &
+tools/gpu-node.sh tools/promo/pick.mjs --out /mnt/d/tidemote-promo/lib3/p09 --n 1048576 --mature 1500 --takes 2   # one world by hand
 node tools/promo/catalog.mjs --only p09
 ```
 
@@ -68,6 +72,11 @@ the rest; segments are appended to one video element through Media Source Extens
 to play through rather than stuttering. Cuts not rendered yet play live from their proxies. What the viewer meets
 (each wait, why it began, the link's rate) is logged to `lib2/editor-client.log`.
 
+A new library or a song with sections of new lengths starts from the last edit: `refill.mjs --from v13-manual --to
+v14-refill --stretch 32:40:48` keeps its cuts slot by slot, moves them through the remap (bars 32-40 stretched to end at
+48, everything after shifted), and fills each slot with the closest new shot (the same kind, the most of the old shot's
+name in common: zoom, speed, event and stage, tempo). Each cut keeps the old shot as `was`, which the inspector shows.
+
 Renders (the editor's buttons, or by hand):
 
 - `draft.mjs EDL.json OUTDIR`: the preview's segments joined, the titles over them and the track under them; a minute or two.
@@ -82,7 +91,9 @@ and `edlcore.vcamPath` computes the camera for the editor and the renders alike,
 
 ## The song
 
-`track/song.mjs` is the soundtrack ("lc_held"); `track/track.mjs --out DIR` renders it with the field mix under it,
+`track/song.mjs` is the soundtrack ("lc_held"; since 2026-12-01 its break after the peak runs 16 bars, room for the
+interface: the piano's theme, the arp and the third figure, the second figure answered by glass, then the wood, the sub
+and a soft hat coming back into the last drop); `track/track.mjs --out DIR` renders it with the field mix under it,
 writing `times.json` and `events.json`. `beats/accent.py` measures from the audio how hard each 16th step hits
 (`accent.json`, what the editor's marks go by); `beats/retime.mjs` moves an EDL's cuts onto the hits (keeping its shots,
 order and each section's number of cuts); `beats/check.mjs` joins the preview's segments and checks each cut against

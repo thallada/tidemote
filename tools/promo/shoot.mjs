@@ -1,12 +1,12 @@
 // One world's shots for the promo library, frame-exact in 4K (olab.mjs): macro pull-backs, the dive, close-ups at a
 // ladder of zooms, deep holds at the highest zoom, slow pans over large scenes, slow push-ins and pull-outs, dancing
-// swimmers on the beat, long exposures, the auto camera, time-lapses, a catastrophe followed through its stages, and the
-// pull-back to the whole. Every shot's JSON carries meta { cat, zoom, speed, trails, move, ... } for the catalogue.
+// swimmers on the beat, jelly bodies (producers in a jelly gene's wall), long exposures, the auto camera, time-lapses, a
+// catastrophe followed through its stages, and the pull-back to the whole. Every shot's JSON carries meta { cat, zoom, speed, trails, move, ... } for the catalogue.
 //   tools/gpu-node.sh tools/promo/shoot.mjs --out /mnt/d/tidemote-promo/lib2/w01 --mature 900 --event storm [--parts ...] [--html ...]
 import fs from 'node:fs';
 import { cliArgs, aim, openOffline, winPath, MEDIA, S } from './olab.mjs';
 
-const ALL = 'macro,est,close,deep,pan,drift,swim,trails,dir,lapse,event,outro';
+const ALL = 'macro,est,close,deep,pan,drift,swim,jelly,trails,dir,lapse,event,outro';
 const v = { out: MEDIA + '/w01', mature: 900, event: 'storm', parts: ALL, crf: 16, ...cliArgs() };
 const P = await openOffline({ ...v, world: { event: v.event } });
 const { page, T, setSpeed, evalCode, wait, shot, spots } = P;
@@ -184,6 +184,28 @@ if (parts.includes('swim')) {
   } catch (e) { log('dancer failed', e.message); await setSpeed(1); }
   await T(() => { const T = globalThis.__tidemote; T.deselect?.(); T.state.follow = false; document.body.classList.remove('ui-off'); });
   await T(() => { globalThis.__tidemote.eng.survey = { every: 45 }; });
+}
+if (parts.includes('jelly')) {
+  // jelly bodies: the commonest species in a jelly wall (genome.js sheathOf), each found as Find does it, the camera then
+  // left still on it (producers barely move, and a followed camera jerks), close and closer
+  const sps = await T(() => {
+    const T = globalThis.__tidemote;
+    return [...T.life().reg.values()].filter((x) => x.alive && x.pop >= 30 && x.genome && x.genome.photo > 0.55 && (x.genome.jelly || 0) >= 0.5)
+      .sort((a, b) => b.pop - a.pop).slice(0, 3).map((x) => ({ serial: x.serial, name: x.name, pop: x.pop }));
+  });
+  log('jelly species', sps.length);
+  const k = await fitK();
+  await T(() => document.body.classList.add('ui-off'));
+  let i = 0;
+  for (const sp of sps) for (const z of [450, 900]) try {
+    await T(() => { const T = globalThis.__tidemote; T.deselect?.(); T.state.follow = false; T.cam.zoomTarget = 1; }); await wait(0.5);
+    await T((s) => globalThis.__tidemote.findMember(s), sp.serial); await wait(2.5);
+    if (await T(() => globalThis.__tidemote.ride.state.on)) { await page.keyboard.press('Enter'); await wait(0.3); }
+    const at = await T(() => { const T = globalThis.__tidemote; T.state.follow = false; T.cam.anchor = null; const p = [T.cam.x, T.cam.y]; T.deselect?.(); return p; });
+    await aim(page, at, z); await wait(1);
+    await shot(`jelly_${i++}_z${z}`, S(6), { pre: 30, meta: { cat: 'jelly', zoom: z, speed: 1, species: sp.name } });
+  } catch (e) { log('jelly failed', e.message); }
+  await T(() => { const T = globalThis.__tidemote; T.deselect?.(); T.state.follow = false; document.body.classList.remove('ui-off'); });
 }
 if (parts.includes('trails')) {
   // long exposures (the "Van Gogh"): the swiftest spots, run faster so the strokes paint long

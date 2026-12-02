@@ -15,7 +15,9 @@ const log = (...a) => console.log(`[${v.out.split('/').pop()}]`, ...a);
 
 await setSpeed(1); await wait(3);
 await P.calm();
-const park = [W - 60, H - 60];
+// where the pointer rests: open water under the top bar (the bottom right corner is the fps readout, whose hover opens
+// the performance panel)
+const park = [W * 0.6, H * 0.1];
 
 // the bodies in view (bonded components of living cells, five or more): their cells' ids, size, centre (world), span
 const bodies = () => T(async () => {

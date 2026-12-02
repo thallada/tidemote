@@ -9,7 +9,7 @@ import { cliArgs, aim, openOffline, MEDIA, S, timeline } from './olab.mjs';
 
 const TRACK = ['#spec', '#spec-tabs', '#spec-body', '#spec-acts', '#viewer', '.mv-dial', '.mv-drives', '.mv', '#lab', '#chart', '#lab-body', '#lab-tabs', '#lin-muller', '#lin-crumbs',
   '#maps', '#hud', '#rail', '#dock', '#feed', '#card', '#card-cv', '#bench', '#held', '#ladder', '#__ptr'];
-const ALL = 'overview,loupe,mind,tabs,card,lab,lineage,maps,bench,lamp,warm,cold,needle,pipette,ride,ladder';
+const ALL = 'overview,loupe,mind,tabs,card,lab,lineage,maps,bench,lamp,shade,warm,cold,needle,jellycut,pipette,ride,ladder';
 const v = { out: MEDIA + '/u01', mature: 2000, parts: ALL, ...cliArgs() };
 const P = await openOffline({ ...v, ui: true, vw: 1280, vh: 720, scale: +(v.scale ?? 6), hevc: true, track: TRACK, notes: 0 });
 const { page, T, setSpeed, wait, spots, cellsInView, esc, lab, glide, stroke } = P;
@@ -20,7 +20,9 @@ await setSpeed(1); await wait(5);
 await P.calm();
 // the best view at zoom z for these keys, the camera there
 const bestView = async (z, keys = ['diverse', 'bodies', 'total']) => { const [s] = await P.bestSpots(1, z, keys, { cells: 60 }); await aim(page, s, z); await wait(0.6); return s; };
-const park = [W - 60, H - 60];
+// where the pointer rests: open water under the top bar (the bottom right corner is the fps readout, whose hover opens
+// the performance panel)
+const park = [W * 0.6, H * 0.1];
 // Clicks by the element's box through the mouse: an element's own click waits for it to be actionable, forever under
 // the page's frozen clock (setDefaultTimeout(0)), and hung the Lineage shot once.
 const tapEl = async (h) => { const b = await h?.boundingBox().catch(() => null); if (b) await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); else log('tap: no box'); return !!b; };
@@ -44,27 +46,45 @@ if (parts.includes('loupe')) {
   await shot('ui_loupe', S(8), { pre: 30, meta: { what: 'loupe' }, each: timeline(stroke(10, 440, pts)) });
   await tool('none');
 }
+// a healthy cell selected: fast cells near the middle tried in turn, one resting, dying or dead passed over (one picked
+// scalding in a hot era was a husk by the tabs shot, with no card to save)
+const specText = () => page.evaluate(() => { const s = document.getElementById('spec'); return s && !s.hidden ? s.innerText.toLowerCase() : ''; });
+// (judged by the header's kind and the warmth row only: the panel's other text names husks in every eater's diet)
+const healthy = async () => {
+  const t = await specText(); if (!t || !(await page.$('#spec-acts [data-act="ride"]'))) return false;
+  const kind = await page.evaluate(() => document.getElementById('spec-kind')?.innerText.toLowerCase() || '');
+  // (and not resting: u07's mind compass sat still on a cell whose mind read MODE DORMANT, every drive 0%)
+  return /cell/.test(kind) && !/husk|cyst|dormant/.test(kind) && !/°\s*·\s*(scalding|torpid)/.test(t) && !/\bmode\s+(dormant|idling)/.test(t);
+};
+const pickCell = async () => {
+  await esc(); await bestView(240, ['swift', 'kills', 'bodies']); await page.mouse.move(...park);
+  for (let round = 0; round < 3; round++) {
+    const fast = (await cellsInView()).filter((e) => e.x > W * 0.15 && e.x < W * 0.6 && e.y > H * 0.2 && e.y < H * 0.8).sort((a, b) => b.sp - a.sp).slice(0, 12);
+    for (const f of fast) {
+      const p = (await cellsInView()).find((q) => q.id === f.id); if (!p) continue;
+      await page.mouse.click(p.x, p.y); await wait(1.2);
+      if (await healthy()) return true;
+      await esc(1);
+    }
+    await bestView(200, ['bodies', 'diverse', 'total']);
+  }
+  log('no healthy cell found'); return false;
+};
 if (parts.includes('mind')) {
   await lab(false);
-  // the mind compass of a cell deciding: fast cells near the middle tried in turn, a dormant one passed over
-  await esc(); await bestView(240, ['swift', 'kills', 'bodies']); await page.mouse.move(...park);
-  const fast = (await cellsInView()).filter((e) => e.x > W * 0.15 && e.x < W * 0.6 && e.y > H * 0.2 && e.y < H * 0.8).sort((a, b) => b.sp - a.sp).slice(0, 12);
-  for (const f of fast) {
-    const p = (await cellsInView()).find((q) => q.id === f.id); if (!p) continue;
-    await page.mouse.click(p.x, p.y); await wait(1.2);
-    const mode = await page.evaluate(() => (document.querySelector('.mv')?.innerText || '').toLowerCase());
-    if (mode && !mode.includes('dormant')) break;
-    await esc(1);
-  }
+  // the mind compass of a cell deciding
+  await pickCell();
   await page.mouse.move(W * 0.35, H * 0.85);
   await shot('ui_mind', S(8), { pre: 30, meta: { what: 'mind compass' } });
 }
 if (parts.includes('tabs')) {
   await lab(false);
-  // every inspector tab, held long enough to read
+  // every inspector tab, held long enough to read (a healthy cell selected afresh if the last one died)
+  if (!(await healthy())) { await pickCell(); await page.mouse.move(W * 0.35, H * 0.8); }
   const tabs = await page.$$('#spec-tabs [data-tab]');
   const acts = []; let f = 20, from = [W * 0.35, H * 0.8];
-  for (const t of tabs) { const b = await t.boundingBox(); if (!b) continue; const to = [b.x + b.width / 2, b.y + b.height / 2]; acts.push(...glide(f, 28, from, to), [f + 30, () => tapEl(t)]); f += 150; from = to; }
+  // (tapped by selector when the time comes: the panel rebuilds its tabs as one is chosen, detaching these handles)
+  for (const t of tabs) { const b = await t.boundingBox(), id = await t.getAttribute('data-tab'); if (!b) continue; const to = [b.x + b.width / 2, b.y + b.height / 2]; acts.push(...glide(f, 28, from, to), [f + 30, () => tapSel(`#spec-tabs [data-tab="${id}"]`)]); f += 150; from = to; }
   acts.push(...glide(f, 30, from, [W * 0.35, H * 0.8]));
   log('tabs', tabs.length);
   await shot('ui_tabs', f + 60, { pre: 12, meta: { what: 'inspector tabs' }, each: timeline(acts) });
@@ -72,8 +92,13 @@ if (parts.includes('tabs')) {
 if (parts.includes('card')) {
   await lab(false);
   // the species card: saved to the cabinet, then opened (portrait, sigil, record, gauges), its song played
+  if (!(await healthy())) await pickCell();
   const has = async (sel) => !!(await page.$(sel));
   if (await has('#spec-acts [data-act="save"]')) { await tapSel('#spec-acts [data-act="save"]'); await wait(1.5); }
+  // (saving draws the card's portrait first: the Card button comes when it is kept)
+  // (some 5 s in a small world at scale 1; far longer at scale 6 in a grown one)
+  for (let t = 0; t < 120 && !(await has('#spec-acts [data-act="card"]')); t++) await wait(0.5);
+  if (!(await has('#spec-acts [data-act="card"]'))) log('card: still no button after save; acts', await page.evaluate(() => document.getElementById('spec-acts')?.innerText));
   const cb = await (await page.$('#spec-acts [data-act="card"]'))?.boundingBox();
   if (cb) {
     const at = [cb.x + cb.width / 2, cb.y + cb.height / 2];
@@ -89,12 +114,12 @@ if (parts.includes('lab')) {
   await page.keyboard.press('k'); await wait(1.5);
   const b = await (await page.$('#chart'))?.boundingBox();
   const tabPos = [];
-  for (const id of ['charts', 'species']) { const t = await page.$(`#lab [data-tab="${id}"]`); const tb = await t?.boundingBox(); if (tb) tabPos.push([t, [tb.x + tb.width / 2, tb.y + tb.height / 2]]); }
+  for (const id of ['charts', 'species']) { const t = await page.$(`#lab [data-tab="${id}"]`); const tb = await t?.boundingBox(); if (tb) tabPos.push([`#lab [data-tab="${id}"]`, [tb.x + tb.width / 2, tb.y + tb.height / 2]]); }
   await page.keyboard.press('k'); await wait(1);
   const acts = [[10, () => page.keyboard.press('k')]];
   if (b) acts.push(...glide(70, 40, park, [b.x + b.width * 0.1, b.y + b.height * 0.55]), ...glide(112, 170, [b.x + b.width * 0.1, b.y + b.height * 0.55], [b.x + b.width * 0.92, b.y + b.height * 0.45]));
   let f = 310, from = b ? [b.x + b.width * 0.92, b.y + b.height * 0.45] : park;
-  for (const [t, p] of tabPos) { acts.push(...glide(f, 30, from, p), [f + 32, () => tapEl(t)]); f += 190; from = p; }
+  for (const [sel, p] of tabPos) { acts.push(...glide(f, 30, from, p), [f + 32, () => tapSel(sel)]); f += 190; from = p; }
   await shot('ui_lab', f + 60, { pre: 12, meta: { what: 'field lab' }, each: timeline(acts) });
 }
 if (parts.includes('lineage')) {
@@ -166,9 +191,27 @@ const handShot = async (name, id, z, key, pts, frames, { down = 30, up = frames 
   await tool('none');
 };
 if (parts.includes('lamp')) await handShot('hand_lamp', 'lamp', 90, ['dense', 'diverse'], [[W * 0.42, H * 0.5], [W * 0.5, H * 0.46], [W * 0.58, H * 0.52]], S(8), { what: 'lamp' });
+if (parts.includes('shade')) await handShot('hand_shade', 'shade', 90, ['dense', 'diverse'], [[W * 0.42, H * 0.5], [W * 0.5, H * 0.46], [W * 0.58, H * 0.52]], S(8), { what: 'shade' });
 if (parts.includes('warm')) await handShot('hand_warm', 'warm', 200, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.52, H * 0.5]], S(12), { down: 20, up: S(11.5), what: 'warm stage to a boil' });
 if (parts.includes('cold')) await handShot('hand_cold', 'cold', 140, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.5, H * 0.52]], S(12), { down: 20, up: S(11.5), what: 'cold probe to ice' });
 if (parts.includes('needle')) await handShot('hand_needle', 'needle', 420, ['bodies', 'dense'], [[W * 0.28, H * 0.35], [W * 0.5, H * 0.52], [W * 0.72, H * 0.62]], S(7), { down: 40, up: S(6), what: 'needle cut' });
+if (parts.includes('jellycut')) {
+  // the needle through a jelly body (a producer species in a jelly gene's wall): the wall torn, its fluid let out
+  const sp = await T(() => { const T = globalThis.__tidemote; return [...T.life().reg.values()].filter((x) => x.alive && x.pop >= 30 && x.genome && x.genome.photo > 0.55 && (x.genome.jelly || 0) >= 0.5).sort((a, b) => b.pop - a.pop)[0]?.serial ?? null; });
+  if (sp == null) log('jellycut: no jelly species');
+  else {
+    await esc(); await lab(false);
+    await T(() => { const T = globalThis.__tidemote; T.cam.zoomTarget = 1; T.cam.zoom = 1; });
+    await T((s) => globalThis.__tidemote.findMember(s), sp); await wait(2.5);
+    if (await T(() => globalThis.__tidemote.ride.state.on)) { await page.keyboard.press('Enter'); await wait(0.3); }
+    const at = await T(() => { const T = globalThis.__tidemote; T.state.follow = false; T.cam.anchor = null; return [T.cam.x, T.cam.y]; });
+    await esc(); await aim(page, at, 420); await wait(0.8);
+    const pts = [[W * 0.3, H * 0.38], [W * 0.5, H * 0.5], [W * 0.7, H * 0.6]];
+    await tool('needle'); await page.mouse.move(...pts[0]); await wait(0.6);
+    await shot('hand_jellycut', S(8), { pre: 30, meta: { what: 'needle through jelly', zoom: 420 }, each: timeline([[40, () => page.mouse.down()], ...stroke(42, S(3), pts), [42 + S(3) + 2, () => page.mouse.up()]]) });
+    await tool('none');
+  }
+}
 if (parts.includes('pipette')) {
   await lab(false);
   // drawn up: held over a colony (all in reach), then carried and set down elsewhere (shift held: dispense)
@@ -200,7 +243,7 @@ if (parts.includes('ride')) {
   const rb = await (await page.$('#spec-acts [data-act="ride"]'))?.boundingBox();
   await page.mouse.move(W * 0.4, H * 0.75);
   const acts = [];
-  if (rb) acts.push(...glide(10, 40, [W * 0.4, H * 0.75], [rb.x + rb.width / 2, rb.y + rb.height / 2]), [52, () => page.mouse.click(rb.x + rb.width / 2, rb.y + rb.height / 2)], ...glide(60, 40, [rb.x + rb.width / 2, rb.y + rb.height / 2], [W - 40, H - 40]));
+  if (rb) acts.push(...glide(10, 40, [W * 0.4, H * 0.75], [rb.x + rb.width / 2, rb.y + rb.height / 2]), [52, () => page.mouse.click(rb.x + rb.width / 2, rb.y + rb.height / 2)], ...glide(60, 40, [rb.x + rb.width / 2, rb.y + rb.height / 2], park));
   for (const [f0, f1, k] of [[200, 330, 'KeyW'], [330, 420, 'KeyD'], [420, 560, 'KeyW'], [560, 640, 'KeyA'], [640, 760, 'KeyW']]) { acts.push([f0, () => page.keyboard.down(k)], [f1, () => page.keyboard.up(k)]); }
   await shot('ui_ride', S(14), { pre: 20, meta: { what: 'ride', move: 'follow' }, each: timeline(acts) });
   await page.keyboard.press('Enter').catch(() => {}); await esc();
@@ -214,7 +257,7 @@ if (parts.includes('ladder')) {
     const c = [cb.x + cb.width / 2, cb.y + cb.height / 2];
     await tapSel('#t-speed'); await wait(0.5);
     const r8 = await (await page.$('#ladder .rung[data-v="8"]'))?.boundingBox(), r1 = await (await page.$('#ladder .rung[data-v="1"]'))?.boundingBox();
-    await tapSel('#t-speed'); await wait(0.5); await page.keyboard.press('Escape');
+    await tapSel('#t-speed'); await wait(0.5); await P.esc(1);
     const acts = [...glide(10, 40, park, c), [52, () => page.mouse.click(...c)]];
     if (r8) acts.push(...glide(70, 40, c, [r8.x + r8.width / 2, r8.y + r8.height / 2]), [114, () => page.mouse.click(r8.x + r8.width / 2, r8.y + r8.height / 2)]);
     acts.push(...glide(130, 40, r8 ? [r8.x + r8.width / 2, r8.y + r8.height / 2] : c, park), [400, () => page.keyboard.press('/')]);

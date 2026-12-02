@@ -1,0 +1,24 @@
+# Lane B of the library (queue.txt is lane A): the interface at 8K and the smaller worlds, run beside lane A.
+u01 ui.mjs --n 1048576 --mature 2000
+w15 shoot.mjs --n 786432 --mature 1700 --event duckweed --parts macro,est,close,pan,swim,jelly,trails,lapse,event,outro
+n01 notes.mjs --n 1048576 --mature 1500 --takes 5
+h01 hand.mjs --n 1048576 --mature 1500
+u02 ui.mjs --n 1048576 --mature 3000
+p01 pick.mjs --n 1048576 --mature 1500 --takes 2
+# (u06: mind, tabs, card filmed after the healthy-cell fix, at 512k; u07 again in a grown 1M world, for u01/u02 whose cell was never picked)
+u07 ui.mjs --n 1048576 --mature 2800 --parts overview,mind,tabs,card,loupe
+w16 shoot.mjs --n 524288 --mature 900 --event storm --parts est,close,deep,pan,drift,swim,jelly,trails,lapse,event
+n02 notes.mjs --n 1048576 --mature 2600 --takes 5
+u03 ui.mjs --n 786432 --mature 1200
+h02 hand.mjs --n 524288 --mature 2600
+p02 pick.mjs --n 1048576 --mature 2600 --takes 2
+w17 shoot.mjs --n 786432 --mature 2400 --event drought --parts macro,est,close,deep,swim,jelly,trails,lapse,event,outro
+n03 notes.mjs --n 1572864 --mature 900 --takes 5
+u04 ui.mjs --n 1048576 --mature 2500
+h03 hand.mjs --n 1572864 --mature 900
+p03 pick.mjs --n 1572864 --mature 1200 --takes 2 --z 160
+w18 shoot.mjs --n 262144 --mature 2000 --event storm --parts est,close,pan,drift,swim,trails,lapse,event,outro
+u05 ui.mjs --n 1048576 --mature 3500
+n04 notes.mjs --n 786432 --mature 3400 --takes 5
+w19 shoot.mjs --n 524288 --mature 1300 --event frost --parts macro,est,close,deep,pan,swim,jelly,trails,dir,lapse,event
+w20 shoot.mjs --n 1048576 --mature 3600 --event storm --parts est,close,deep,pan,drift,swim,jelly,trails,lapse,event,outro

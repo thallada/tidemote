@@ -82,6 +82,8 @@ const handler = async (req, res) => {
       if (!fs.existsSync(out)) await thumbQ(() => new Promise((ok) => { const q = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-i', src, '-vf', 'scale=320:-2', '-q:v', '4', out + '.tmp.jpg']); q.on('close', (c) => { if (!c) fs.renameSync(out + '.tmp.jpg', out); ok(); }); }));
       return sendFile(req, res, fs.existsSync(out) ? out : src, u.searchParams.has('v') ? 'public, max-age=604800, immutable' : 'no-cache');
     }
+    // an old edit's pictures, cut by cut (wasref.mjs), shown beside a refilled cut's `was`
+    if (p.startsWith('/ref/')) return sendFile(req, res, safe(ROOT + '/ref', p.slice(5)), 'public, max-age=3600');
     if (p.startsWith('/titles/')) return sendFile(req, res, safe(TITLES, p.slice(8)), 'public, max-age=3600');
     if (p.startsWith('/renders/')) return sendFile(req, res, safe(RENDERS, p.slice(9)));
     if (p === '/track.wav') return sendFile(req, res, path.join(TRACK, 'track.wav'));

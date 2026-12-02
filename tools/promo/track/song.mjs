@@ -2,7 +2,9 @@
 // steps. Composed rather than commercial: no backbeat, a broken kick until the rush drives it straight, a held sub one
 // note a bar, tuned wood in a 3-against-4 cycle, the hook answered in canon, an odd-length arp phasing against the bar,
 // triad strings with the seventh alone as a quiet glass tone above them. The themes are tidemote's own opening figures
-// (score.js THEMES); the last drop lifts a whole step. `d2m` is the audio engine's (conductor.js) the track renders on.
+// (score.js THEMES); the last drop lifts a whole step. The break (16 bars since 2026-12-01: room for the interface) is four
+// phrases: the piano's theme, the arp and the third figure, the second figure answered by glass, then the wood, the
+// sub and a soft hat coming back under the third figure to lead into the last drop. `d2m` is the audio engine's (conductor.js) the track renders on.
 const midicps = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -15,7 +17,7 @@ const ARP = [0, 4, 6, 9, 4, 11, 7];
 
 export function makeSong(d2m) {
   const SECTIONS = [['intro', 4, BPM, BPM], ['build', 8, BPM, BPM], ['drop', 8, BPM, BPM], ['rush', 8, BPM, RUSH],
-    ['peak', 4, RUSH, RUSH], ['break', 8, BRK, BRK], ['drop2', 8, BPM + 4, BPM + 4], ['outro', 4, BPM + 4, BPM + 4]];
+    ['peak', 4, RUSH, RUSH], ['break', 16, BRK, BRK], ['drop2', 8, BPM + 4, BPM + 4], ['outro', 4, BPM + 4, BPM + 4]];
   let at = 0;
   const sections = SECTIONS.map(([name, bars, b0, b1]) => { const s = { name, bar: at, bars, b0, b1 }; at += bars; return s; });
   const BARS = at;
@@ -88,8 +90,12 @@ export function makeSong(d2m) {
         // break: the piano plays the theme slowly over broken chords
         if (nm === 'break') {
           [0, 4, 8, 12].forEach((k, j) => inst('keys', ts + k * s16, 'piano', note([0, 4, 2, 4][j], -1), 0.18, s16 * 4, { pan: -0.2 }));
-          const ph = (i % 2) * 16, hk = i < 4 ? HOOKS[0] : HOOKS[2];
-          for (const [k, n, len] of RHY) if (k >= ph && k < ph + 16) inst('keys', ts + (k - ph) * s16, 'piano', note(hk[n % hk.length], 1), 0.22, len * s16, { pan: 0.15 });
+          const ph = (i % 2) * 16, hk = [HOOKS[0], HOOKS[2], HOOKS[1], HOOKS[2]][Math.min(3, i >> 2)];
+          for (const [k, n, len] of RHY) if (k >= ph && k < ph + 16) {
+            inst('keys', ts + (k - ph) * s16, 'piano', note(hk[n % hk.length], 1), 0.22, len * s16, { pan: 0.15 });
+            // from the third phrase the glass answers the piano in canon, as it answers the lead in the drops
+            if (i >= 8) inst('canon', ts + (k - ph + 3) * s16, 'glass', note(hk[n % hk.length] + 4, 0), i >= 12 ? 0.11 : 0.08, len * s16, { pan: 0.45, rev: 0.55 });
+          }
         }
       };
       P.step = (ts, n, s16) => {
@@ -113,6 +119,14 @@ export function makeSong(d2m) {
         if ((full || (nm === 'build' && i >= 4)) && k === 0) {
           const open = nm === 'rush' ? 320 + 600 * (i / s.bars) : nm === 'peak' ? 900 : 320;
           play('bass', ts, 'sub', { note: note(0, -2), amp: 0.42 * 0.43, len: s16 * 14.4, atk: 0.05, rel: 0.25, cut: open });
+        }
+        // the break's second half: the tuned wood back (softly, rising), the sub under the last phrase, a soft hat at
+        // the end, and the last bar's wood fill into the drop
+        if (nm === 'break' && i >= 8) {
+          if (n % 3 === 0) play('perc', ts, 'wood', { freq: midicps(note([0, 2, 4, 6, 9][(n / 3) % 5], 1)), amp: 0.035 + 0.045 * ((i - 8) / 7), dec: 0.3, bright: 0.45, pan: Math.sin(n * 0.37) * 0.6, rev: 0.3, dly: 0.15 });
+          if (i >= 12 && k === 0) play('bass', ts, 'sub', { note: note(0, -2), amp: 0.42 * 0.43 * (i === 12 ? 0.4 : 0.6), len: s16 * 14.4, atk: i === 12 ? s16 * 4 : 0.05, rel: 0.25, cut: 280 + 40 * (i - 12) });
+          if (i >= 14 && k % 4 === 2) play('hat', ts, 'hat', { amp: 0.07 + 0.03 * (i - 14), dec: 0.05, pan: 0.25, rev: 0.08 });
+          if (i === s.bars - 1 && k >= 8) { const x = (k - 8) / 8; play('perc', ts, 'wood', { freq: midicps(note([0, 2, 4, 7][k % 4], 2)), amp: 0.12 + 0.28 * x, dec: 0.12, bright: 0.7, pan: k % 2 ? 0.3 : -0.3, rev: 0.3 }); }
         }
         if (nm === 'build' || full || (nm === 'break' && i >= 4)) {
           const a = ARP[n % ARP.length], up = nm === 'rush' ? Math.floor((i / s.bars) * 2) : 0, acc = n % 5 === 0;
