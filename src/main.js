@@ -286,9 +286,8 @@ const fmtStop = (v) => (v === 'fast' ? tr('speed.fast', 'Fast') : v === Infinity
 // smoothly), with a notice saying why, then real time. Choosing a speed with the time controls ends the warm-up
 // (Max to hurry it, real time to skip it); a pause only holds it. A loaded world never warms up.
 const WARM_UNTIL = 120;
-// Begin waits at most this long (ms) after the GPU is measured for the shaders of the second wave a world's first
-// moments need (awaitLate), whose compiling fills the loading bar from LATE_BAR to its end
-const LATE_WAIT = 15000, LATE_BAR = 0.85;
+// Begin waits at most this long (ms) after the GPU is measured for the shaders a world's first moments need (awaitLate)
+const LATE_WAIT = 15000;
 // The fewest particles a world is made with (Auto's measure and Settings' smallest): 8k for the weakest phones (4k
 // worlds collapse, docs/performance.md)
 const MIN_PARTICLES = 8192;
@@ -890,41 +889,30 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 
   const calText = $('calib');
   const calBar = document.querySelector('.intro-rule i');
-  // (the measuring's share of the bar ends short of full while the shaders Begin waits for still compile: awaitLate)
+  const calStep = (text, frac) => { calText.textContent = text; calBar.style.width = `${Math.round(frac * 100)}%`; };
   const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
-  let barEnd = lateReady() ? 1 : LATE_BAR;
-  const calStep = (text, frac) => { calText.textContent = text; calBar.style.width = `${Math.round(frac * barEnd * 100)}%`; };
   // The second wave of shaders (Engine._compileLate: the loupe, the close-up, fast speeds) compiles on while the GPU is
   // measured. Begin waits for those of it a world's first moments need (late.need: cells' insides and bridges, jelly,
   // the coarse steps the warm-up's Fast takes), up to LATE_WAIT: begun before them, Fast took fine steps for coarse
   // ones beside the compiler and stuttered for seconds, a poor first look (2026-12). The rest (the loupe, the close-up,
   // the full composite, the specks, the lean kernels, the watched cell's mind) compile on behind the world, shown by
-  // the compiling indicator. The bar's last stretch is the needed ones'. Past LATE_WAIT (a slow phone) the world
-  // begins, and the warm-up waits for them (updateWarm). The loading line counts every shader of the wave, and goes on
-  // counting behind Begin (countLate) until the last lands, the intro goes, or another line takes its place.
-  // i18n: the intro's loading line while the second wave of shaders compiles: {done} of {total} compiled
-  const lateLine = (L) => tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.done, total: L.total });
+  // the compiling indicator. Past LATE_WAIT (a slow phone) the world begins, and the warm-up waits for them
+  // (updateWarm). The loading line counts every shader of the wave, on behind Begin until the last lands, the intro
+  // goes, or a saved world or count chosen meanwhile writes its own line; then the line it replaced comes back.
   async function awaitLate() {
-    const L = eng.late, t0 = performance.now(), text = calText.textContent;
-    while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
-      calText.textContent = lateLine(L);
-      calBar.style.width = `${Math.round((LATE_BAR + ((1 - LATE_BAR) * L.needDone) / L.need) * 100)}%`;
-      await sleep(100);
-    }
-    barEnd = 1;
-    calStep(text, 1);
-    countLate(text);
-  }
-  async function countLate(text) {
     const L = eng.late;
-    let mine = null;
-    while (L && L.done < L.total && !introHidden) {
-      // (a saved world or a count chosen meanwhile writes its own line: left to it)
-      if (mine !== null && calText.textContent !== mine) return;
-      calText.textContent = mine = lateLine(L);
-      await sleep(100);
-    }
-    if (mine !== null && calText.textContent === mine) calText.textContent = text;
+    if (!L) return;
+    const t0 = performance.now(), text = calText.textContent;
+    (async () => {
+      let mine = null;
+      while (L.done < L.total && !introHidden && (mine === null || calText.textContent === mine)) {
+        // i18n: the intro's loading line while the second wave of shaders compiles: {done} of {total} compiled
+        calText.textContent = mine = tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.done, total: L.total });
+        await sleep(100);
+      }
+      if (calText.textContent === mine) calText.textContent = text;
+    })();
+    while (!lateReady() && performance.now() - t0 < LATE_WAIT) await sleep(100);
   }
   function maxParticles() {
     const lim = device.limits;

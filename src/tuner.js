@@ -119,8 +119,9 @@ export const LATE = 1.15, ON_TIME = 1.05, BAD = 1.5, LATE_WINDOWS = 3;
 // work (the GPU's, or the script's) fills over BUSY of the frame: with room to spare the hitches are another
 // program's (a recorder, the compositor, a tab switch), which nothing given up here would prevent. A window that
 // stutters is never one on time, so nothing climbs back into them.
-export const STUTTER = 3, STUTTER_WINDOWS = 2, BUSY = 0.6;
-export const hitches = (dts, T) => dts.reduce((n, d) => n + (d > 1.5 * T && d - T > 8 ? 1 : 0), 0);
+const STUTTER = 3, STUTTER_WINDOWS = 2;
+export const BUSY = 0.6;
+const hitches = (dts, T) => dts.reduce((n, d) => n + (d > 1.5 * T && d - T > 8 ? 1 : 0), 0);
 /**
  * A window's verdict. w: { late, good, stutters }, the windows late, on time and stuttering in a row before this
  * one; dts: its frames' intervals (ms); T: the frame's interval (ms). o: { climbed: a step up was just taken, cheap:

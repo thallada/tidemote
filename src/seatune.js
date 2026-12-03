@@ -1,8 +1,9 @@
 // The sea's tunables: Engine.seaTune holds the live values (the page's Water surface and Wave motion settings scale
-// height (calm water's), storm (a full storm's) and pace; tools/waterlook sets the rest), and the wave settings rebuild its spectrum when they change
-// (Engine.seaRebuild). Pure; the defaults are the sea's (src/sea.js SEA, and Engine._seaPost's look). follow: how the
-// sea's clock follows the sim's speed, 1 on simulated time (64× is 64 times faster), 0 on real time, between: the
-// speed to this power (0.5: 64× is 8 times faster), so sped-up worlds still read as water.
+// height (calm water's), storm (a full storm's) and pace; tools/waterlook sets the rest), and the wave settings
+// rebuild its spectrum when they change (Engine.seaRebuild). Pure; the defaults are the sea's (src/sea.js SEA, and
+// Engine._seaPost's look). follow: how the sea's clock follows the sim's speed, 1 on simulated time (64× is 64 times
+// faster), 0 on real time, between: the speed to this power (0.5: 64× is 8 times faster), so sped-up worlds still
+// read as water.
 
 // what is drawn (view): 0 the sea as it looks, 1 its light alone, 2 its sheen alone (tools/waterlook), 3 no sea (Settings
 // → Display → Water → Surface: Off); rough -1 the climate's weather, or a roughness held (tools)

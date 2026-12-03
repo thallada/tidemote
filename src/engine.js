@@ -1850,8 +1850,8 @@ class Engine {
 
   // The sea for the post pass, into pd from 92: how strongly its slope shades the view, how far below it lie the focal
   // plane its slope bends the view of and the plane it focuses the lamp's light onto (units), all as high as the sea
-  // (calm water's a share of the setting's height, seaTune.calm, a full storm's seaTune.storm); and each cascade's patch, how far it carries the water toward
-  // its crests (a storm's choppy waves, none in calm water's gentle swell), and whether it holds any waves (a cascade
+  // (calm water's a share of the setting's height, seaTune.calm; a full storm's seaTune.storm); and each cascade's
+  // patch, how far it carries the water toward its crests (a storm's choppy waves, none in calm water's gentle swell), and whether it holds any waves (a cascade
   // whose band lies past the damping holds next to none).
   _bloom() { return this.settings.bloom * this.fxFade.bloom; }
   _seaShown() { return this.seaTune.view !== 3 && (this.fx.seaEvery > 0 || this.fxFade.sea > 0); }

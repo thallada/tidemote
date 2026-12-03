@@ -753,7 +753,6 @@ body.set-grabbing, body.set-grabbing * { cursor: var(--grab-cursor) !important; 
 .opt .auto-now { color: var(--sun); min-width: 3ch; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 .opt .segs:has(.auto-pick) .auto-now { display: none; }
 .opt .chip.auto-pick:not([aria-pressed="true"]) { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--sun) 60%, transparent); }
-/* Auto below its own lowest (the render scale's emergency step when the GPU is overloaded): red, not the sun's */
 .hot-btn { border-color: var(--hot); color: var(--ink); background: rgba(255, 95, 58, 0.14); justify-self: start; }
 .hot-btn:hover { background: rgba(255, 95, 58, 0.26); border-color: var(--hot); }
 /* a button that is a row's value (Start a new world with ...) may wrap: it grows, padded, rather than crowd its lines */
@@ -24852,8 +24851,8 @@ ${e.message}` : String(e?.message || e));
     }
     // The sea for the post pass, into pd from 92: how strongly its slope shades the view, how far below it lie the focal
     // plane its slope bends the view of and the plane it focuses the lamp's light onto (units), all as high as the sea
-    // (calm water's a share of the setting's height, seaTune.calm, a full storm's seaTune.storm); and each cascade's patch, how far it carries the water toward
-    // its crests (a storm's choppy waves, none in calm water's gentle swell), and whether it holds any waves (a cascade
+    // (calm water's a share of the setting's height, seaTune.calm; a full storm's seaTune.storm); and each cascade's
+    // patch, how far it carries the water toward its crests (a storm's choppy waves, none in calm water's gentle swell), and whether it holds any waves (a cascade
     // whose band lies past the damping holds next to none).
     _bloom() {
       return this.settings.bloom * this.fxFade.bloom;
@@ -44729,9 +44728,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "0c953abedc6ea2e6") return;
+      if (localStorage.getItem(key) === "abc764be658e358f") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "0c953abedc6ea2e6");
+      if (res) localStorage.setItem(key, "abc764be658e358f");
     } catch {
     }
   }
@@ -44826,7 +44825,6 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
   var fmtStop = (v) => v === "fast" ? tr("speed.fast", "Fast") : v === Infinity ? tr("speed.max", "Max") : tr("speed.times", "×{v}", { v });
   var WARM_UNTIL = 120;
   var LATE_WAIT = 15e3;
-  var LATE_BAR = 0.85;
   var MIN_PARTICLES = 8192;
   var PARTICLE_SIZES = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608].filter((n) => n >= MIN_PARTICLES);
   var EVENTS_ON = () => ({ on: true, ...Object.fromEntries(EVENT_TYPES.map((x) => [x, true])) });
@@ -45517,33 +45515,24 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     }
     const calText = $2("calib");
     const calBar = document.querySelector(".intro-rule i");
-    const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
-    let barEnd = lateReady() ? 1 : LATE_BAR;
     const calStep = (text2, frac) => {
       calText.textContent = text2;
-      calBar.style.width = `${Math.round(frac * barEnd * 100)}%`;
+      calBar.style.width = `${Math.round(frac * 100)}%`;
     };
-    const lateLine = (L) => tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.done, total: L.total });
+    const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
     async function awaitLate() {
-      const L = eng.late, t0 = performance.now(), text2 = calText.textContent;
-      while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
-        calText.textContent = lateLine(L);
-        calBar.style.width = `${Math.round((LATE_BAR + (1 - LATE_BAR) * L.needDone / L.need) * 100)}%`;
-        await sleep(100);
-      }
-      barEnd = 1;
-      calStep(text2, 1);
-      countLate(text2);
-    }
-    async function countLate(text2) {
       const L = eng.late;
-      let mine = null;
-      while (L && L.done < L.total && !introHidden) {
-        if (mine !== null && calText.textContent !== mine) return;
-        calText.textContent = mine = lateLine(L);
-        await sleep(100);
-      }
-      if (mine !== null && calText.textContent === mine) calText.textContent = text2;
+      if (!L) return;
+      const t0 = performance.now(), text2 = calText.textContent;
+      (async () => {
+        let mine = null;
+        while (L.done < L.total && !introHidden && (mine === null || calText.textContent === mine)) {
+          calText.textContent = mine = tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.done, total: L.total });
+          await sleep(100);
+        }
+        if (calText.textContent === mine) calText.textContent = text2;
+      })();
+      while (!lateReady() && performance.now() - t0 < LATE_WAIT) await sleep(100);
     }
     function maxParticles() {
       const lim = device.limits;
