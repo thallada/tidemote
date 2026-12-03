@@ -900,17 +900,31 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // ones beside the compiler and stuttered for seconds, a poor first look (2026-12). The rest (the loupe, the close-up,
   // the full composite, the specks, the lean kernels, the watched cell's mind) compile on behind the world, shown by
   // the compiling indicator. The bar's last stretch is the needed ones'. Past LATE_WAIT (a slow phone) the world
-  // begins, and the warm-up waits for them (updateWarm).
+  // begins, and the warm-up waits for them (updateWarm). The loading line counts every shader of the wave, and goes on
+  // counting behind Begin (countLate) until the last lands, the intro goes, or another line takes its place.
+  // i18n: the intro's loading line while the second wave of shaders compiles: {done} of {total} compiled
+  const lateLine = (L) => tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.done, total: L.total });
   async function awaitLate() {
     const L = eng.late, t0 = performance.now(), text = calText.textContent;
     while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
-      // i18n: the intro's loading line while the shaders a world begins with compile: {done} of {total} compiled
-      calText.textContent = tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.needDone, total: L.need });
+      calText.textContent = lateLine(L);
       calBar.style.width = `${Math.round((LATE_BAR + ((1 - LATE_BAR) * L.needDone) / L.need) * 100)}%`;
       await sleep(100);
     }
     barEnd = 1;
     calStep(text, 1);
+    countLate(text);
+  }
+  async function countLate(text) {
+    const L = eng.late;
+    let mine = null;
+    while (L && L.done < L.total && !introHidden) {
+      // (a saved world or a count chosen meanwhile writes its own line: left to it)
+      if (mine !== null && calText.textContent !== mine) return;
+      calText.textContent = mine = lateLine(L);
+      await sleep(100);
+    }
+    if (mine !== null && calText.textContent === mine) calText.textContent = text;
   }
   function maxParticles() {
     const lim = device.limits;

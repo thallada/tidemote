@@ -45523,15 +45523,27 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
       calText.textContent = text2;
       calBar.style.width = `${Math.round(frac * barEnd * 100)}%`;
     };
+    const lateLine = (L) => tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.done, total: L.total });
     async function awaitLate() {
       const L = eng.late, t0 = performance.now(), text2 = calText.textContent;
       while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
-        calText.textContent = tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.needDone, total: L.need });
+        calText.textContent = lateLine(L);
         calBar.style.width = `${Math.round((LATE_BAR + (1 - LATE_BAR) * L.needDone / L.need) * 100)}%`;
         await sleep(100);
       }
       barEnd = 1;
       calStep(text2, 1);
+      countLate(text2);
+    }
+    async function countLate(text2) {
+      const L = eng.late;
+      let mine = null;
+      while (L && L.done < L.total && !introHidden) {
+        if (mine !== null && calText.textContent !== mine) return;
+        calText.textContent = mine = lateLine(L);
+        await sleep(100);
+      }
+      if (mine !== null && calText.textContent === mine) calText.textContent = text2;
     }
     function maxParticles() {
       const lim = device.limits;
