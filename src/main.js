@@ -286,8 +286,8 @@ const fmtStop = (v) => (v === 'fast' ? tr('speed.fast', 'Fast') : v === Infinity
 // smoothly), with a notice saying why, then real time. Choosing a speed with the time controls ends the warm-up
 // (Max to hurry it, real time to skip it); a pause only holds it. A loaded world never warms up.
 const WARM_UNTIL = 120;
-// Begin waits at most this long (ms) after the GPU is measured for the second wave of shaders (awaitLate), whose
-// compiling fills the loading bar from LATE_BAR to its end
+// Begin waits at most this long (ms) after the GPU is measured for the shaders of the second wave a world's first
+// moments need (awaitLate), whose compiling fills the loading bar from LATE_BAR to its end
 const LATE_WAIT = 15000, LATE_BAR = 0.85;
 // The fewest particles a world is made with (Auto's measure and Settings' smallest): 8k for the weakest phones (4k
 // worlds collapse, docs/performance.md)
@@ -890,20 +890,23 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 
   const calText = $('calib');
   const calBar = document.querySelector('.intro-rule i');
-  // (the measuring's share of the bar ends short of full while the second wave of shaders still compiles: awaitLate)
-  let barEnd = eng.late && eng.late.done < eng.late.total ? LATE_BAR : 1;
+  // (the measuring's share of the bar ends short of full while the shaders Begin waits for still compile: awaitLate)
+  const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
+  let barEnd = lateReady() ? 1 : LATE_BAR;
   const calStep = (text, frac) => { calText.textContent = text; calBar.style.width = `${Math.round(frac * barEnd * 100)}%`; };
-  const lateReady = () => !eng.late || eng.late.done >= eng.late.total;
   // The second wave of shaders (Engine._compileLate: the loupe, the close-up, fast speeds) compiles on while the GPU is
-  // measured, and Begin waits for it too, up to LATE_WAIT: begun while it compiled, a world's first moments (the
-  // warm-up at Fast) shared the GPU with the compiler and stuttered for seconds, a poor first look (2026-12). The bar's
-  // last stretch is its. Past LATE_WAIT (a slow phone) the world begins, and the warm-up waits for it (updateWarm).
+  // measured. Begin waits for those of it a world's first moments need (late.need: cells' insides and bridges, jelly,
+  // the coarse steps the warm-up's Fast takes), up to LATE_WAIT: begun before them, Fast took fine steps for coarse
+  // ones beside the compiler and stuttered for seconds, a poor first look (2026-12). The rest (the loupe, the close-up,
+  // the full composite, the specks, the lean kernels, the watched cell's mind) compile on behind the world, shown by
+  // the compiling indicator. The bar's last stretch is the needed ones'. Past LATE_WAIT (a slow phone) the world
+  // begins, and the warm-up waits for them (updateWarm).
   async function awaitLate() {
     const L = eng.late, t0 = performance.now(), text = calText.textContent;
     while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
-      // i18n: the intro's loading line while the last shaders compile: {done} of {total} compiled
-      calText.textContent = tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.done, total: L.total });
-      calBar.style.width = `${Math.round((LATE_BAR + ((1 - LATE_BAR) * L.done) / L.total) * 100)}%`;
+      // i18n: the intro's loading line while the shaders a world begins with compile: {done} of {total} compiled
+      calText.textContent = tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.needDone, total: L.need });
+      calBar.style.width = `${Math.round((LATE_BAR + ((1 - LATE_BAR) * L.needDone) / L.need) * 100)}%`;
       await sleep(100);
     }
     barEnd = 1;
@@ -4893,7 +4896,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const warmEl = $('warm');
   function updateWarm() {
     if (state.phase !== 'running') return;
-    // (once the last shaders have compiled: awaitLate)
+    // (once the shaders it needs have compiled: awaitLate)
     if (warmDue && introHidden && lateReady()) {
       warmDue = false;
       if (eng.simTime < WARM_UNTIL) { state.warm = true; applySpeed(Infinity, true); warmEl.hidden = false; sound.warm(true); }

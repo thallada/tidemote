@@ -428,12 +428,13 @@ class Engine {
     // time (_compileLate), each landing in place (set) with its bind groups (_rebindLate); until one lands what uses
     // it waits or makes do. Started together they took a Pixel 11 Pro 21 s to compile, its loupe's last; a Pixel 3's
     // GPU process grew by 400 MB compiling them. Headless runs compile everything first.
-    // (first: ahead of the rest, in the order deferred: what the loupe needs, the first late thing a visitor reaches for)
+    // (first: ahead of the rest, in the order deferred: what the loupe needs, the first late thing a visitor reaches for;
+    // need: what a world's first moments show, which the page's Begin waits for: _compileLate's late.need)
     this._later = [];
     let firsts = 0;
-    const defer = (desc, compute, set, first = false) => {
+    const defer = (desc, compute, set, first = false, need = first) => {
       if (!late) return compute ? cPipe(desc) : rPipe(desc);
-      this._later.splice(first ? firsts++ : this._later.length, 0, { desc, compute, set });
+      this._later.splice(first ? firsts++ : this._later.length, 0, { desc, compute, set, need });
       return null;
     };
     const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has('packed_4x8_integer_dot_product');
@@ -577,7 +578,8 @@ class Engine {
         // LATE's (the full ones run in their place until they land): in place (with its bind group, once particles are
         // allocated) when ready
         const c = (this.cp[name] = { pipe: null, bg: null });
-        const job = { desc, compute: true, set: (p) => { c.pipe = p; if (this._cpRes) this._cpBind(name); } };
+        // (the coarse steps needed to begin: a new world's warm-up runs at Fast, its steps coarse once they land)
+        const job = { desc, compute: true, need: COARSE_PIPES.includes(name), set: (p) => { c.pipe = p; if (this._cpRes) this._cpBind(name); } };
         (lean ? lateLean : lateFull).push(job);
       } else this.cp[name] = { pipe: cPipe(desc), bg: null };
     }
@@ -694,7 +696,7 @@ class Engine {
     b.compArgs = d.createBuffer({ size: 80, usage: U.STORAGE | U.INDIRECT });
     const loupeDesc = (fmt = format) => rpDesc(this.postModule, 'vsLoupe', 'fsLoupe', 'triangle-list', over, fmt);
     const plainDesc = (fmt = format) => rpDesc(this.postModule, 'vsFull', 'fsPlain', 'triangle-list', undefined, fmt);
-    this.pLoupe = defer(loupeDesc(), false, (p) => { this.pLoupe = p; }, true);
+    this.pLoupe = defer(loupeDesc(), false, (p) => { this.pLoupe = p; }, true, false);
     this.pPlain = defer(plainDesc(), false, (p) => { this.pPlain = p; });
     this.sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
 
@@ -877,8 +879,9 @@ class Engine {
   async _compileLate() {
     const d = this.device, queue = this._later;
     this._later = [];
-    // how many have landed (or failed) of how many, for the page's indicator: onLate after each
-    this.late = { done: 0, total: queue.length };
+    // how many have landed (or failed) of how many, for the page's indicator: onLate after each; and of those a world's
+    // first moments need (job.need: cells' insides and bridges, jelly, the coarse steps), which the page's Begin waits for
+    this.late = { done: 0, total: queue.length, needDone: 0, need: queue.filter((j) => j.need).length };
     const run = async () => {
       while (queue.length) {
         const j = queue.shift();
@@ -887,6 +890,7 @@ class Engine {
           this._rebindLate();
         } catch (e) { console.error('[tidemote] pipeline', j.desc.label, e?.message || e); }
         this.late.done++;
+        if (j.need) this.late.needDone++;
         this.onLate?.(this.late);
       }
     };

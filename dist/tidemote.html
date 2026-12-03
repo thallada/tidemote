@@ -23204,9 +23204,9 @@ fn evCellWhite(col: vec3f) -> vec3f {
       const rPipe = (desc) => track(d.createRenderPipelineAsync(desc), desc.label);
       this._later = [];
       let firsts = 0;
-      const defer = (desc, compute, set, first = false) => {
+      const defer = (desc, compute, set, first = false, need = first) => {
         if (!late) return compute ? cPipe(desc) : rPipe(desc);
-        this._later.splice(first ? firsts++ : this._later.length, 0, { desc, compute, set });
+        this._later.splice(first ? firsts++ : this._later.length, 0, { desc, compute, set, need });
         return null;
       };
       const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has("packed_4x8_integer_dot_product");
@@ -23323,7 +23323,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
         const desc = { layout: "auto", compute: { module: this.simModule, entryPoint: name.replace(/Coarse|Lean/g, ""), ...Object.keys(constants).length ? { constants } : {} }, label: name };
         if (late && (lean || LATE.has(name))) {
           const c = this.cp[name] = { pipe: null, bg: null };
-          const job = { desc, compute: true, set: (p2) => {
+          const job = { desc, compute: true, need: COARSE_PIPES.includes(name), set: (p2) => {
             c.pipe = p2;
             if (this._cpRes) this._cpBind(name);
           } };
@@ -23449,7 +23449,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       const plainDesc = (fmt2 = format) => rpDesc(this.postModule, "vsFull", "fsPlain", "triangle-list", void 0, fmt2);
       this.pLoupe = defer(loupeDesc(), false, (p2) => {
         this.pLoupe = p2;
-      }, true);
+      }, true, false);
       this.pPlain = defer(plainDesc(), false, (p2) => {
         this.pPlain = p2;
       });
@@ -23680,7 +23680,7 @@ ${e.message}` : String(e?.message || e));
     async _compileLate() {
       const d = this.device, queue = this._later;
       this._later = [];
-      this.late = { done: 0, total: queue.length };
+      this.late = { done: 0, total: queue.length, needDone: 0, need: queue.filter((j) => j.need).length };
       const run2 = async () => {
         while (queue.length) {
           const j = queue.shift();
@@ -23691,6 +23691,7 @@ ${e.message}` : String(e?.message || e));
             console.error("[tidemote] pipeline", j.desc.label, e?.message || e);
           }
           this.late.done++;
+          if (j.need) this.late.needDone++;
           this.onLate?.(this.late);
         }
       };
@@ -44728,9 +44729,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "065d56fde292d4e1") return;
+      if (localStorage.getItem(key) === "0c953abedc6ea2e6") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "065d56fde292d4e1");
+      if (res) localStorage.setItem(key, "0c953abedc6ea2e6");
     } catch {
     }
   }
@@ -45516,17 +45517,17 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     }
     const calText = $2("calib");
     const calBar = document.querySelector(".intro-rule i");
-    let barEnd = eng.late && eng.late.done < eng.late.total ? LATE_BAR : 1;
+    const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
+    let barEnd = lateReady() ? 1 : LATE_BAR;
     const calStep = (text2, frac) => {
       calText.textContent = text2;
       calBar.style.width = `${Math.round(frac * barEnd * 100)}%`;
     };
-    const lateReady = () => !eng.late || eng.late.done >= eng.late.total;
     async function awaitLate() {
       const L = eng.late, t0 = performance.now(), text2 = calText.textContent;
       while (L && !lateReady() && performance.now() - t0 < LATE_WAIT) {
-        calText.textContent = tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.done, total: L.total });
-        calBar.style.width = `${Math.round((LATE_BAR + (1 - LATE_BAR) * L.done / L.total) * 100)}%`;
+        calText.textContent = tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L.needDone, total: L.need });
+        calBar.style.width = `${Math.round((LATE_BAR + (1 - LATE_BAR) * L.needDone / L.need) * 100)}%`;
         await sleep(100);
       }
       barEnd = 1;
