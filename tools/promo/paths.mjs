@@ -13,9 +13,11 @@ export const ROOT = process.env.PROMO_ROOT || '/mnt/d/tidemote-promo';
 export const LIBNAME = process.env.PROMO_LIB || 'lib3';
 export const LIB = ROOT + '/' + LIBNAME, TRACK = ROOT + '/track', TITLES = ROOT + '/titles', EDLS = ROOT + '/edl', RATINGS = ROOT + '/ratings.json';
 export const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
-// the soundtrack is rendered on the audio engine it was approved on: a worktree at that commit (docs/promo.md)
-// (beside the main checkout in tidemote-wt/, or beside this worktree there)
-export const MUSIC = process.env.PROMO_MUSIC || [path.resolve(REPO, '../tidemote-wt/musicpin'), path.resolve(REPO, '../musicpin')].find((d) => fs.existsSync(d));
+// the soundtrack is rendered by the checkout it was approved on, its song on its audio engine (its own
+// tools/promo/track/track.mjs): a worktree at that commit (docs/promo.md), beside the main checkout in tidemote-wt/ or
+// beside this worktree there. odysseypin: soundtrack-main at 6e20279, "Abyssal Bloom" (ROOT/track, v15 on); musicpin:
+// 35b2655, the engine main's own song (this checkout's track/song.mjs, v14 and before) was approved on.
+export const MUSIC = process.env.PROMO_MUSIC || [path.resolve(REPO, '../tidemote-wt/odysseypin'), path.resolve(REPO, '../odysseypin')].find((d) => fs.existsSync(d));
 export const PY = process.env.HOME + '/.venvs/promo/bin/python';
 
 export const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));

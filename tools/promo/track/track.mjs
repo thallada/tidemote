@@ -7,6 +7,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { pathToFileURL } from 'node:url';
 import { cliArgs } from '../paths.mjs';
 import { makeSong } from './song.mjs';
+import { listenTo } from './listenfmt.mjs';
 
 const v = { out: 'track', src: path.resolve(import.meta.dirname, '../../..'), seed: 7, field: null, ...cliArgs() };
 const audio = (f) => import(pathToFileURL(path.join(v.src, 'src/audio', f)).href);
@@ -166,31 +167,9 @@ cond.events = []; // every note the song plays: [t, layer, def, amp]
 // field messages
 let field = [];
 if (FIELD) field = JSON.parse(fs.readFileSync(FIELD, 'utf8'));
-// A shot filmed on a page whose listening scan reports other event types than this engine's (an odyssey build's 16
-// at 11 floats an event) is read by type name into this engine's: its own types kept, the rest dropped (nothing here
-// plays them), records cut to this engine's stride. Read as they were, its records came out misaligned and put a
-// NaN into the mix that never left it (v16-odyssey's master: noise from 1.8 s to the end).
-const FORMATS = {
-  16: { stride: 11, types: ['birth', 'mutation', 'spark', 'starved', 'old', 'killed', 'eaten', 'woke', 'jelly', 'grazed', 'scalded', 'froze', 'dried', 'calcified', 'cyst', 'alive'] },
-};
-const SAME = { woke: 'charged', charged: 'woke' }; // one type renamed between versions
-const here = (name) => LISTEN.index[name] ?? LISTEN.index[SAME[name]];
+// shots filmed on another listening format read into this engine's (listenfmt.mjs)
 let foreign = 0;
-function toEngine(m) {
-  const nT = LISTEN.types.length, n = (m.inView || []).length;
-  if (n === nT) return m;
-  const F = FORMATS[n];
-  if (!F) throw new Error(`a listen message with ${n} event types (this engine has ${nT}); add its format to FORMATS`);
-  foreign++;
-  const map = F.types.map(here), S = LISTEN.stride, ev = [];
-  for (let i = 0; i + F.stride <= m.ev.length; i += F.stride) {
-    const t = map[m.ev[i]];
-    if (t == null) continue;
-    ev.push(t, ...m.ev.slice(i + 1, i + S));
-  }
-  const counts = (a) => { const o = new Array(nT).fill(0); if (a) a.forEach((x, i) => { if (map[i] != null) o[map[i]] += x; }); return o; };
-  return { ...m, ev, inView: counts(m.inView), outView: counts(m.outView), recorded: m.recorded && counts(m.recorded) };
-}
+const toEngine = (m) => { const o = listenTo(m, LISTEN); if (o !== m) foreign++; return o; };
 let k = 0;
 const voiceCache = new Map();
 const total = SONG.lead + SONG.length() + SONG.tail;
