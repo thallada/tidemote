@@ -38,15 +38,18 @@ const body = (req) => new Promise((r) => { let s = ''; req.on('data', (d) => (s 
 const safe = (base, rel) => { const p = path.resolve(base, '.' + path.sep + rel); if (!p.startsWith(base)) throw new Error('outside'); return p; };
 
 // the track's waveform: peaks (max |sample|) of the mixed-down WAV in 10 ms buckets, 0..255
-let wave = null;
+let wave = null, waveMtime = 0;
 function waveform() {
-  if (wave) return wave;
-  const buf = fs.readFileSync(path.join(TRACK, 'track.wav'));
+  const wav = path.join(TRACK, 'track.wav');
+  const mtime = fs.statSync(wav).mtimeMs;
+  if (wave && waveMtime === mtime) return wave;
+  const buf = fs.readFileSync(wav);
   let off = 12, fmt = null, data = null;
   while (off < buf.length) { const id = buf.toString('ascii', off, off + 4), len = buf.readUInt32LE(off + 4); if (id === 'fmt ') fmt = { ch: buf.readUInt16LE(off + 10), sr: buf.readUInt32LE(off + 12), bits: buf.readUInt16LE(off + 22) }; if (id === 'data') data = [off + 8, len]; off += 8 + len + (len & 1); }
   const per = Math.round(fmt.sr / 100), frame = fmt.ch * 2, n = Math.floor(data[1] / frame), peaks = new Uint8Array(Math.ceil(n / per));
   for (let i = 0; i < n; i++) { let m = 0; for (let c = 0; c < fmt.ch; c++) m = Math.max(m, Math.abs(buf.readInt16LE(data[0] + i * frame + c * 2))); const k = (i / per) | 0; const v = Math.min(255, Math.round(Math.sqrt(m / 32768) * 255)); if (v > peaks[k]) peaks[k] = v; }
   wave = { rate: 100, peaks: Buffer.from(peaks).toString('base64'), duration: n / fmt.sr };
+  waveMtime = mtime;
   return wave;
 }
 // the clip's tracked interface rects (UI shots: where each panel is, every frame), for reframing on a panel
