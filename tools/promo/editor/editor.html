@@ -807,6 +807,10 @@ function renderInsp() {
       <select id="i-fade"><option value="">no fade</option><option value="in" ${cut.fade === 'in' ? 'selected' : ''}>fade in</option><option value="out" ${cut.fade === 'out' ? 'selected' : ''}>fade out</option></select>
       <input type="number" id="i-fadelen" step="0.1" min="0.1" value="${cut.fadeLen ?? 1.5}" style="width:60px" title="fade length (s)">
     </div>
+    <div class="row"><label>scene sound</label>
+      <input type="number" id="i-snd" min="0" max="200" step="5" value="${cut.sound != null ? Math.round(cut.sound * 100) : ''}" placeholder="${Math.round((S.edl.sound ?? 1) * 100)}" style="width:60px"> %
+      <span class="hint">the shot's own sound under the song, in the master only (the editor plays the song alone); empty: the edit's ${Math.round((S.edl.sound ?? 1) * 100)}%</span>
+    </div>
     <div class="row"><label>reframe</label>
       <button data-z="0" class="${!cut.vcam ? 'on' : ''}">none</button><button data-z="1.25">1.25×</button><button data-z="1.5">1.5×</button><button data-z="2">2× centre</button>
       <button id="i-rf" class="${S.reframe ? 'on' : ''}" title="Drag in the viewer to pan, scroll to zoom; S sets the start box, E the end box">edit in viewer…</button>
@@ -825,6 +829,7 @@ function renderInsp() {
   box.querySelector('#i-flash').onclick = () => edit((d) => { d.cuts[i].flash ? delete d.cuts[i].flash : (d.cuts[i].flash = 1); });
   box.querySelector('#i-fade').onchange = (e) => edit((d) => { if (e.target.value) d.cuts[i].fade = e.target.value; else delete d.cuts[i].fade; });
   box.querySelector('#i-fadelen').onchange = (e) => edit((d) => { d.cuts[i].fadeLen = +e.target.value; });
+  box.querySelector('#i-snd').onchange = (e) => edit((d) => { const v = e.target.value.trim(); if (v === '' || !isFinite(+v)) delete d.cuts[i].sound; else d.cuts[i].sound = Math.max(0, Math.min(2, +v / 100)); });
   box.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => {
     const z = +b.dataset.z, vw = clip?.vw || 1920, vh = clip?.vh || 1080;
     edit((d) => { if (!z) delete d.cuts[i].vcam; else d.cuts[i].vcam = [{ t: 0, box: [vw * (1 - 1 / z) / 2, vh * (1 - 1 / z) / 2, vw / z, vh / z].map((v) => +v.toFixed(1)), pad: 0 }]; });
