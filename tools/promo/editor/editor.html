@@ -57,6 +57,11 @@ select, input[type=text], input[type=number] { background: var(--panel2); border
 #stage .layer { position: absolute; inset: 0; pointer-events: none; }
 #veil { background: #000; opacity: 0; } #flash { background: #fff; opacity: 0; }
 #stage .titlecard { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+#stage.tgrab { cursor: move; }
+#titleui { position: absolute; border: 1.5px dashed #b9a8ff; pointer-events: none; display: none; }
+#titleui.drag { border-style: solid; }
+#tguide-x, #tguide-y { position: absolute; background: #b9a8ffaa; pointer-events: none; display: none; }
+#tguide-x { top: 0; bottom: 0; left: 50%; width: 1px; } #tguide-y { left: 0; right: 0; top: 50%; height: 1px; }
 #boxui { position: absolute; border: 1.5px dashed var(--accent2); pointer-events: none; display: none; }
 #boxui.end { border-color: var(--accent); }
 #mode { position: absolute; left: 8px; top: 8px; font-size: 11px; background: #000a; padding: 2px 7px; border-radius: 3px; color: var(--accent2); pointer-events: none; }
@@ -109,7 +114,10 @@ select, input[type=text], input[type=number] { background: var(--panel2); border
 #tlhover { position: absolute; z-index: 6; pointer-events: none; font-size: 11px; background: #000d; color: #dfe; padding: 2px 6px; border-radius: 3px; white-space: nowrap; display: none; }
 .cut .edge:hover { background: #7fd6df55; }
 .cut .fx { position: absolute; right: 2px; top: 2px; font-size: 9px; color: var(--accent2); background: #000b; padding: 0 3px; border-radius: 2px; }
-.tt { position: absolute; top: 0; height: 100%; background: #3a3350; border: 1px solid #6e62a0; border-radius: 3px; font-size: 10px; padding: 2px 5px; color: #dcd4ff; overflow: hidden; white-space: nowrap; }
+.tt { position: absolute; top: 0; height: 100%; background: #3a3350; border: 1px solid #6e62a0; border-radius: 3px; font-size: 10px; padding: 2px 5px; color: #dcd4ff; overflow: hidden; white-space: nowrap; cursor: grab; user-select: none; }
+.tt.sel { border-color: #d6ccff; background: #4b4270; box-shadow: 0 0 0 1px #d6ccff; }
+.tt .tedge { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; } .tt .tedge.l { left: 0; } .tt .tedge.r { right: 0; }
+.tt .tedge:hover { background: #b9a8ff55; }
 #playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent2); pointer-events: none; z-index: 5; }
 #playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top-color: var(--accent2); }
 #cov { display: flex; gap: 10px; padding: 4px 10px; border-top: 1px solid var(--line); font-size: 11px; color: var(--dim); overflow-x: auto; white-space: nowrap; }
@@ -192,7 +200,7 @@ body.mob #alts .alt { flex-basis: 140px; }
         <video muted playsinline preload="auto"></video><video muted playsinline preload="auto"></video><video muted playsinline preload="auto"></video><video muted playsinline preload="auto"></video>
         <video id="prog" muted playsinline disableremoteplayback></video>
         <div class="layer" id="veil"></div><div class="layer" id="flash"></div>
-        <div id="boxui"></div>
+        <div id="boxui"></div><div id="titleui"></div><div id="tguide-x"></div><div id="tguide-y"></div>
         <div id="mode">PROGRAM</div><div id="cutinfo"></div><div id="buf">loading…</div>
       </div></div>
       <div id="transport">
@@ -245,7 +253,7 @@ const api = async (u, o) => { const r = await fetch(u, o); const j = await r.jso
 
 // ── state ──
 const S = { cat: [], byId: new Map(), times: null, events: null, wave: null, ratings: {}, edl: null, name: null, sp: [], sel: -1, src: null,
-  playing: false, waiting: false, t: 0, pps: 22, loop: null, undo: [], redo: [], dirty: false, accent: null, libSel: null, reframe: null };
+  playing: false, waiting: false, t: 0, pps: 22, loop: null, undo: [], redo: [], dirty: false, accent: null, libSel: null, reframe: null, tsel: -1 };
 const audio = new Audio(); audio.preload = 'auto'; audio.volume = 0.8;
 const vids = [...document.querySelectorAll('#stage video:not(#prog)')];
 const vstate = vids.map(() => ({ key: null, used: 0 }));
@@ -272,10 +280,18 @@ async function boot() {
   status(`${S.cat.length} shots`);
 }
 // title cards fetched and decoded up front: one shows only whole (playback waits for it otherwise)
-const titleImgs = new Map();
+const titleImgs = new Map(), titleBox = new Map();
 function loadTitles() {
   api('/api/titles').then((list) => { for (const png of list) { const im = new Image(); im.src = '/titles/' + png; im.className = 'titlecard'; im.alt = '';
-    im.decode().then(() => { stage.insertBefore(im, $('veil')); titleImgs.set(png, im); }).catch(() => {}); } });
+    im.decode().then(() => { stage.insertBefore(im, $('veil')); titleImgs.set(png, im); titleBox.set(png, alphaBox(im)); showFrame(true); }).catch(() => {}); } });
+}
+// where a card's ink is (its mostly opaque pixels' bounds, its faint glow left out, fractions of the frame): what a drag in the viewer grabs
+function alphaBox(im) {
+  const w = 480, h = 270, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 96) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? [0, 0, 1, 1] : [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h];
 }
 // the EDL's grade (ffmpeg eq: contrast, brightness, saturation, gamma) as an SVG filter over the viewer, as the master
 // applies it over the whole cut
@@ -296,7 +312,7 @@ async function listEdls() {
 }
 async function openEdl(name) {
   const e = await api('/api/edl/' + name);
-  S.edl = e; S.name = name; S.undo = []; S.redo = []; S.dirty = false; S.sel = -1;
+  S.edl = e; S.name = name; S.undo = []; S.redo = []; S.dirty = false; S.sel = -1; S.tsel = -1;
   $('edlsel').value = name; localStorage.setItem('promo.edl', name);
   applyGrade(); recompute(); renderTimeline(); renderInsp(); seek(0);
 }
@@ -313,8 +329,8 @@ function edit(fn, what) {
   fn(S.edl); S.dirty = true; recompute(); renderTimeline(); renderInsp(); markLibUsed(); showFrame(true);
   status(what ? `${what} (unsaved)` : 'unsaved');
 }
-function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.edl)); S.edl = JSON.parse(S.undo.pop()); S.dirty = true; recompute(); renderTimeline(); renderInsp(); markLibUsed(); showFrame(true); }
-function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.edl)); S.edl = JSON.parse(S.redo.pop()); S.dirty = true; recompute(); renderTimeline(); renderInsp(); markLibUsed(); showFrame(true); }
+function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.edl)); S.edl = JSON.parse(S.undo.pop()); S.dirty = true; if (!S.edl.titles?.[S.tsel]) S.tsel = -1; recompute(); renderTimeline(); renderInsp(); markLibUsed(); showFrame(true); }
+function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.edl)); S.edl = JSON.parse(S.redo.pop()); S.dirty = true; if (!S.edl.titles?.[S.tsel]) S.tsel = -1; recompute(); renderTimeline(); renderInsp(); markLibUsed(); showFrame(true); }
 async function save(name = S.name) {
   await api('/api/edl/' + name, { method: 'PUT', body: JSON.stringify(S.edl, null, 1) });
   S.name = name; S.dirty = false; await listEdls(); $('edlsel').value = name; localStorage.setItem('promo.edl', name);
@@ -452,8 +468,9 @@ function renderTimeline() {
   });
   const tt = $('ttrack'); tt.innerHTML = ''; tt.style.width = W + 'px';
   (S.edl.titles || []).forEach((t, k) => {
-    const a = S.when(t.from), b = S.when(t.to), d = el('div', 'tt', `title: ${t.png}`);
-    d.style.left = X(a) + 'px'; d.style.width = X(b - a) + 'px'; d.title = `${t.png} ${t.from}–${t.to}`;
+    const a = S.when(t.from), b = S.when(t.to), d = el('div', 'tt' + (k === S.tsel ? ' sel' : ''), `title: ${t.png}<i class="tedge l"></i><i class="tedge r"></i>`);
+    d.style.left = X(a) + 'px'; d.style.width = X(b - a) + 'px'; d.title = `${t.png} ${t.from}–${t.to} · drag to move it in time, its ends to trim it; drag the card in the viewer to place it`;
+    d.addEventListener('mousedown', (e) => dragTitleBar(e, k, e.target.classList.contains('l') ? 'from' : e.target.classList.contains('r') ? 'to' : 'both'));
     tt.append(d);
   });
   $('tlinfo').textContent = `${S.sp.length} cuts · ${fmtT(S.sp.at(-1)?.t1 || 0)}`;
@@ -506,6 +523,139 @@ function dragEdge(e, i) {
   };
   const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); if (moved) { S.undo.push(before); S.redo = []; S.dirty = true; renderInsp(); status(`cut ${i + 1} moved to ${S.edl.cuts[i].at} (unsaved)`); } };
   addEventListener('mousemove', mv); addEventListener('mouseup', up);
+}
+// ── titles: picked on the timeline (or in the viewer), moved in time by the bar, trimmed by its ends, placed by dragging
+// the card in the viewer (x, y in the EDL: the card's offset as a fraction of the frame, as render.mjs overlays it) ──
+function selectTitle(k, seekTo = true) {
+  if (S.src && S.playing) pause();
+  S.tsel = k; S.sel = -1; S.src = null; S.libSel = null; S.reframe = null;
+  for (const d of $('track').querySelectorAll('.cut.sel')) d.classList.remove('sel');
+  for (const d of $('grid').querySelectorAll('.card.sel')) d.classList.remove('sel');
+  [...$('ttrack').children].forEach((d, j) => d.classList.toggle('sel', j === k));
+  // to a moment the card shows whole (after its fade in), unless the playhead already is
+  const t = S.edl.titles[k], a = S.when(t.from), b = S.when(t.to), fi = t.fadeIn ?? 0.8, fo = t.fadeOut ?? 0.8;
+  if (seekTo && !(S.t >= a + fi && S.t <= b - fo)) seek(Math.min((a + b) / 2, a + fi + 0.05));
+  renderInsp(); if (MOB) setTab('cut');
+}
+function dragTitleBar(e, k, which) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const t = S.edl.titles[k], n0 = stepsOf(t.from), n1 = stepsOf(t.to), a0 = S.when(t.from), max = S.times.steps.length;
+  const r = $('tlin').getBoundingClientRect(), x0 = e.clientX, before = JSON.stringify(S.edl); let moved = false;
+  if (k !== S.tsel) selectTitle(k, false);
+  const mv = (ev) => {
+    if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+    const t1 = (ev.clientX - r.left) / S.pps;
+    let from = n0, to = n1;
+    if (which === 'from') from = Math.max(0, Math.min(n1 - 1, snapStep(stepAt(S.times, t1))));
+    else if (which === 'to') to = Math.min(max, Math.max(n0 + 1, snapStep(stepAt(S.times, t1))));
+    else { const d = Math.max(-n0, Math.min(max - n1, snapStep(stepAt(S.times, a0 + (ev.clientX - x0) / S.pps)) - n0)); from = n0 + d; to = n1 + d; }
+    const f = atOf(from), g = atOf(to);
+    if (f === t.from && g === t.to) return;
+    t.from = f; t.to = g; moved = true; renderTimeline();
+    // the viewer at the moment the drag changes: the card's last whole frame, its first, or (moved) where it was
+    const a = S.when(f), b = S.when(g), fi = t.fadeIn ?? 0.8, fo = t.fadeOut ?? 0.8;
+    const at = which === 'to' ? b - fo : which === 'from' ? a + fi : Math.min(Math.max(S.t, a + fi), b - fo);
+    seek(Math.max(a, Math.min(b, at)));
+    status(`title ${t.png}: ${f}–${g} (${(b - a).toFixed(2)} s)`);
+  };
+  const up = () => {
+    removeEventListener('mousemove', mv); removeEventListener('mouseup', up);
+    if (moved) { S.undo.push(before); if (S.undo.length > 200) S.undo.shift(); S.redo = []; S.dirty = true; renderInsp(); status(`title ${t.png} ${which === 'both' ? 'moved' : 'trimmed'} to ${t.from}–${t.to} (unsaved)`); }
+    else selectTitle(k);
+  };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up);
+}
+// the titles showing now, topmost last
+function titlesShown() {
+  const out = [];
+  if (S.src || !$('titles').checked) return out;
+  (S.edl?.titles || []).forEach((t, k) => { if (S.t >= S.when(t.from) && S.t <= S.when(t.to) && titleImgs.has(t.png)) out.push(k); });
+  return out;
+}
+// a title's ink on the stage now, fractions of the frame
+function titleRect(k) {
+  const t = S.edl.titles[k], [x0, y0, x1, y1] = titleBox.get(t.png) || [0, 0, 1, 1], x = t.x || 0, y = t.y || 0;
+  return [x0 + x, y0 + y, x1 + x, y1 + y];
+}
+function titleHit(e) {
+  const r = stage.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height, sh = titlesShown();
+  for (let j = sh.length - 1; j >= 0; j--) { const [x0, y0, x1, y1] = titleRect(sh[j]); if (fx >= x0 - 0.01 && fx <= x1 + 0.01 && fy >= y0 - 0.01 && fy <= y1 + 0.01) return sh[j]; }
+  return -1;
+}
+// the cards' places and opacities, the selected one's outline (each frame, and live while one is dragged)
+function placeTitles(op = S.titleOp || new Map()) {
+  S.titleOp = op;
+  const at = new Map();
+  (S.edl?.titles || []).forEach((t, k) => { if (op.has(t.png) && (!at.has(t.png) || k === S.tsel)) at.set(t.png, t); });
+  for (const [png, im] of titleImgs) {
+    const t = at.get(png); im.style.opacity = t ? op.get(png) : 0;
+    im.style.transform = t && (t.x || t.y) ? `translate(${(t.x || 0) * 100}%, ${(t.y || 0) * 100}%)` : '';
+  }
+  const ui = $('titleui'), k = S.tdrag ?? S.tsel, show = k >= 0 && S.edl?.titles?.[k] && titlesShown().includes(k);
+  ui.style.display = show ? 'block' : 'none'; ui.classList.toggle('drag', S.tdrag != null);
+  if (show) { const [x0, y0, x1, y1] = titleRect(k); Object.assign(ui.style, { left: x0 * 100 + '%', top: y0 * 100 + '%', width: (x1 - x0) * 100 + '%', height: (y1 - y0) * 100 + '%' }); }
+}
+$('stage').addEventListener('pointermove', (e) => { if (!e.buttons) stage.classList.toggle('tgrab', !S.reframe && titleHit(e) >= 0); });
+$('stage').addEventListener('pointerdown', (e) => {
+  if (S.reframe || e.button !== 0) return;
+  const k = titleHit(e); if (k < 0) return;
+  e.preventDefault(); stage.setPointerCapture?.(e.pointerId);
+  if (k !== S.tsel) selectTitle(k, false);
+  const t = S.edl.titles[k], r = stage.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, ox = t.x || 0, oy = t.y || 0, before = JSON.stringify(S.edl);
+  // the ink's centre against the frame's: a card snaps to centre within 1% (Alt: no snapping)
+  const [bx0, by0, bx1, by1] = titleBox.get(t.png) || [0, 0, 1, 1], cx = (bx0 + bx1) / 2 - 0.5, cy = (by0 + by1) / 2 - 0.5;
+  let moved = false; S.tdrag = k;
+  const mv = (ev) => {
+    let dx = (ev.clientX - x0) / r.width, dy = (ev.clientY - y0) / r.height;
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+    moved = true;
+    if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; } // one axis
+    let x = ox + dx, y = oy + dy, gx = false, gy = false;
+    if (!ev.altKey) { if (Math.abs(x + cx) < 0.01) { x = -cx; gx = true; } if (Math.abs(y + cy) < 0.01) { y = -cy; gy = true; } }
+    t.x = +x.toFixed(4); t.y = +y.toFixed(4); if (!t.x) delete t.x; if (!t.y) delete t.y;
+    $('tguide-x').style.display = gx ? 'block' : 'none'; $('tguide-y').style.display = gy ? 'block' : 'none';
+    placeTitles(); syncTitleInsp();
+  };
+  const up = () => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    S.tdrag = null; $('tguide-x').style.display = $('tguide-y').style.display = 'none'; placeTitles();
+    if (moved) { S.undo.push(before); if (S.undo.length > 200) S.undo.shift(); S.redo = []; S.dirty = true; status(`title ${t.png} placed at ${fmtPos(t)} (unsaved)`); }
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+});
+const fmtPos = (t) => `x ${((t.x || 0) * 100).toFixed(1)}%, y ${((t.y || 0) * 100).toFixed(1)}%`;
+function renderTitleInsp() {
+  const box = $('insp'), k = S.tsel, t = S.edl.titles[k], a = S.when(t.from), b = S.when(t.to);
+  box.classList.remove('empty');
+  box.innerHTML = `<h3>Title ${k + 1} <small>${t.png} · ${t.from}–${t.to} · ${fmtT(a)}–${fmtT(b)} · ${(b - a).toFixed(2)} s</small>${closeBtn}</h3>
+    <div class="row"><label>place</label>
+      x <input type="number" id="t-x" step="0.5" style="width:70px" value="${((t.x || 0) * 100).toFixed(1)}">%
+      y <input type="number" id="t-y" step="0.5" style="width:70px" value="${((t.y || 0) * 100).toFixed(1)}">%
+      <button id="t-0">as drawn</button><button id="t-c">centre</button><button id="t-ch">centre across</button><button id="t-cv">centre down</button></div>
+    <div class="row"><label>time</label>
+      from <input type="text" id="t-from" style="width:64px" value="${t.from}"> to <input type="text" id="t-to" style="width:64px" value="${t.to}">
+      fade in <input type="number" id="t-fi" step="0.1" min="0" style="width:60px" value="${t.fadeIn ?? 0.8}"> out <input type="number" id="t-fo" step="0.1" min="0" style="width:60px" value="${t.fadeOut ?? 0.8}"> s</div>
+    <div class="hint">Drag the card in the viewer to place it (it snaps to the centre; <kbd>Shift</kbd> keeps one axis, <kbd>Alt</kbd> no snapping). On the timeline drag its bar to move it in time and its ends to shorten or lengthen it (snapped as the Snap menu says). Draft and master renders lay it where it shows here.</div>`;
+  box.querySelector('#i-close').onclick = deselect;
+  const [bx0, by0, bx1, by1] = titleBox.get(t.png) || [0, 0, 1, 1], cx = 0.5 - (bx0 + bx1) / 2, cy = 0.5 - (by0 + by1) / 2;
+  const place = (x, y, what) => edit((d) => { const u = d.titles[k]; u.x = +x.toFixed(4); u.y = +y.toFixed(4); if (!u.x) delete u.x; if (!u.y) delete u.y; }, what);
+  box.querySelector('#t-x').onchange = (e) => place(+e.target.value / 100, t.y || 0, 'title placed');
+  box.querySelector('#t-y').onchange = (e) => place(t.x || 0, +e.target.value / 100, 'title placed');
+  box.querySelector('#t-0').onclick = () => place(0, 0, 'title as drawn');
+  box.querySelector('#t-c').onclick = () => place(cx, cy, 'title centred');
+  box.querySelector('#t-ch').onclick = () => place(cx, t.y || 0, 'title centred across');
+  box.querySelector('#t-cv').onclick = () => place(t.x || 0, cy, 'title centred down');
+  const okAt = (v) => /^\d+:\d+(\.\d+)?$/.test(v.trim());
+  box.querySelector('#t-from').onchange = (e) => { const v = e.target.value.trim(); if (!okAt(v) || stepsOf(v) >= stepsOf(t.to)) { e.target.value = t.from; return status('from: bar:step, before its end', true); } edit((d) => { d.titles[k].from = v; }, `title from ${v}`); };
+  box.querySelector('#t-to').onchange = (e) => { const v = e.target.value.trim(); if (!okAt(v) || stepsOf(v) <= stepsOf(t.from)) { e.target.value = t.to; return status('to: bar:step, after its start', true); } edit((d) => { d.titles[k].to = v; }, `title to ${v}`); };
+  box.querySelector('#t-fi').onchange = (e) => edit((d) => { d.titles[k].fadeIn = Math.max(0, +e.target.value); }, 'title fade in');
+  box.querySelector('#t-fo').onchange = (e) => edit((d) => { d.titles[k].fadeOut = Math.max(0, +e.target.value); }, 'title fade out');
+}
+// the place fields follow a drag in the viewer without rebuilding the inspector
+function syncTitleInsp() {
+  const t = S.edl.titles[S.tsel]; if (!t || S.sel >= 0 || S.src) return;
+  const x = $('t-x'), y = $('t-y'); if (x) x.value = ((t.x || 0) * 100).toFixed(1); if (y) y.value = ((t.y || 0) * 100).toFixed(1);
 }
 function swapCuts(a, b) {
   edit((e) => {
@@ -609,7 +759,7 @@ function renderCoverage() {
 
 // ── inspector ──
 function selectCut(i, seekTo = true) {
-  S.sel = i; S.src = null; S.reframe = null;
+  S.sel = i; S.src = null; S.reframe = null; if (S.tsel >= 0) { S.tsel = -1; for (const d of $('ttrack').children) d.classList.remove('sel'); }
   for (const d of $('track').children) d.classList.toggle('sel', +d.dataset.i === i);
   if (seekTo && S.sp[i]) seek(S.sp[i].t0 + 0.001);
   // keep it in view (picked by ↑/↓ or moved off screen)
@@ -621,9 +771,10 @@ function selectCut(i, seekTo = true) {
 // nothing selected: the inspector folds to a line and the viewer has the room
 function deselect() {
   if (S.src && S.playing) pause();
-  S.sel = -1; S.src = null; S.libSel = null; S.reframe = null;
+  S.sel = -1; S.src = null; S.libSel = null; S.reframe = null; S.tsel = -1;
   for (const d of $('track').querySelectorAll('.cut.sel')) d.classList.remove('sel');
   for (const d of $('grid').querySelectorAll('.card.sel')) d.classList.remove('sel');
+  for (const d of $('ttrack').children) d.classList.remove('sel');
   renderInsp(); showFrame(true);
   if ($('slotonly').checked) renderLib();
 }
@@ -632,6 +783,7 @@ function renderInsp() {
   const box = $('insp');
   box.classList.toggle('empty', !S.src && !S.sp[S.sel]);
   if (S.src) { renderSourceInsp(); $('i-close').onclick = deselect; return; }
+  if (S.sel < 0 && S.edl?.titles?.[S.tsel]) return renderTitleInsp();
   const i = S.sel, c = S.sp[i];
   if (!c) { box.innerHTML = '<div class="hint">Select a cut on the timeline (or a shot in the library) to inspect it; <kbd>Esc</kbd> closes it. Drag shots from the library onto cuts; drag a cut onto another to swap them. Press <kbd>?</kbd> for keys.</div>'; return; }
   const clip = c.clipInfo, m = clip?.meta || {}, cut = S.edl.cuts[i];
@@ -1143,12 +1295,13 @@ function updateOverlay(cut, local, dur, clip, baked) {
     const a = S.when(t.from), b = S.when(t.to), fi = t.fadeIn ?? 0.8, fo = t.fadeOut ?? 0.8;
     if (S.t >= a && S.t <= b) { if (titleImgs.has(t.png)) op.set(t.png, Math.max(0, Math.min(1, (S.t - a) / fi, (b - S.t) / fo))); else titleOk = false; }
   }
-  for (const [png, im] of titleImgs) im.style.opacity = op.get(png) || 0;
+  placeTitles(op);
   const bu = $('boxui');
   if (S.reframe && cut && S.reframe.i === cut.i) {
     bu.style.display = 'block'; bu.style.left = 0; bu.style.top = 0; bu.style.width = '100%'; bu.style.height = '100%';
     bu.className = S.reframe.which === 'end' ? 'end' : '';
     $('mode').textContent = 'REFRAME · drag to pan, scroll to zoom · S: set start · E: set end · Esc: done';
+  } else if (S.tdrag != null || (S.tsel >= 0 && titlesShown().includes(S.tsel))) { bu.style.display = 'none'; $('mode').textContent = 'TITLE · drag the card to place it · Shift: one axis · Alt: no snap · Esc: done';
   } else { bu.style.display = 'none'; $('mode').textContent = S.src ? 'SOURCE' : baked ? 'PROGRAM · rendered' : useRendered() ? 'PROGRAM · live (not rendered yet)' : 'PROGRAM · live'; }
   const bar = Math.floor(stepAt(S.times, S.t) / 16), step = Math.floor(stepAt(S.times, S.t) % 16);
   $('clock').innerHTML = S.src ? `<b>${S.src.t.toFixed(2)}</b> / ${S.src.clip.dur.toFixed(2)} s` : `<b>${fmtT(S.t)}</b> · bar <b>${bar}</b>:${step} · ${sectionAt(S.t)}`;
@@ -1211,6 +1364,7 @@ $('helpb').onclick = () => dialog(`<h3>Keys</h3><table id="help">
   <tr><td><kbd>R</kbd></td><td>reframe the selected cut in the viewer (then <kbd>S</kbd> start box, <kbd>E</kbd> end box, <kbd>Esc</kbd> done)</td></tr>
   <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd>, <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>save · undo (<kbd>Shift</kbd> redo)</td></tr>
   </table><p class="hint">Library: click a shot to see it in the viewer, double-click to put it in the selected cut, drag it onto any cut. Drag a cut onto another to swap their shots (the slots stay on the music). Drag a cut's left edge to move it (snapped as the Snap menu says: strong hits are the song's kicks and melody notes).</p>
+  <p class="hint">Titles: click a title's bar under the cuts to select it; drag the bar to move it in time and its ends to shorten or lengthen it. Drag the card itself in the viewer to place it on screen (snaps to the centre; <kbd>Shift</kbd> one axis, <kbd>Alt</kbd> no snap); the renders lay it there too.</p>
   <p class="hint">The 4K master is rendered by tools/promo/master.mjs: the same in-points (a dancer's strokes on the beat), reframes through vcam.py, titles and grade, and the track rendered on the commit you approved it at, with the shots' own cells underneath.</p>`);
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input[type=text], input[type=number], select, textarea') || $('dlg').open) return;
@@ -1222,7 +1376,7 @@ addEventListener('keydown', (e) => {
     if (k === 'e' || k === 'E') { S.reframe.which = 'end'; commitReframe('end'); return; }
     if (k === 'Escape') { S.reframe = null; renderInsp(); showFrame(true); return; }
   }
-  if (k === 'Escape' && (S.sel >= 0 || S.src)) return deselect();
+  if (k === 'Escape' && (S.sel >= 0 || S.src || S.tsel >= 0)) return deselect();
   if (k === 'F') return toggleFs();
   if (k === ' ') { e.preventDefault(); togglePlay(); return; }
   const stepT = (d) => { const n = stepAt(S.times, S.t); seek(S.when(atOf(Math.max(0, Math.round(n) + d)))); };
