@@ -194,7 +194,9 @@ if (parts.includes('lamp')) await handShot('hand_lamp', 'lamp', 90, ['dense', 'd
 if (parts.includes('shade')) await handShot('hand_shade', 'shade', 90, ['dense', 'diverse'], [[W * 0.42, H * 0.5], [W * 0.5, H * 0.46], [W * 0.58, H * 0.52]], S(8), { what: 'shade' });
 if (parts.includes('warm')) await handShot('hand_warm', 'warm', 200, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.52, H * 0.5]], S(12), { down: 20, up: S(11.5), what: 'warm stage to a boil' });
 if (parts.includes('cold')) await handShot('hand_cold', 'cold', 140, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.5, H * 0.52]], S(12), { down: 20, up: S(11.5), what: 'cold probe to ice' });
-if (parts.includes('needle')) await handShot('hand_needle', 'needle', 420, ['bodies', 'dense'], [[W * 0.28, H * 0.35], [W * 0.5, H * 0.52], [W * 0.72, H * 0.62]], S(7), { down: 40, up: S(6), what: 'needle cut' });
+// the needle comes down from the lower right (INSTRUMENTS.needle.dir, 0.86, 0.51): strokes go up and left along it,
+// point first (lower right to upper left, about 0.6 px up for each px left)
+if (parts.includes('needle')) await handShot('hand_needle', 'needle', 420, ['bodies', 'dense'], [[W * 0.74, H * 0.77], [W * 0.5, H * 0.5], [W * 0.26, H * 0.24]], S(7), { down: 40, up: S(6), what: 'needle cut' });
 if (parts.includes('jellycut')) {
   // the needle through a jelly body (a producer species in a jelly gene's wall): the wall torn, its fluid let out
   const sp = await T(() => { const T = globalThis.__tidemote; return [...T.life().reg.values()].filter((x) => x.alive && x.pop >= 30 && x.genome && x.genome.photo > 0.55 && (x.genome.jelly || 0) >= 0.5).sort((a, b) => b.pop - a.pop)[0]?.serial ?? null; });
@@ -206,7 +208,7 @@ if (parts.includes('jellycut')) {
     if (await T(() => globalThis.__tidemote.ride.state.on)) { await page.keyboard.press('Enter'); await wait(0.3); }
     const at = await T(() => { const T = globalThis.__tidemote; T.state.follow = false; T.cam.anchor = null; return [T.cam.x, T.cam.y]; });
     await esc(); await aim(page, at, 420); await wait(0.8);
-    const pts = [[W * 0.3, H * 0.38], [W * 0.5, H * 0.5], [W * 0.7, H * 0.6]];
+    const pts = [[W * 0.68, H * 0.7], [W * 0.5, H * 0.5], [W * 0.32, H * 0.3]]; // point first, as the needle's shot
     await tool('needle'); await page.mouse.move(...pts[0]); await wait(0.6);
     await shot('hand_jellycut', S(8), { pre: 30, meta: { what: 'needle through jelly', zoom: 420 }, each: timeline([[40, () => page.mouse.down()], ...stroke(42, S(3), pts), [42 + S(3) + 2, () => page.mouse.up()]]) });
     await tool('none');

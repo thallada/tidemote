@@ -15312,7 +15312,7 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
   }
 
   // Only emit lightweight darkfield micro-granule specks where fine subcellular debris genuinely
-  // releases into the water (lytic rupture, bite crumbs, husk crumbs, abiogenesis lipid droplets, needle).
+  // releases into the water (lytic rupture, bite crumbs, husk crumbs, abiogenesis lipid droplets; the needle's prick none).
   // Engulfment, cytokinesis, thermal blebbing, and freezing are rendered 100% natively in cell/ghost membranes.
   var dur = 0.0;
   let fxTempo = clamp(evRand * 0.92, 0.74, 1.65);
@@ -15322,7 +15322,6 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
     case 3u: { dur = 0.42 * fxTempo; }                  // EV_BITE (tiny wound plastid crumbs)
     case 4u: { dur = 0.50 * fxTempo; }                  // EV_SCAVENGE (tiny amber detritus crumbs)
     case 13u: { dur = 0.72 * fxTempo; }                 // EV_SPARK (coalescing lipid micro-droplets)
-    case 15u: { dur = 0.42 * fxTempo; }                 // EV_NEEDLE (crisp meniscus ripple + micro-granules)
     default: { dur = 0.0; }
   }
   if (dur <= 0.0) { return; }
@@ -15375,7 +15374,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
   let axis = select(vec2f(cos(e.seed * TAU), sin(e.seed * TAU)), dTA / max(dist, 1e-5), validPair && dist > 1e-5);
   let perp = vec2f(-axis.y, axis.x);
   let ev = e.ev & 31u;
-  let pad = e.tSize * select(1.15, 1.85, ev == EV_KILL || ev == EV_NEEDLE);
+  let pad = e.tSize * select(1.15, 1.85, ev == EV_KILL);
 
   var dCam = e.pos - view.cam;
   dCam -= view.world * round(dCam / view.world);
@@ -15484,12 +15483,6 @@ fn evCellWhite(col: vec3f) -> vec3f {
       let env = sin(u * 3.14159265);
       rgb += lipCol * smoothstep(r + aaW, r * 0.2, d) * env * 0.88;
     }
-  } else if (ev == EV_NEEDLE) {
-    // Needle puncture: razor-thin 1.2 px darkfield refractive shock hairline + fine spilled granules
-    let rDist = length(p);
-    let ringR = tR * (0.35 + 1.35 * (1.0 - exp(-u * 3.2)));
-    let ring = smoothstep(aaW * 1.8, 0.0, abs(rDist - ringR)) * (1.0 - u) * smoothstep(0.0, 0.06, u);
-    rgb += tWhite * ring * 0.85;
   }
 
   rgb *= lod;
