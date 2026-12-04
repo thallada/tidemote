@@ -10,7 +10,7 @@ import { makeSong } from './song.mjs';
 
 const v = { out: 'track', src: path.resolve(import.meta.dirname, '../../..'), seed: 7, field: null, ...cliArgs() };
 const audio = (f) => import(pathToFileURL(path.join(v.src, 'src/audio', f)).href);
-const [{ Engine }, { Conductor, d2m, MODES, STEP }, { BS, SinOsc, EnvGen, WhiteNoise, BPF, HPF, LPF, RLPF, Pan2 }, { voiceOf }] = await Promise.all(['voices.js', 'conductor.js', 'ugens.js', 'mapping.js'].map(audio));
+const [{ Engine }, { Conductor, d2m, MODES, STEP }, { BS, SinOsc, EnvGen, WhiteNoise, BPF, HPF, LPF, RLPF, Pan2 }, { voiceOf }, { LISTEN }] = await Promise.all(['voices.js', 'conductor.js', 'ugens.js', 'mapping.js', 'listen.js'].map(audio));
 const SONG = makeSong(d2m), OUT = v.out, SEED = +v.seed, FIELD = v.field;
 fs.mkdirSync(OUT, { recursive: true });
 const midicps = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -166,6 +166,31 @@ cond.events = []; // every note the song plays: [t, layer, def, amp]
 // field messages
 let field = [];
 if (FIELD) field = JSON.parse(fs.readFileSync(FIELD, 'utf8'));
+// A shot filmed on a page whose listening scan reports other event types than this engine's (an odyssey build's 16
+// at 11 floats an event) is read by type name into this engine's: its own types kept, the rest dropped (nothing here
+// plays them), records cut to this engine's stride. Read as they were, its records came out misaligned and put a
+// NaN into the mix that never left it (v16-odyssey's master: noise from 1.8 s to the end).
+const FORMATS = {
+  16: { stride: 11, types: ['birth', 'mutation', 'spark', 'starved', 'old', 'killed', 'eaten', 'woke', 'jelly', 'grazed', 'scalded', 'froze', 'dried', 'calcified', 'cyst', 'alive'] },
+};
+const SAME = { woke: 'charged', charged: 'woke' }; // one type renamed between versions
+const here = (name) => LISTEN.index[name] ?? LISTEN.index[SAME[name]];
+let foreign = 0;
+function toEngine(m) {
+  const nT = LISTEN.types.length, n = (m.inView || []).length;
+  if (n === nT) return m;
+  const F = FORMATS[n];
+  if (!F) throw new Error(`a listen message with ${n} event types (this engine has ${nT}); add its format to FORMATS`);
+  foreign++;
+  const map = F.types.map(here), S = LISTEN.stride, ev = [];
+  for (let i = 0; i + F.stride <= m.ev.length; i += F.stride) {
+    const t = map[m.ev[i]];
+    if (t == null) continue;
+    ev.push(t, ...m.ev.slice(i + 1, i + S));
+  }
+  const counts = (a) => { const o = new Array(nT).fill(0); if (a) a.forEach((x, i) => { if (map[i] != null) o[map[i]] += x; }); return o; };
+  return { ...m, ev, inView: counts(m.inView), outView: counts(m.outView), recorded: m.recorded && counts(m.recorded) };
+}
 let k = 0;
 const voiceCache = new Map();
 const total = SONG.lead + SONG.length() + SONG.tail;
@@ -174,8 +199,8 @@ const t0 = performance.now();
 for (let b = 0; b < nb; b++) {
   const ta = (b * BS) / sr;
   while (k < field.length && field[k].t <= ta) {
-    const m = { ...field[k++].msg };
-    if (m.type === 'listen') m.ev = Float32Array.from(m.ev);
+    let m = { ...field[k++].msg };
+    if (m.type === 'listen') { m = toEngine(m); m.ev = Float32Array.from(m.ev); }
     if (m.type === 'slots') m.slots = m.slots.map((x) => { const v = x.genome ? voiceOf(x.genome) : x.voice || voiceCache.get(x.serial) || null; if (v) voiceCache.set(x.serial, v); return { ...x, voice: v }; }).filter((x) => x.voice);
     if (m.type === 'world') continue; // the song sets the bed itself
     cond.message(m);
@@ -183,7 +208,9 @@ for (let b = 0; b < nb; b++) {
   cond.render(bl, br);
   L.set(bl, b * BS); R.set(br, b * BS);
 }
-console.log(`${total.toFixed(1)} s in ${((performance.now() - t0) / 1000).toFixed(1)} s, ${cond.barTimes.length} bars`);
+console.log(`${total.toFixed(1)} s in ${((performance.now() - t0) / 1000).toFixed(1)} s, ${cond.barTimes.length} bars${foreign ? `, ${foreign} listen messages read from another format` : ''}`);
+// a NaN or infinity anywhere stays in the reverb for good and the loudness pass turns the rest to noise: stop here
+for (let i = 0; i < L.length; i++) if (!Number.isFinite(L[i]) || !Number.isFinite(R[i])) throw new Error(`the track is not finite from ${(i / sr).toFixed(2)} s`);
 const wav = (p, l, r) => {
   const n = l.length, buf = Buffer.alloc(44 + n * 8);
   buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 8, 4); buf.write('WAVEfmt ', 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(3, 20); buf.writeUInt16LE(2, 22);
