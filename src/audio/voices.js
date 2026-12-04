@@ -35,14 +35,48 @@ export class Buses {
   clear() { this.dryL.fill(0); this.dryR.fill(0); this.revL.fill(0); this.revR.fill(0); this.dlyL.fill(0); this.dlyR.fill(0); }
 }
 
+// Lightweight headphone 3D externalization (ITD up to ~0.42 ms + subtle far-ear head-shadow LPF).
+// Allocated lazily on a Voice only when `p.itd` is non-zero; score layers & parity tests skip it.
+class Binaural {
+  constructor(sr) { this.sr = sr; this.buf = new Float32Array(32); this.w = 0; this.lp = 0; }
+  apply(L, R, itd, outL, outR) {
+    const abs = Math.abs(itd);
+    if (abs < 1e-6) { outL.set(L); outR.set(R); return; }
+    // itd < 0: source on left -> right ear delayed & softly head-shadowed; itd > 0: left ear
+    const far = itd < 0 ? R : L, near = itd < 0 ? L : R;
+    const oFar = itd < 0 ? outR : outL, oNear = itd < 0 ? outL : outR;
+    oNear.set(near);
+    const ds = Math.min(28, abs * this.sr), id = Math.trunc(ds), fr = ds - id;
+    // subtle acoustic head shadow on the far ear: transparent near center, ~4.2 kHz rolloff at hard pan
+    const shade = Math.min(1, abs / 0.00042);
+    const a = 1 - Math.exp((-2 * Math.PI * (18000 - 13500 * shade)) / this.sr);
+    const b = this.buf;
+    let w = this.w, y = this.lp;
+    for (let i = 0; i < BS; i++) {
+      b[w & 31] = far[i];
+      const r0 = b[(w - id) & 31], r1 = b[(w - id - 1) & 31];
+      const d = r0 + fr * (r1 - r0);
+      y += a * (d - y);
+      oFar[i] = y;
+      w++;
+    }
+    this.w = w; this.lp = Math.abs(y) > 1e-15 ? y : 0;
+  }
+}
+
 // Out.ar(out, sig); Out.ar(revBus, sig * rev); Out.ar(dlyBus, sig * dly)
-function outAll(B, L, R, rev, dly, send = 1) {
+function outAll(B, L, R, rev, dly, send = 1, sp = null, itd = 0, S = null) {
   const g = send;
+  let dL = L, dR = R;
+  if (sp && Math.abs(itd) > 1e-6 && S) {
+    dL = S.get(); dR = S.get();
+    sp.apply(L, R, itd, dL, dR);
+  }
   for (let i = 0; i < BS; i++) {
-    const l = L[i] * g, r = R[i] * g;
+    const l = dL[i] * g, r = dR[i] * g;
     B.dryL[i] += l; B.dryR[i] += r;
-    if (rev) { B.revL[i] += l * rev; B.revR[i] += r * rev; }
-    if (dly) { B.dlyL[i] += l * dly; B.dlyR[i] += r * dly; }
+    if (rev) { B.revL[i] += L[i] * g * rev; B.revR[i] += R[i] * g * rev; }
+    if (dly) { B.dlyL[i] += L[i] * g * dly; B.dlyR[i] += R[i] * g * dly; }
   }
 }
 
@@ -55,7 +89,23 @@ class Voice {
     this.eng = eng; this.sr = eng.sr; this.kr = eng.kr; this.p = p; this.done = false;
     this.rg = new RGen(eng.nextSeed()); this.rg.off = eng.noiseOff;
     this.age = 0; this.send = p.send ?? 1; // spatial send gain (the in-page mix sets this per note)
+    this.sp = p.itd ? new Binaural(eng.sr) : null;
   }
+  // current pan (glides smoothly from p.pan to p.pan1 over p.panDur when tracking a moving cell)
+  curPan() {
+    const p = this.p, p0 = p.pan ?? 0;
+    if (p.pan1 == null || !(p.panDur > 0)) return p0;
+    return p0 + (p.pan1 - p0) * Math.min(1, (this.age * BS) / (this.sr * p.panDur));
+  }
+  // current ITD (follows moving pan proportionally when spatialized)
+  curItd() {
+    const p = this.p;
+    if (!this.sp) return 0;
+    if (p.pan1 == null || !(p.panDur > 0)) return p.itd || 0;
+    const p0 = p.pan ?? 0;
+    return Math.abs(p0) > 1e-4 ? (p.itd || 0) * (this.curPan() / p0) : this.curPan() * 0.00036;
+  }
+  out(B, S, L, R, rev, dly) { outAll(B, L, R, rev, dly, this.send, this.sp, this.curItd(), S); }
   tick(B, S) { this.render(B, S); this.age++; }
 }
 
@@ -97,9 +147,9 @@ export class Cplx extends Voice {
       cL[i] = (l + r * 0.3) * 0.77; cR[i] = (r + l * 0.3) * 0.77;
     }
     const L = S.zero(), R = S.zero();
-    this.bal.addK2(cL, cR, p.pan ?? 0, 1, L, R);
+    this.bal.addK2(cL, cR, this.curPan(), 1, L, R);
     for (let i = 0; i < BS; i++) { const g = lpg[i] * amp * 0.6; L[i] *= g; R[i] *= g; }
-    outAll(B, L, R, p.rev ?? 0.2, p.dly ?? 0.1, this.send);
+    this.out(B, S, L, R, p.rev ?? 0.2, p.dly ?? 0.1);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -131,9 +181,9 @@ export class Swell extends Voice {
     this.rR.ar(cR, cut, 0.55, t2); this.lR.ar(t2, f32(cut * 1.5), cR);
     for (let i = 0; i < BS; i++) { const l = cL[i], r = cR[i]; t1[i] = (l + r * 0.3) * 0.77; t2[i] = (r + l * 0.3) * 0.77; }
     const L = S.zero(), R = S.zero();
-    this.bal.addK2(t1, t2, p.pan ?? 0, 1, L, R);
+    this.bal.addK2(t1, t2, this.curPan(), 1, L, R);
     for (let i = 0; i < BS; i++) { const g = env[i] * amp * 0.6; L[i] *= g; R[i] *= g; }
-    outAll(B, L, R, p.rev ?? 0.3, p.dly ?? 0.1, this.send);
+    this.out(B, S, L, R, p.rev ?? 0.3, p.dly ?? 0.1);
     if (this.env.done) this.done = true;
   }
 }
@@ -176,8 +226,8 @@ export class Glass extends Voice {
     this.envA.fill(e, k1);
     for (let i = 0; i < BS; i++) k2[i] *= k1[i] * amp * 0.0095;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(k2, (p.pan ?? 0) + this.n2.kr(0.1) * 0.15, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.45, p.dly ?? 0.05, this.send);
+    this.pan.addK(k2, this.curPan() + this.n2.kr(0.1) * 0.15, 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.45, p.dly ?? 0.05);
     if (this.env.done) this.done = true;
   }
 }
@@ -240,8 +290,8 @@ export class Breath extends Voice {
     this.envA.fill(e, k);
     for (let i = 0; i < BS; i++) t[i] *= k[i] * amp * 1.29;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(t, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.35, p.dly ?? 0.08, this.send);
+    this.pan.addK(t, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.35, p.dly ?? 0.08);
     if (this.env.done) this.done = true;
   }
 }
@@ -272,8 +322,8 @@ export class Tine extends Voice {
     this.lp.ar(sig, Math.min(freq * 16, 13000), t);
     for (let i = 0; i < BS; i++) t[i] *= amp * 0.0332;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(t, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.25, p.dly ?? 0.12, this.send);
+    this.pan.addK(t, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.25, p.dly ?? 0.12);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -297,8 +347,8 @@ export class PluckV extends Voice {
     this.lp.ar(sig, Math.min(freq * 12, 12000), t);
     for (let i = 0; i < BS; i++) t[i] *= amp;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(t, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.2, p.dly ?? 0.1, this.send);
+    this.pan.addK(t, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.2, p.dly ?? 0.1);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -323,8 +373,8 @@ export class Wood extends Voice {
     this.lp.ar(sig, Math.min(freq * 12, 9000), t);
     for (let i = 0; i < BS; i++) t[i] *= amp * 0.0224;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(t, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.15, p.dly ?? 0.05, this.send);
+    this.pan.addK(t, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.15, p.dly ?? 0.05);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -352,8 +402,8 @@ export class Bite extends Voice {
     this.wn.ar(n); this.bp.ar(n, 2200 + bright * 1500, 0.3, c); this.cenv.ar(ce);
     for (let i = 0; i < BS; i++) sig[i] = (Math.tanh(sig[i] * 1.3) * env[i] + c[i] * ce[i] * 0.6) * amp * 1.17;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(sig, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.12, p.dly ?? 0.06, this.send);
+    this.pan.addK(sig, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.12, p.dly ?? 0.06);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -376,8 +426,8 @@ export class Drop extends Voice {
     this.o.ai(fe, sig);
     for (let i = 0; i < BS; i++) sig[i] *= env[i] * amp * 1.88;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(sig, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.35, p.dly ?? 0.15, this.send);
+    this.pan.addK(sig, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.35, p.dly ?? 0.15);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -400,8 +450,8 @@ export class Tick extends Voice {
     this.hp.ar(sig, 400, t);
     for (let i = 0; i < BS; i++) t[i] *= amp * 0.5;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(t, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.25, p.dly ?? 0.1, this.send);
+    this.pan.addK(t, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.25, p.dly ?? 0.1);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -424,8 +474,8 @@ export class Glint extends Voice {
     this.c.ka(freq, m, sig);
     for (let i = 0; i < BS; i++) sig[i] *= env[i] * amp * 0.91;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(sig, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.5, p.dly ?? 0.2, this.send);
+    this.pan.addK(sig, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.5, p.dly ?? 0.2);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -449,8 +499,8 @@ export class Rustle extends Voice {
     const g = amp * 2.2 / Math.sqrt(rq);
     for (let i = 0; i < BS; i++) sig[i] *= env[i] * g;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(sig, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.3, p.dly ?? 0.05, this.send);
+    this.pan.addK(sig, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.3, p.dly ?? 0.05);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -598,8 +648,8 @@ export class Piano extends Voice {
     const g = 0.0045 * Math.sqrt(freq / 220);
     for (let i = 0; i < BS; i++) sig[i] = (sig[i] * g + kn[i] * ke[i] * felt * 0.3) * amp;
     const L = S.zero(), R = S.zero();
-    this.pan.addK(sig, p.pan ?? 0, 1, L, R);
-    outAll(B, L, R, p.rev ?? 0.3, p.dly ?? 0.05, this.send);
+    this.pan.addK(sig, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.3, p.dly ?? 0.05);
     if (this.age + 1 >= this.life) this.done = true;
   }
 }
@@ -844,9 +894,466 @@ export class Master {
   }
 }
 
+// ── \pop: jelly membrane rupture (refined hydro-gel snap — zero cartoon elasticity) ──
+// Tactile yet restrained underwater membrane rupture: soft low pressure drop (175->108 Hz),
+// delicate wet-gel stereo tear, and fragile double key-tuned harmonic shimmer.
+export class Pop extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const dec = p.dec ?? 0.55;
+    this.pEnv = new EnvGen(perc(0.0015, 0.058, 1, -6), this.sr);
+    this.fEnv = new EnvGen({ levels: [175, 108], times: [0.036], curves: -4 }, this.sr);
+    this.tEnv = new EnvGen(perc(0.001, 0.095, 1, -4), this.sr);
+    this.osc = new SinOsc(this.sr);
+    this.pk = new PinkNoise(this.rg);
+    this.bpL = new BPF(this.sr); this.bpR = new BPF(this.sr);
+    this.r1 = new Ringz(this.sr); this.r2 = new Ringz(this.sr);
+    this.st = new Strike(this.sr, 0.0004, 0.003);
+    this.pan = new Pan2(p.pan ?? 0); this.bal = new Balance2(p.pan ?? 0, 1);
+    this.dur = dec; this.life = lineBlocks(Math.max(dec, 0.65) + 0.18, this.kr);
+  }
+  render(B, S) {
+    const p = this.p, freq = p.freq ?? 260, bright = p.bright ?? 0.65, amp = p.amp ?? 0.1;
+    const pe = S.get(), fe = S.get(), te = S.get(), sub = S.get(), pn = S.get();
+    const tL = S.get(), tR = S.get(), se = S.get(), sh = S.zero();
+    const x = Math.min(1, (this.age * BS) / (this.sr * 0.1));
+    this.pEnv.ar(pe); this.fEnv.ar(fe); this.tEnv.ar(te);
+    this.osc.ai(fe, sub); this.pk.ar(pn); this.st.ar(se);
+    // delicate wet-gel stereo rip widening gently
+    const baseF = 1250 + 550 * bright;
+    this.bpL.ar(pn, f32(baseF - 520 * x), 0.75, tL);
+    this.bpR.ar(pn, f32(baseF * 1.15 - 600 * x), 0.75, tR);
+    // fragile key-tuned double harmonic shimmer dissolving into the room
+    const fH1 = Math.min(freq * 2, 4200), fH2 = Math.min(freq * 3.005, 5800);
+    this.r1.arAdd(se, f32(fH1), 0.55, 0.015 * (0.5 + 0.6 * bright), sh);
+    this.r2.arAdd(se, f32(fH2), 0.35, 0.0085 * (0.5 + 0.6 * bright), sh);
+    for (let i = 0; i < BS; i++) {
+      sub[i] = (sub[i] * pe[i] * 0.72 + sh[i]) * amp;
+      const tg = te[i] * amp * 0.95;
+      tL[i] *= tg; tR[i] *= tg;
+    }
+    const L = S.zero(), R = S.zero();
+    const pan = this.curPan();
+    this.pan.addK(sub, pan, 1, L, R);
+    this.bal.addK2(tL, tR, pan, 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.45, p.dly ?? 0.14);
+    if (this.age + 1 >= this.life) this.done = true;
+  }
+}
+
+// ── \wake: cells swimming quickly past (Hybrid Swim E + Swim C) ──
+// Velvety low-passed BrownNoise hydrophone eddy gently pulse-modulated at flagella beat rate,
+// layered with a whisper-subtle key-tuned Formlet harmonic water wake & micro-Doppler pass-by.
+export class Wake extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const dur = p.dur ?? 0.56;
+    this.dur = dur;
+    this.env = new EnvGen({ levels: [0, 1, 0], times: [dur * 0.35, dur * 0.65], curves: [2, -2.5] }, this.sr);
+    this.br = new BrownNoise(this.rg); this.pk = new PinkNoise(this.rg);
+    this.lp = new LPF(this.sr); this.hp = new HPF(this.sr);
+    this.lfo = new SinOsc(this.sr);
+    this.r1 = new Formlet(this.sr); this.r2 = new Formlet(this.sr); this.hlp = new LPF(this.sr);
+    this.pan = new Pan2(p.pan ?? 0);
+    this.life = lineBlocks(dur + 0.24, this.kr);
+  }
+  render(B, S) {
+    const p = this.p, amp = p.amp ?? 0.12, beatHz = p.beat ?? 13, harm = p.harm ?? 0.34;
+    const f1 = p.f1 ?? 261.6, f2 = p.f2 ?? 392.0;
+    const e = S.get(), bn = S.get(), f = S.get(), h = S.get(), m = S.get();
+    const pn = S.get(), acc = S.zero(), ho = S.get();
+    const x = Math.min(1, (this.age * BS) / (this.sr * this.dur));
+    this.env.ar(e);
+    // 1. Silky hydrophone eddy + subtle living cilia/flagella pulse (zero resonant sweep)
+    this.br.ar(bn); this.lfo.kk(f32(beatHz * (1.08 - 0.16 * x)), m);
+    this.lp.ar(bn, f32(360 - 115 * x), f); this.hp.ar(f, 65, h);
+    // 2. Subtle key-tuned harmonic water wake with gentle micro-Doppler glide
+    if (harm > 1e-4) {
+      this.pk.ar(pn);
+      for (let i = 0; i < BS; i++) pn[i] *= e[i] * 0.055;
+      const dop = 1.012 - 0.024 * x;
+      this.r1.arAdd(pn, f32(Math.min(f1 * dop, 3200)), 0.02, 0.14, 1.0, acc);
+      this.r2.arAdd(pn, f32(Math.min(f2 * dop, 4200)), 0.02, 0.11, 0.55, acc);
+      this.hlp.ar(acc, 1650, ho);
+      for (let i = 0; i < BS; i++) h[i] = (h[i] * e[i] * (0.74 + 0.26 * m[i]) + ho[i] * harm) * amp;
+    } else {
+      for (let i = 0; i < BS; i++) h[i] = h[i] * e[i] * (0.74 + 0.26 * m[i]) * amp;
+    }
+    const L = S.zero(), R = S.zero();
+    this.pan.addK(h, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.38, p.dly ?? 0.06);
+    if (this.age + 1 >= this.life) this.done = true;
+  }
+}
+
+// ── \crumble: stone grain or spent pyrite framboid breaking down into silt ──
+// Damp underwater mineral micro-fissure giving way to a warm 1.45s tumbling silt cascade,
+// with a delicate crystalline pyrite shimmer when `framboid > 0.5`.
+export class Crumble extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    this.cEnv = new EnvGen(perc(0.0015, 0.04, 1, -5.5), this.sr);
+    this.gEnv = new EnvGen({ levels: [0, 1, 0.4, 0], times: [0.06, 0.48, 0.92], curves: [1.5, -2, -3] }, this.kr);
+    this.wn = new WhiteNoise(this.rg); this.br = new BrownNoise(this.rg);
+    this.rCrack = new Resonz(this.sr); this.rBody = new Resonz(this.sr);
+    this.lp = new LPF(this.sr); this.hp = new HPF(this.sr);
+    this.dL = new Dust(this.sr, this.rg); this.dR = new Dust(this.sr, this.rg);
+    this.fL = new Formlet(this.sr); this.fR = new Formlet(this.sr);
+    this.rGlint = new Ringz(this.sr); this.st = new Strike(this.sr, 0.0005, 0.004);
+    this.pan = new Pan2(p.pan ?? 0); this.bal = new Balance2(p.pan ?? 0, 1);
+    this.life = lineBlocks(1.65, this.kr);
+  }
+  render(B, S) {
+    const p = this.p, amp = p.amp ?? 0.11, fKey = p.freq ?? 293.66, framb = (p.framboid ?? 0) > 0.5;
+    const ce = S.get(), se = S.get(), n = S.get(), k1 = S.get(), k2 = S.get();
+    const bn = S.get(), bf = S.get(), bh = S.get(), iL = S.get(), iR = S.get();
+    const gL = S.zero(), gR = S.zero(), sh = S.zero();
+    const x = Math.min(1, (this.age * BS) / (this.sr * 1.45));
+    const ge = this.gEnv.kr();
+    this.cEnv.ar(ce); this.st.ar(se); this.wn.ar(n);
+    for (let i = 0; i < BS; i++) n[i] *= ce[i];
+    // muted underwater stone / pyrite micro-fissure
+    this.rCrack.ar(n, framb ? 1320 : 840, 0.16, k1);
+    this.rBody.ar(n, framb ? 390 : 250, 0.09, k2);
+    // subtle metallic crystal glint on pyrite framboids
+    this.rGlint.arAdd(se, f32(Math.min(fKey * (framb ? 3.01 : 1.5), 4800)), framb ? 0.55 : 0.25, framb ? 0.015 : 0.005, sh);
+    // warm submerged sediment sigh + tumbling silt micro-grains
+    this.br.ar(bn); this.lp.ar(bn, f32(360 - 140 * x), bf); this.hp.ar(bf, 85, bh);
+    const dens = 44 * ge;
+    if (dens > 0.05) { this.dL.ar(dens, iL); this.dR.ar(dens * 0.91, iR); } else { iL.fill(0); iR.fill(0); }
+    const cf = (framb ? 1420 : 1040) * (1 - 0.45 * x);
+    this.fL.arAdd(iL, f32(cf), 0.005, 0.026, amp * 0.42 * ge, gL);
+    this.fR.arAdd(iR, f32(cf * 1.15), 0.005, 0.026, amp * 0.42 * ge, gR);
+    for (let i = 0; i < BS; i++) k1[i] = (k1[i] * 0.48 + k2[i] * 0.65 + sh[i] + bh[i] * 0.38 * ge) * amp;
+    const L = S.zero(), R = S.zero();
+    const pan = this.curPan();
+    this.pan.addK(k1, pan, 1, L, R);
+    this.bal.addK2(gL, gR, pan, 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.45, p.dly ?? 0.12);
+    if (this.age + 1 >= this.life) this.done = true;
+  }
+}
+
+// ── \undercurrent: zoomed-in micro-biome ambient undercurrents (8 gated layers) ──
+// Persistent zero-allocation voice in the 'water' layer. Each micro-biome smoothly crossfades
+// over ~3.5s when zoomed in on a dominant environment, and skips DSP entirely when at 0:
+//   husks  - dry fragile papery-amber shell micro-crackles & hollow cavity hum
+//   empty  - abyssal hydrophone solitude & slow deep sub-pressure waves
+//   silt   - warm submerged mineral sediment tumbling gently in water
+//   reef   - solid stony cavern fifth-resonance
+//   vent   - oxidizing pyrite framboid geothermal micro-simmer & warm hum
+//   ice    - sub-ice glacial glass air & sparse muffled frozen micro-creaks
+//   shade  - hushed, sheltered duckweed canopy emerald understory warmth
+//   colony - velvety breathing biological resonance of living jelly/bonded tissue
+const BIOMES = ['husks', 'empty', 'silt', 'reef', 'vent', 'ice', 'shade', 'colony'];
+export class Undercurrent extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    this.p = Object.assign({
+      note: 48, amp: 1, fade: 1, fadeTime: 6, rev: 0.48, dly: 0.08,
+      husks: 0, empty: 0, silt: 0, reef: 0, vent: 0, ice: 0, shade: 0, colony: 0,
+    }, p);
+    this.lags = Object.fromEntries(BIOMES.map((k) => [k, new Lag(this.kr, 0)]));
+    this.fadeLag = new Lag(this.kr, this.p.fade);
+    // shared low-cost noise & modulation sources
+    this.pkL = new PinkNoise(this.rg); this.pkR = new PinkNoise(this.rg);
+    this.br = new BrownNoise(this.rg);
+    this.n1 = new LFNoise2(this.kr, this.rg); this.n2 = new LFNoise2(this.kr, this.rg);
+    // husks
+    this.hDustL = new Dust(this.sr, this.rg); this.hDustR = new Dust(this.sr, this.rg);
+    this.hBpL = new BPF(this.sr); this.hBpR = new BPF(this.sr);
+    this.hR1 = new Resonz(this.sr); this.hR2 = new Resonz(this.sr);
+    // empty open water
+    this.eO1 = new SinOsc(this.sr); this.eO2 = new SinOsc(this.sr); this.eLp = new LPF(this.sr);
+    // dense silt
+    this.sDustL = new Dust(this.sr, this.rg); this.sDustR = new Dust(this.sr, this.rg);
+    this.sFL = new Formlet(this.sr); this.sFR = new Formlet(this.sr);
+    this.sLp = new LPF(this.sr); this.sBp = new BPF(this.sr);
+    // stone reef
+    this.r1 = new Resonz(this.sr); this.r2 = new Resonz(this.sr);
+    this.r3 = new Resonz(this.sr); this.r4 = new Resonz(this.sr);
+    // pyrite framboid thermal vent
+    this.vDustL = new Dust(this.sr, this.rg); this.vDustR = new Dust(this.sr, this.rg);
+    this.vFL = new Formlet(this.sr); this.vFR = new Formlet(this.sr);
+    this.vOsc = new SinOsc(this.sr); this.vLp = new LPF(this.sr);
+    // frozen ice sheet
+    this.iR1 = new Resonz(this.sr); this.iR2 = new Resonz(this.sr);
+    this.iDust = new Dust(this.sr, this.rg); this.iF = new Formlet(this.sr);
+    // duckweed canopy shade
+    this.shBp = new BPF(this.sr); this.shLp = new LPF(this.sr);
+    // living jelly / bonded colony
+    this.cO1 = new SinOsc(this.sr); this.cO2 = new SinOsc(this.sr); this.cO3 = new SinOsc(this.sr);
+    this.cPulse = new SinOscK(this.kr, 0);
+  }
+  render(B, S) {
+    const P = this.p, amp = (P.amp ?? 1) * this.fadeLag.kr(P.fade, P.fadeTime);
+    const gH = this.lags.husks.kr(P.husks, 3.2);
+    const gE = this.lags.empty.kr(P.empty, 3.5);
+    const gS = this.lags.silt.kr(P.silt, 3.2);
+    const gR = this.lags.reef.kr(P.reef, 3.4);
+    const gV = this.lags.vent.kr(P.vent, 3.0);
+    const gI = this.lags.ice.kr(P.ice, 3.4);
+    const gSh = this.lags.shade.kr(P.shade, 3.2);
+    const gC = this.lags.colony.kr(P.colony, 3.2);
+    const active = gH + gE + gS + gR + gV + gI + gSh + gC;
+    if (active * amp < 1e-4) return;
+
+    const fRoot = midicps(P.note);
+    const fFifth = fRoot * 1.498307; // 7 semitones
+    const fSub = fRoot * 0.5;
+    const sw1 = 0.6 + 0.4 * this.n1.kr(0.18);
+    const sw2 = 0.5 + 0.5 * this.n2.kr(0.13);
+
+    const L = S.zero(), R = S.zero();
+    const t1 = S.get(), t2 = S.get(), t3 = S.get(), t4 = S.get();
+    const needPink = gH > 1e-4 || gS > 1e-4 || gR > 1e-4 || gI > 1e-4;
+    const needBrown = gE > 1e-4 || gS > 1e-4 || gV > 1e-4 || gSh > 1e-4;
+    const pL = needPink ? S.get() : null, pR = needPink ? S.get() : null;
+    const bn = needBrown ? S.get() : null;
+    if (needPink) { this.pkL.ar(pL); this.pkR.ar(pR); }
+    if (needBrown) this.br.ar(bn);
+
+    // 1. Field of mostly husks: warm papery micro-crackles + hollow shell resonance
+    if (gH > 1e-4) {
+      this.hDustL.ar(3.0, t1); this.hDustR.ar(2.6, t2);
+      this.hBpL.ar(t1, 860, 0.55, t3); this.hBpR.ar(t2, 720, 0.55, t4);
+      this.hR1.ar(pL, f32(fRoot), 0.025, t1); this.hR2.ar(pR, f32(fFifth * 1.003), 0.025, t2);
+      const g = gH * amp;
+      for (let i = 0; i < BS; i++) {
+        L[i] += (t3[i] * 0.072 + t1[i] * 0.17) * g;
+        R[i] += (t4[i] * 0.072 + t2[i] * 0.17) * g;
+      }
+    }
+    // 2. Empty open water: abyssal hydrophone solitude & slow pressure swells
+    if (gE > 1e-4) {
+      this.eO1.kk(f32(fSub), t1); this.eO2.kk(f32(fSub * 1.4998), t2);
+      this.eLp.ar(bn, f32(125 + 50 * sw2), t3);
+      const g = gE * amp * 0.78;
+      for (let i = 0; i < BS; i++) {
+        const s = (t1[i] * 0.048 * sw1 + t2[i] * 0.020 * sw2 + t3[i] * 0.068) * g;
+        L[i] += s; R[i] += s;
+      }
+    }
+    // 3. Dense silt clump: warm submerged mineral sediment tumbling softly
+    if (gS > 1e-4) {
+      this.sDustL.ar(24, t1); this.sDustR.ar(22, t2);
+      const cf = 920 + 240 * sw1;
+      const g = gS * amp;
+      this.sFL.arAdd(t1, f32(cf), 0.006, 0.032, 0.034 * g, L);
+      this.sFR.arAdd(t2, f32(cf * 1.15), 0.006, 0.032, 0.034 * g, R);
+      this.sLp.ar(bn, 340, t3); this.sBp.ar(pL, 1080, 0.65, t4);
+      for (let i = 0; i < BS; i++) {
+        const bed = (t3[i] * 0.030 + t4[i] * 0.006) * g;
+        L[i] += bed; R[i] += bed;
+      }
+    }
+    // 4. Stone reef: solid mineral cavern fifth & octave resonance
+    if (gR > 1e-4) {
+      const g = gR * amp;
+      this.r1.ar(pL, f32(fRoot), 0.014, t1); this.r2.ar(pL, f32(fFifth), 0.018, t2);
+      for (let i = 0; i < BS; i++) L[i] += (t1[i] * 0.30 + t2[i] * 0.22) * g;
+      this.r3.ar(pR, f32(fRoot * 1.002), 0.014, t1); this.r4.ar(pR, f32(fRoot * 2), 0.018, t2);
+      for (let i = 0; i < BS; i++) R[i] += (t1[i] * 0.30 + t2[i] * 0.20) * g;
+    }
+    // 5. Pyrite framboid thermal vent: oxidizing geothermal micro-simmer & warm low hum
+    if (gV > 1e-4) {
+      const g = gV * amp * 0.80;
+      this.vOsc.kk(f32(fSub * 1.1225), t1); // warm second/tritone-free low geothermal hum
+      this.vLp.ar(bn, f32(190 + 70 * sw1), t2);
+      this.vDustL.ar(9.5, t3); this.vDustR.ar(8.5, t4);
+      const vf = 1620 + 380 * sw2;
+      this.vFL.arAdd(t3, f32(vf), 0.0025, 0.016, 0.015 * g, L);
+      this.vFR.arAdd(t4, f32(vf * 1.19), 0.0025, 0.016, 0.015 * g, R);
+      for (let i = 0; i < BS; i++) {
+        const w = (t1[i] * 0.026 * sw2 + t2[i] * 0.052) * g;
+        L[i] += w; R[i] += w;
+      }
+    }
+    // 6. Frozen ice sheet: sub-ice glacial glass air & sparse muffled frozen micro-creaks
+    if (gI > 1e-4) {
+      const g = gI * amp;
+      this.iR1.ar(pL, f32(Math.min(fRoot * 4, 3400)), 0.009, t1);
+      this.iR2.ar(pR, f32(Math.min(fFifth * 4, 4200)), 0.009, t2);
+      this.iDust.ar(0.85, t3);
+      t4.fill(0);
+      this.iF.arAdd(t3, f32(360 + 180 * sw1), 0.006, 0.09, 0.065 * g, t4);
+      for (let i = 0; i < BS; i++) {
+        L[i] += t1[i] * 0.14 * g + t4[i];
+        R[i] += t2[i] * 0.14 * g + t4[i] * 0.85;
+      }
+    }
+    // 7. Duckweed canopy shade: hushed, sheltered emerald understory warmth
+    if (gSh > 1e-4) {
+      const g = gSh * amp * 0.78;
+      this.shBp.ar(bn, f32(195 + 35 * sw2), 0.85, t1);
+      this.shLp.ar(bn, f32(340 + 80 * sw1), t2);
+      for (let i = 0; i < BS; i++) {
+        const s = (t1[i] * 0.055 + t2[i] * 0.032) * g;
+        L[i] += s; R[i] += s * 0.96;
+      }
+    }
+    // 8. Living jelly / bonded colony: velvety breathing biological resonance
+    if (gC > 1e-4) {
+      const g = gC * amp * (0.68 + 0.32 * this.cPulse.kr(0.32));
+      this.cO1.kk(f32(fRoot), t1);
+      this.cO2.kk(f32(fRoot * 1.0032), t2);
+      this.cO3.kk(f32(fFifth), t3);
+      for (let i = 0; i < BS; i++) {
+        L[i] += (t1[i] * 0.026 + t3[i] * 0.011) * g;
+        R[i] += (t2[i] * 0.026 + t3[i] * 0.011) * g;
+      }
+    }
+
+    outAll(B, L, R, P.rev, P.dly, this.send);
+  }
+}
+
+// ── \chime: crystalline / mineral modal resonance (calcification, frost, solar glass) ──
+// `mineral` morphs the overtones from pure harmonic celesta/crystal (0) to lithic stone-marimba (1).
+export class Chime extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const dec = p.dec ?? 2.2;
+    this.st = new Strike(this.sr, 0.0003, 0.0025);
+    this.wn = new WhiteNoise(this.rg);
+    this.kl = new Klank(this.sr, 4);
+    this.sine = new SinOsc(this.sr);
+    this.senv = new EnvGen(perc(0.002, dec * 0.95, 1, -4.5), this.sr);
+    this.lp = new LPF(this.sr);
+    this.pan = new Pan2(p.pan ?? 0);
+    this.life = lineBlocks(dec * 1.25 + 0.06, this.kr);
+  }
+  render(B, S) {
+    const p = this.p, freq = p.freq ?? 660, dec = p.dec ?? 2.2, bright = p.bright ?? 0.6, amp = p.amp ?? 0.09, min = p.mineral ?? 0.2;
+    const exc = S.get(), wn = S.get(), kl = S.get(), sn = S.get(), se = S.get(), t = S.get();
+    this.st.ar(exc); this.wn.ar(wn);
+    for (let i = 0; i < BS; i++) exc[i] *= 1 + wn[i] * (0.15 + 0.35 * min) * bright;
+    const { f: kf, a: ka, d: kd } = this.kl;
+    // interpolate modal ratios between harmonic crystal and lithic bar
+    kf[0] = freq;
+    kf[1] = freq * (2.002 + 0.754 * min);
+    kf[2] = freq * (3.008 + 2.396 * min);
+    kf[3] = freq * (4.025 + 4.905 * min);
+    ka[0] = 0.85; ka[1] = (0.42 - 0.1 * min) * bright; ka[2] = 0.24 * bright; ka[3] = 0.12 * bright;
+    kd[0] = dec; kd[1] = dec * (0.42 - 0.18 * min); kd[2] = dec * (0.22 - 0.1 * min); kd[3] = dec * 0.1;
+    this.kl.ar(exc, kf, ka, kd, kl);
+    this.sine.kk(freq, sn); this.senv.ar(se);
+    for (let i = 0; i < BS; i++) kl[i] = kl[i] * 0.022 + sn[i] * se[i] * (0.45 - 0.25 * min);
+    this.lp.ar(kl, Math.min(freq * 14, 13500), t);
+    for (let i = 0; i < BS; i++) t[i] *= amp;
+    const L = S.zero(), R = S.zero();
+    this.pan.addK(t, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.45, p.dly ?? 0.2);
+    if (this.age + 1 >= this.life) this.done = true;
+  }
+}
+
+// ── \bell: warm felt electric-bell / Rhodes-celesta hybrid (for melodic interludes & bouts) ──
+export class Bell extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const dec = p.dec ?? 3.6;
+    this.env = new EnvGen(perc(0.004, dec, 1, -4.5), this.sr);
+    this.tenv = new EnvGen(perc(0.001, 0.11, 1, -7), this.sr);
+    this.mod = new SinOsc(this.sr); this.car = new SinOsc(this.sr); this.h2 = new SinOsc(this.sr);
+    this.lp = new LPF(this.sr);
+    this.trem = new SinOscK(this.kr, p.phase ?? 0);
+    this.pan = new Pan2(p.pan ?? 0);
+    this.life = lineBlocks(dec * 1.15 + 0.05, this.kr);
+  }
+  render(B, S) {
+    const p = this.p, freq = p.freq ?? 440, dec = p.dec ?? 3.6, bright = p.bright ?? 0.5, amp = p.amp ?? 0.11, ratio = p.ratio ?? 3;
+    const env = S.get(), te = S.get(), m = S.get(), c = S.get(), h = S.get(), t = S.get();
+    this.env.ar(env); this.tenv.ar(te);
+    this.mod.kk(f32(freq * ratio), m);
+    for (let i = 0; i < BS; i++) m[i] *= te[i] * (0.35 + 1.3 * bright);
+    this.car.ka(freq, m, c);
+    this.h2.kk(f32(freq * 2.001), h);
+    for (let i = 0; i < BS; i++) c[i] = (c[i] + h[i] * 0.16 * bright * env[i]) * env[i];
+    this.lp.ar(c, Math.min(freq * (3 + 8 * bright), 11000), t);
+    for (let i = 0; i < BS; i++) t[i] *= amp * 0.85;
+    const sway = (p.depth ?? 0.18) * this.trem.kr(p.trem ?? 2.8);
+    const L = S.zero(), R = S.zero();
+    this.pan.addK(t, clip((p.pan ?? 0) + sway, -0.95, 0.95), 1, L, R);
+    outAll(B, L, R, p.rev ?? 0.42, p.dly ?? 0.16, this.send);
+    if (this.age + 1 >= this.life) this.done = true;
+  }
+}
+
+// ── \halo: luminous evolving analog/harmonic veil (CBL, Biosphere, Althai, Tim Hecker) ──
+// Two gently detuned oscillators + warm sub-saw bloom through a resonant MoogFF with subtle
+// tape-like pitch flutter. `grit` blends pure crystalline choir (0) into frayed warm texture (1).
+export class Halo extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const { atk = 2.5, sus = 2.5, rel = 5, freq = 220 } = p;
+    this.env = new EnvGen({ levels: [0, 1, 0.82, 0], times: [atk, sus, rel], curves: [2, 0, -3] }, this.kr);
+    this.n1 = new LFNoise2(this.kr, this.rg); this.n2 = new LFNoise2(this.kr, this.rg);
+    this.oL = new SinOsc(this.sr); this.oR = new SinOsc(this.sr);
+    this.hL = new SinOsc(this.sr); this.hR = new SinOsc(this.sr);
+    this.saw = new Saw(this.sr, f32(freq));
+    this.mfL = new MoogFF(this.sr, 0.6); this.mfR = new MoogFF(this.sr, 0.6);
+    this.envA = new KtoA(0); this.bal = new Balance2(p.pan ?? 0, 1); this.first = true;
+  }
+  render(B, S) {
+    const p = this.p, freq = p.freq ?? 220, bright = p.bright ?? 0.5, amp = p.amp ?? 0.08, grit = p.grit ?? 0.25;
+    const e = this.env.kr();
+    if (this.first) { this.envA.prev = e; this.first = false; }
+    const flutter = 1 + this.n1.kr(0.35 + 1.8 * grit) * (0.0018 + 0.005 * grit);
+    const f = f32(freq * flutter);
+    const oL = S.get(), oR = S.get(), hL = S.get(), hR = S.get(), sw = S.get(), k = S.get(), tL = S.get(), tR = S.get();
+    this.oL.kk(f32(f * 0.9985), oL); this.oR.kk(f32(f * 1.0016), oR);
+    this.hL.kk(f32(f * 2.002), hL); this.hR.kk(f32(f * 3.004), hR);
+    this.saw.kr(f, sw);
+    const sg = 0.22 + 0.45 * grit, hg = 0.28 * bright;
+    for (let i = 0; i < BS; i++) {
+      const s = sw[i] * sg;
+      oL[i] = oL[i] * 0.65 + hL[i] * hg + s;
+      oR[i] = oR[i] * 0.65 + hR[i] * hg * 0.75 + s;
+    }
+    const cut = clip(freq * (1.4 + e * (1.2 + 5.5 * bright)) + this.n2.kr(0.2) * freq * 0.4, 80, 9500);
+    const res = 0.45 + 1.1 * grit;
+    this.mfL.ar(oL, cut, res, tL); this.mfR.ar(oR, cut, res, tR);
+    this.envA.fill(e, k);
+    for (let i = 0; i < BS; i++) {
+      const g = k[i] * amp * 0.55;
+      tL[i] = (grit > 0.4 ? Math.tanh(tL[i] * (1 + grit)) : tL[i]) * g;
+      tR[i] = (grit > 0.4 ? Math.tanh(tR[i] * (1 + grit)) : tR[i]) * g;
+    }
+    const L = S.zero(), R = S.zero();
+    this.bal.addK2(tL, tR, p.pan ?? 0, 1, L, R);
+    outAll(B, L, R, p.rev ?? 0.65, p.dly ?? 0.12, this.send);
+    if (this.env.done) this.done = true;
+  }
+}
+
+// ── \sub: deep hydrophone ocean swell (tide surges, barren depth, seasonal turns) ──
+export class Sub extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const { atk = 1.8, sus = 1.6, rel = 3.6 } = p;
+    this.env = new EnvGen({ levels: [0, 1, 0.75, 0], times: [atk, sus, rel], curves: [2, -1, -3] }, this.kr);
+    this.o1 = new SinOsc(this.sr); this.o2 = new SinOsc(this.sr);
+    this.lp = new LPF(this.sr); this.envA = new KtoA(0); this.first = true;
+  }
+  render(B, S) {
+    const p = this.p, freq = p.freq ?? 55, bright = p.bright ?? 0.25, amp = p.amp ?? 0.1;
+    const e = this.env.kr();
+    if (this.first) { this.envA.prev = e; this.first = false; }
+    const a = S.get(), b = S.get(), t = S.get(), k = S.get();
+    this.o1.kk(f32(freq), a); this.o2.kk(f32(freq * 2), b);
+    for (let i = 0; i < BS; i++) a[i] = a[i] + b[i] * 0.22 * bright;
+    this.lp.ar(a, Math.min(freq * 4, 420), t);
+    this.envA.fill(e, k);
+    for (let i = 0; i < BS; i++) t[i] *= k[i] * amp;
+    outAll(B, t, t, p.rev ?? 0.25, 0, this.send);
+    if (this.env.done) this.done = true;
+  }
+}
+
 // ── the engine: voices → delay → reverb → master, block by block ─────────────
 const FADE_BLOCKS = 8; // a shed note fades out over 8 blocks (about 11 ms)
-const DEFS = { cplx: Cplx, swell: Swell, glass: Glass, breath: Breath, tine: Tine, pluck: PluckV, wood: Wood, bite: Bite, drop: Drop, tick: Tick, glint: Glint, rustle: Rustle, sea: Sea, drone: Drone, piano: Piano, strings: Strings, vibe: Vibe, swarm: Swarm, wave: Wave, air: Air };
+const DEFS = { cplx: Cplx, swell: Swell, glass: Glass, breath: Breath, tine: Tine, pluck: PluckV, wood: Wood, bite: Bite, drop: Drop, tick: Tick, glint: Glint, rustle: Rustle, sea: Sea, drone: Drone, piano: Piano, strings: Strings, vibe: Vibe, swarm: Swarm, wave: Wave, air: Air, pop: Pop, chime: Chime, bell: Bell, halo: Halo, sub: Sub, wake: Wake, crumble: Crumble, undercurrent: Undercurrent };
 
 export class Engine {
   constructor(sr, { seed = 1, noiseOff = false, master = {} } = {}) {

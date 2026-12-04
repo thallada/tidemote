@@ -386,7 +386,7 @@ class Engine {
     this.onWatch = null;
     b.mind = d.createBuffer({ size: MIND_BYTES, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.mindStage = [0, 1].map(() => ({ buf: d.createBuffer({ size: MIND_BYTES, usage: U.COPY_DST | U.MAP_READ }), busy: false }));
-    b.listenU = d.createBuffer({ size: 112, usage: U.UNIFORM | U.COPY_DST });
+    b.listenU = d.createBuffer({ size: 128, usage: U.UNIFORM | U.COPY_DST });
     b.listen = d.createBuffer({ size: LISTEN_BYTES, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     this.listenStage = [0, 1, 2].map(() => ({ buf: d.createBuffer({ size: LISTEN_BYTES, usage: U.COPY_DST | U.MAP_READ }), busy: false }));
     // The soundtrack's ears (see LISTEN_WGSL). Off until the page sets { every, keep[8], vscale }.
@@ -3069,12 +3069,13 @@ class Engine {
     const view = { x: cam.x, y: cam.y, hx: W > 0 ? W / (2 * ppu) : this.grid[0], hy: H > 0 ? H / (2 * ppu) : this.grid[1] };
     const window = this.simTime - this._listenSim;
     this._listenSim = this.simTime;
-    const u = new ArrayBuffer(112), f = new Float32Array(u), w = new Uint32Array(u);
+    const u = new ArrayBuffer(128), f = new Float32Array(u), w = new Uint32Array(u);
     f[0] = view.x; f[1] = view.y; f[2] = view.hx; f[3] = view.hy; f[4] = this.grid[0]; f[5] = this.grid[1];
     w[6] = this.count; w[7] = (Math.random() * 4294967295) >>> 0;
     f[8] = this._clock().t; f[9] = window; f[10] = L.vscale || 1; w[11] = L.selKind ?? 0xffffffff;
-    for (let t = 0; t < 9; t++) f[12 + t] = L.keep ? L.keep[t] : t === 8 ? 0.05 : 1;
-    f[24] = 0.5 * this._listenDt;
+    for (let t = 0; t < 16; t++) f[12 + t] = L.keep ? L.keep[t] : t === 15 ? 0.05 : 1;
+    f[28] = 0.5 * this._listenDt;
+    f[29] = this.level ?? 1;
     this._listenDt = this.dt;
     this.device.queue.writeBuffer(b.listenU, 0, u);
     this._clear(enc, b.listen, 0, LISTEN_HEAD * 4);
@@ -3094,12 +3095,17 @@ class Engine {
       st.buf.unmap();
       st.busy = false;
       if (generation !== this.worldGeneration || !this.onListen) return;
-      const n = Math.min(u[21], LISTEN_CAP);
+      const n = Math.min(u[35], LISTEN_CAP);
       this.onListen({
         simTime: job.simTime, window: job.window, view: job.view,
-        inView: u.subarray(0, 8), outView: u.subarray(8, 16),
-        living: u[16], speed: u[17] / 1000 / Math.max(1, u[16]), livingAll: u[18], speedAll: u[19] / 1000 / Math.max(1, u[18]),
-        particles: u[20], found: u[21],
+        inView: u.subarray(0, 15), outView: u.subarray(15, 30),
+        living: u[30], speed: u[31] / 1000 / Math.max(1, u[30]), livingAll: u[32], speedAll: u[33] / 1000 / Math.max(1, u[32]),
+        particles: u[34], found: u[35],
+        viewStats: {
+          cysts: u[36], torpid: u[37], hot: u[38], basking: u[39], bonded: u[40],
+          stone: u[41], jelly: u[42], ice: u[43],
+          full: u[44] / 100 / Math.max(1, u[39]), husks: u[45], silt: u[46], framboids: u[47],
+        },
         records: u.subarray(LISTEN_HEAD, LISTEN_HEAD + LISTEN_REC * n), f32: new Float32Array(u.buffer, LISTEN_HEAD * 4, LISTEN_REC * n),
       });
     }).catch(() => { st.busy = false; });

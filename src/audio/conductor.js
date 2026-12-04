@@ -1,7 +1,8 @@
 // The conductor keeps the soundtrack's time and harmony: the pulse (following the simulation's
-// speed), the climate era's mode and root, the pivot, the sea, the waves and the drone. The field
-// mix (field.js) schedules the cells' notes on it and the score (score.js) the long form. Runs
-// inside the AudioWorklet; times are in seconds of audio rendered.
+// speed), the climate era's mode and root, the pivot, the sea, the waves, the drone, seasonal &
+// tidal breath, weather textures (rain, frost, drought) and view-responsive acoustic atmospheres
+// (dormant stasis vs sunlit basking vs barren vastness). Runs inside the AudioWorklet; times are
+// in seconds of audio rendered.
 
 import { BS, midicps } from './ugens.js';
 import { Field } from './field.js';
@@ -14,34 +15,37 @@ export const STEP = 0.18; // one sixteenth: tidemote's soundtrack pulse
 const MSG_LAYER = { listen: 'cells', slots: 'cells', hand: 'tools', reset: 'water', open: 'water' };
 
 export const MODES = {
-  lydian: [[0, 2, 4, 6, 7, 9, 11], [0, 0, -2, -3]],
-  dorian: [[0, 2, 3, 5, 7, 9, 10], [0, 0, -1, -4]],
-  aeolian: [[0, 2, 3, 5, 7, 8, 10], [0, 0, -2, -1]],
+  lydian:     [[0, 2, 4, 6, 7, 9, 11], [0, 0, -2, -3]],
+  dorian:     [[0, 2, 3, 5, 7, 9, 10], [0, 0, -1, -4]],
+  aeolian:    [[0, 2, 3, 5, 7, 8, 10], [0, 0, -2, -1]],
   mixolydian: [[0, 2, 4, 5, 7, 9, 10], [0, 0, -1, -4]],
-  phrygian: [[0, 1, 3, 5, 7, 8, 10], [0, 0, 1, -2]],
-  penta: [[0, 2, 4, 7, 9], [0, 0, -1, 1]],
-  ionian: [[0, 2, 4, 5, 7, 9, 11], [0, 0, 3, -2]],
-  lyddom: [[0, 2, 4, 6, 7, 9, 10], [0, 0, 1, 0]],
+  phrygian:   [[0, 1, 3, 5, 7, 8, 10], [0, 0, 1, -2]],
+  penta:      [[0, 2, 4, 7, 9],        [0, 0, -1, 1]],
+  ionian:     [[0, 2, 4, 5, 7, 9, 11], [0, 0, 3, -2]],
+  lyddom:     [[0, 2, 4, 6, 7, 9, 10], [0, 0, 1, 0]],
+  minpenta:   [[0, 3, 5, 7, 10],       [0, 0, -1, 2]],
+  sus:        [[0, 2, 5, 7, 9],        [0, 0, 1, -2]],
+  maj6:       [[0, 2, 4, 7, 9, 11],    [0, 0, -2, -1]],
 };
-// what an era's name says of it (eras.js eraTheme), in music: its tone sets the mode, its theme the effects
-const MODE_OF = { warm: 'ionian', cold: 'lyddom', bright: 'lydian', dim: 'aeolian', low: 'phrygian', flood: 'mixolydian', calm: 'penta', shift: 'dorian',
-  bloom: 'mixolydian', lean: 'aeolian', hunt: 'phrygian', graze: 'dorian', scavenge: 'phrygian', radiate: 'lyddom', recover: 'ionian', reign: 'dorian' };
+const MODE_OF = {
+  warm: 'ionian', cold: 'lyddom', bright: 'lydian', dim: 'aeolian', low: 'phrygian',
+  flood: 'mixolydian', calm: 'penta', shift: 'dorian', bloom: 'maj6', lean: 'minpenta',
+  hunt: 'phrygian', graze: 'dorian', scavenge: 'phrygian', radiate: 'lyddom',
+  recover: 'sus', reign: 'dorian',
+};
 const FX_OF = {
-  bright: { glint: 1.8, bright: 1.25 }, cold: { glint: 1.4, dens: 0.8 }, flood: { tide: 1.4 }, shift: { dens: 0.85, gyre: 2 }, calm: { dens: 0.65 },
-  hunt: { dens: 1.25 }, dim: { bright: 0.6, sea: 1.5 }, bloom: { bloom: 1.3 }, recover: { bloom: 1.15, dens: 0.85 }, low: { shift: 5 },
-  radiate: { gyre: 3 }, lean: { level: 0.7, dens: 0.6 }, scavenge: { bright: 0.8, dens: 0.9 }, warm: { bloom: 1.1, dens: 1.1 },
+  bright: { glint: 1.8, bright: 1.25 }, cold: { glint: 1.4, dens: 0.8 }, flood: { tide: 1.4 },
+  shift: { dens: 0.85, gyre: 2 }, calm: { dens: 0.65 }, hunt: { dens: 1.25 },
+  dim: { bright: 0.6, sea: 1.5 }, bloom: { bloom: 1.3 }, recover: { bloom: 1.15, dens: 0.85 },
+  low: { shift: 5 }, radiate: { gyre: 3 }, lean: { level: 0.7, dens: 0.6 },
+  scavenge: { bright: 0.8, dens: 0.9 }, warm: { bloom: 1.1, dens: 1.1 },
 };
-const ROOTS = [45, 47, 48, 50, 52, 53];
-// the keys a world may open in: open, unhurried modes (never the darkest)
-const OPEN_MODES = ['lydian', 'dorian', 'mixolydian', 'penta', 'ionian', 'aeolian', 'lyddom'];
+// all 12 chromatic keys across a warm baritone register so worlds and eras never feel stuck in one key
+const ROOTS = [43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54];
+const OPEN_MODES = ['lydian', 'dorian', 'mixolydian', 'penta', 'ionian', 'aeolian', 'lyddom', 'minpenta', 'sus', 'maj6'];
 export const hashStr = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
-// a choice that is the same for one world and one name, and differs between worlds (ws: the world's seed)
 export const worldHash = (name, ws = 0) => hashStr(`${name}#${ws >>> 0}`);
 
-// An era's music: what its name says of it sets the mode (its tone) and the effects (its theme), and the
-// world's seed (ws) with the name picks the key, so an era sounds like its name but not the same in every
-// world. A world opens (The First Tides) in a key and mode of its own; a stage coined from a name, in an open
-// mode its name picks.
 export function eraMusic(name, prevRoot, ws = 0) {
   const th = eraTheme(name);
   if (!th) {
@@ -52,9 +56,6 @@ export function eraMusic(name, prevRoot, ws = 0) {
   return { name, mode: MODE_OF[th.tone] || OPEN_MODES[(h >>> 8) % OPEN_MODES.length], root: roots[h % roots.length], fx: FX_OF[th.theme] || {} };
 }
 
-// Scale degree → MIDI note, as SuperCollider's degreeToKey: a fractional degree carries an
-// accidental of ten times its distance from the nearest degree (2.1 is the third degree raised a
-// semitone, 2.9 the fourth lowered one).
 export const d2m = (deg, root, scale) => {
   const sd = Math.round(deg), acc = Math.round((deg - sd) * 10 * 1e6) / 1e6;
   const n = scale.length, o = Math.floor(sd / n);
@@ -62,19 +63,14 @@ export const d2m = (deg, root, scale) => {
 };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
-
-// One note of a species voice: the synth parameters for its material.
-// o: { light, td (tide), dim (distance darkening), wet(r) (distance reverb), k, rr, warm }.
-// warm (-1 cold .. 1 warm water, 0 neutral): cold rings longer and clearer, warm is duller and quicker.
 export function noteParams(v, midi, dur, amp, o) {
-  const { light, td, dim, wet, k, rr } = o, warm = o.warm || 0;
+  const { light, td, dim, wet, rr } = o, warm = o.warm || 0;
   const ring = warm < 0 ? 1 - 0.4 * warm : 1 - 0.1 * warm;
   let p;
   switch (v.mat) {
     case 'cplx': p = { freq: midicps(midi), amp: amp * rr(0.7, 1), ratio: v.ratio, index: v.index * (0.5 + td), fold: v.fold * (0.6 + 0.6 * light),
       dec: (0.12 + 0.25 * v.dec) * (dur > 0.3 ? 1.5 : 1), bright: v.bright * (0.4 + 0.6 * light) * dim, rev: wet(0.22), dly: 0.12 }; break;
     case 'tine': p = { freq: midicps(midi), amp: amp * rr(0.7, 1), dec: (0.8 + v.dec) * ring, bright: v.bright * dim, rev: wet(0.28), dly: 0.14 }; break;
-    // the swell's bloom is long, bright and folded: it sits lower and darker than the rest, or it drowns them out
     case 'swell': p = { freq: midicps(midi), amp: amp * 0.7, ratio: v.ratio, index: v.index * 0.7, fold: v.fold * 0.6, atk: dur * 0.45, hold: dur * 0.5, rel: dur * 2,
       bright: Math.min(0.6, v.bright * (0.25 + 0.5 * light)) * dim, rev: wet(0.35), dly: 0.06 }; break;
     case 'breath': p = { freq: midicps(midi), amp, atk: dur * 0.5, sus: dur * 0.4, rel: dur * 1.5, bright: v.bright * 0.6 * dim, glide: [0, 0.03, -0.03][Math.min(2, Math.floor(rr(0, 3)))], rev: wet(0.4), dly: 0.08 }; break;
@@ -96,29 +92,31 @@ export class Conductor {
     this.rnd = mulberry32(seed >>> 0);
     this.time = 0; this.stepN = 0; this.nextStep = 0.1;
     this.tempo = 1; this.step = STEP; this.slow = STEP;
-    this.ws = seed >>> 0; // the world's seed: keys its opening and colors its eras (a message from the page sets it)
-    this.lapse = false; // the page is running a new world's first minutes at Max (the warm-up)
+    this.ws = seed >>> 0;
+    this.lapse = false;
     this.field = new Field(this);
-    this.hand = new HandSound(this); // the viewer's tools heard
-    this.post = null; // messages back to the page (the worklet sets this)
+    this.hand = new HandSound(this);
+    this.post = null;
     this.queue = [];
-    this.world = { light: 0.6, tide: 0.5, warm: 0 };
-    this.warm = 0; // the water's warmth, eased over a few bars (world.warm)
-    this.hallUntil = 0; // an overture's long reverb rings until then (Score.overture)
+    this.world = { light: 0.6, tide: 0.5, tideAmp: 0.6, season: 0.55, seasonSlope: 0, warm: 0, rain: 0, frost: 0, freezing: 0, level: 1, parch: 0 };
+    this.warm = 0;
+    this.hallUntil = 0;
     this.nodeN = 0;
     this.setEra(eraMusic('The First Tides', null, this.ws), true);
     this.score = new Score(this);
     engine.master.p.gain = 1.6;
-    // the layer what is scheduled now belongs to (Engine.groups: the viewer's mix), set where each part is run
     this.grp = 'water';
     this.sea = this.swap(0, 'sea', this.seaChord(this.root), 0);
     this.drone = this.swap(0, 'drone', { amp: 0, note: this.root - 12 }, 0);
+    this.under = this.swap(0, 'undercurrent', { note: this.root }, 0);
     this.grp = null;
     engine.spawn('swarm', { grp: 'cells' }, 'swarm');
     this.nextWave = 2;
+    this.nextAtmos = 6;
+    this.lastSeasonCue = -1e9;
+    this.prevSlope = 0;
   }
   seaChord(r) { return { amp: 0.09, surf: 0.45, sing: 1.3, f1: r - 12, f2: r, f3: r + 7, f4: r + 14, f5: r + 19 }; }
-  // A persistent node changes pitch by fading a new one in over the old (never a glide).
   swap(t, def, params, fadeTime, old = null) {
     const id = def + ++this.nodeN;
     this.at(t, def, { ...params, fade: fadeTime ? 0 : 1, fadeTime }, id);
@@ -126,9 +124,6 @@ export class Conductor {
     if (old) { this.setAt(t, old, { fade: 0, fadeTime }); this.queue.push({ t: t + fadeTime * 1.2, free: old }); }
     return id;
   }
-  // The music follows the simulation's speed. The pulse (step: the cells, the harmony) quickens with
-  // it; the score (on `slow`) by only the square root, so sped-up time is heard in the cells' quick
-  // songs while the score stays a score, neither a blur nor a bell ringing over and over.
   setTempo(tf) { if (tf > 0 && Math.abs(tf - this.tempo) > 1e-3) { this.tempo = tf; this.step = STEP / tf; this.slow = tf > 1 ? STEP / Math.sqrt(tf) : this.step; } }
 
   setEra(era, now = false) {
@@ -140,9 +135,7 @@ export class Conductor {
     }
   }
 
-  // ── messages from the page ─────────────────────────────────────────────────
   message(m) {
-    // (what a message schedules is the cells', the hand's, or a new key's sea; a song played alone is in no layer)
     this.grp = MSG_LAYER[m.type] ?? null;
     if (m.type === 'world') Object.assign(this.world, m.world);
     else if (m.type === 'listen') this.field.listen(m);
@@ -156,37 +149,33 @@ export class Conductor {
     else if (m.type === 'mix') { Object.assign(this.eng.groupTo, m.groups); this.eng.set('fdn', m.fdn); this.eng.set('master', m.master); }
     else if (m.type === 'reset') {
       this.field.slots.clear(); this.pendingEra = null; this.switchAt = null; this.pendingOpen = false; this.lapse = false;
-      // (the old world's notes still to come are dropped: its overture, a bridge, the cells' songs; its sea's and
-      // drone's fades and frees stay, and the reverb and the echo are set afresh, by the next bar and the new era)
       this.queue = this.queue.filter((q) => (q.def ? q.id != null : q.free || (q.set !== 'fdn' && q.set !== 'ping')));
       this.fdnDecay = this.fdnDamp = null; this.hallUntil = 0;
+      this.lastSeasonCue = -1e9; this.prevSlope = 0;
+      this.eng.set(this.under, { husks: 0, empty: 0, silt: 0, reef: 0, vent: 0, ice: 0, shade: 0, colony: 0 });
       this.score.reset();
       this.rekey(m.seed ?? this.ws, m.era);
     }
     this.grp = null;
   }
-  // a world (its seed), in an era (a loaded world's, or its opening): its key, its ensemble, its sea
   rekey(seed, era) {
     this.ws = seed >>> 0;
     this.setEra(eraMusic(era || 'The First Tides', null, this.ws), true); this.score.played = []; this.score.setEra(this.era);
-    // (crossfaded over 10 s, unless nothing has been heard yet: a card's song clip, a soundtrack just started)
     this.sea = this.swap(this.time, 'sea', this.seaChord(this.root), this.time > 0 ? 10 : 0, this.sea);
+    this.under = this.swap(this.time, 'undercurrent', { note: this.root }, this.time > 0 ? 10 : 0, this.under);
     this.droneNote = null;
   }
 
-  // ── scheduling ─────────────────────────────────────────────────────────────
   at(t, def, params, id) {
     if (this.grp && params && params.grp == null) params = { ...params, grp: this.grp };
     this.queue.push({ t, def, params, id }); this.unsorted = true;
   }
   setAt(t, id, params) { this.queue.push({ t, set: id, params }); this.unsorted = true; }
-  // a whole song stops: its notes not yet begun are dropped and those sounding fade (Field.phrase)
   stopSolo() {
     this.queue = this.queue.filter((q) => !(q.params && q.params.solo));
     for (const v of this.eng.voices) if (v.p.solo) this.eng.release(v);
   }
 
-  // render one 64-sample block
   render(outL, outR) {
     const t1 = this.time + BS / this.sr;
     while (this.nextStep < t1 + this.step) { if (this.stepN % 16 === 0) this.bar(this.nextStep); this.nextStep += this.step; this.stepN++; }
@@ -204,48 +193,169 @@ export class Conductor {
     this.time = t1;
   }
 
-  // once per bar: climate, harmony, the sea, the waves, the drone and the score
+  // once per bar: climate, harmony, the sea, waves, weather, view atmosphere, drone and score
   bar(ts) {
-    const W = this.world;
+    const W = this.world, sc = this.field.scene;
     this.grp = 'music';
-    if (this.pendingEra) { // the currents churn: a bridge to the new key
+    if (this.pendingEra) {
       const nx = eraMusic(this.pendingEra, this.era.root, this.ws);
       this.pendingEra = null;
-      this.nextEra = nx; this.switchAt = ts + 45; this.fdnDecay = null; // the bridge takes the reverb
+      this.nextEra = nx; this.switchAt = ts + 45; this.fdnDecay = null;
       this.score.bridge(ts, nx, nx.root + (nx.fx.shift || 0), MODES[nx.mode][0], this.switchAt);
     }
-    // a new world opens with its era's song, unless an era change is already under way
     if (this.pendingOpen) { this.pendingOpen = false; if (this.switchAt == null) this.score.overture(ts); }
     if (this.switchAt != null && ts >= this.switchAt) {
       this.setEra(this.nextEra, true); this.switchAt = null;
-      this.grp = 'water'; this.sea = this.swap(ts, 'sea', this.seaChord(this.root), 12, this.sea);
+      this.grp = 'water';
+      this.sea = this.swap(ts, 'sea', this.seaChord(this.root), 12, this.sea);
+      this.under = this.swap(ts, 'undercurrent', { note: this.root }, 10, this.under);
       this.grp = 'music'; this.score.arrive(ts, this.era);
     }
     const bar = Math.round(this.stepN / 16);
     if (bar % 12 === 0) this.pivot = this.pivots[(bar / 12) % this.pivots.length | 0];
     const fx = this.era.fx, lvl = fx.level || 1;
-    // the water: cold is a clear, long-ringing hall; warm is close, humid air (the bridge's long
-    // reverb wins while it plays, and an overture's hall while it rings)
+
+    // acoustic room (FDN reverb) follows water temperature, dormancy, ice, barren space & drought
     this.warm += ((W.warm || 0) - this.warm) * 0.25;
+    const dry = clamp((1 - (W.level ?? 1)) * 2.5 + (W.parch || 0) * 0.5, 0, 1);
+    const icy = clamp((W.frost || 0) + sc.ice * 0.8, 0, 1);
     if (this.switchAt == null && !(ts < this.hallUntil)) {
-      const w = this.warm, damp = Math.round(w < 0 ? 5000 - 2000 * w : 5000 - 1500 * w), decay = Math.round((w < 0 ? 9 - 2 * w : 9 - w) * 10) / 10;
+      const w = this.warm;
+      let damp = w < 0 ? 5000 - 2000 * w : 5000 - 1500 * w;
+      let decay = w < 0 ? 9 - 2 * w : 9 - w;
+      // dormant/barren/icy views open a deeper, more suspended space; basking warms & brightens; drought tightens
+      decay += 2.2 * sc.dormant + 1.8 * icy + 1.4 * sc.barren - 3.2 * dry;
+      damp += 1200 * sc.basking + 1400 * icy - 1400 * sc.dormant - 900 * sc.shade - 800 * dry;
+      damp = Math.round(clamp(damp, 1800, 9000));
+      decay = Math.round(clamp(decay, 4.2, 15) * 10) / 10;
       if (damp !== this.fdnDamp || decay !== this.fdnDecay) { this.setAt(ts, 'fdn', { damp, decay }); this.fdnDamp = damp; this.fdnDecay = decay; }
     }
-    const light = clamp(W.light * (fx.bright || 1), 0, 1.2), td = clamp(W.tide * (fx.tide || 1), 0, 1);
-    const seaDim = 1 - 0.45 * this.field.z; // zoomed in, the open water steps back
+
+    const light = clamp(W.light * (fx.bright || 1), 0, 1.2);
+    const td = clamp(W.tide * (fx.tide || 1), 0, 1);
+    const tideAmp = clamp(W.tideAmp ?? td, 0, 1);
+    const season = clamp(W.season ?? 0.55, 0.1, 1);
+    const slope = clamp(W.seasonSlope ?? 0, -1, 1);
+    const seaDim = 1 - 0.45 * this.field.z;
+    const rain = clamp(W.rain || 0, 0, 1);
+
     this.grp = 'water';
-    this.setAt(ts, this.sea, { tide: td, light, amp: 0.09 * (fx.sea || 1) * lvl * seaDim });
+    // sea responds to tide strength, seasonal warmth, basking light, dormancy, rain & drought
+    const seaLight = clamp(light * (0.8 + 0.35 * sc.basking - 0.3 * sc.dormant - 0.25 * sc.shade), 0.08, 1.3);
+    const seaSing = clamp(1.25 + 0.45 * sc.basking + 0.25 * sc.dormant - 0.45 * dry, 0.4, 2.0);
+    const swellRate = 0.048 + 0.055 * Math.max(td, tideAmp) + 0.03 * rain;
+    this.setAt(ts, this.sea, { tide: td, light: seaLight, sing: seaSing, swellRate, amp: 0.09 * (fx.sea || 1) * lvl * seaDim * (1 - 0.45 * dry) });
+
     const note = d2m(this.pivot, this.root, this.scale) - 12;
-    if (note !== this.droneNote) { this.drone = this.swap(ts, 'drone', { amp: 0.048 * lvl * seaDim, note, light }, 6, this.drone); this.droneNote = note; }
-    this.setAt(ts, this.drone, { light, amp: 0.048 * lvl * seaDim });
-    // waves wash in now and then, more often and stronger with the tide; heard best from afar
+    const droneAmp = 0.048 * lvl * seaDim * (0.75 + 0.35 * season + 0.25 * sc.barren - 0.2 * dry);
+    if (note !== this.droneNote) { this.drone = this.swap(ts, 'drone', { amp: droneAmp, note, light: seaLight }, 6, this.drone); this.droneNote = note; }
+    this.setAt(ts, this.drone, { light: seaLight, amp: droneAmp });
+    this.setAt(ts, this.under, { amp: lvl * (1 - 0.35 * dry) });
+
+    // ocean waves & deep hydrophone tide swells: frequency, brightness and sub depth follow tide strength
     if (ts >= this.nextWave) {
       const far = 1 - this.field.z, dur = 5 + 4 * this.rnd();
-      this.at(ts + this.rnd() * 16 * this.step, 'wave', { amp: 0.32 * lvl * (0.35 + 0.65 * far) * (0.5 + 0.5 * td), dur, bright: 0.3 + 0.4 * clamp(light, 0, 1), pan: (this.rnd() - 0.5) * 1.4, rev: 0.45 });
-      this.nextWave = ts + dur * 0.6 + (14 - 9 * td) * (0.5 + this.rnd());
+      const waveAmp = 0.32 * lvl * (0.35 + 0.65 * far) * (0.4 + 0.55 * td + 0.35 * rain) * (1 - 0.7 * dry);
+      if (waveAmp > 0.03) {
+        const pan = (this.rnd() - 0.5) * 1.4;
+        const wt = ts + this.rnd() * 16 * this.step;
+        this.at(wt, 'wave', { amp: waveAmp, dur, bright: 0.28 + 0.38 * clamp(seaLight, 0, 1) + 0.2 * rain, pan, rev: 0.45 });
+        // strong tide crests carry a deep velvety hydrophone sub-swell
+        if (tideAmp > 0.52 && dry < 0.4 && this.rnd() < 0.45 + 0.35 * tideAmp) {
+          this.at(wt + dur * 0.15, 'sub', { freq: midicps(d2m(this.pivot, this.root, this.scale) - 12), amp: 0.09 * lvl * (0.4 + 0.6 * far) * tideAmp, atk: dur * 0.4, sus: dur * 0.25, rel: dur * 0.55, bright: 0.25 * seaLight, rev: 0.3 });
+        }
+      }
+      this.nextWave = ts + dur * 0.6 + (14 - 8.5 * Math.max(td, rain)) * (0.5 + this.rnd());
     }
+
+    // continuous rain texture during a storm or drought refill: delicate stereo micro-patter
+    if (rain > 0.08 && this.switchAt == null) {
+      const nDrops = Math.min(4, Math.ceil(rain * 3.5));
+      for (let i = 0; i < nDrops; i++) {
+        const dt = this.rnd() * 16 * this.step;
+        const pan = (this.rnd() - 0.5) * 1.7;
+        const f = 900 + 2400 * this.rnd();
+        this.at(ts + dt, 'rustle', { f0: f, f1: f * 0.72, rq: 0.45, atk: 0.008, dec: 0.06 + 0.08 * this.rnd(), amp: 0.022 * rain * lvl, pan, rev: 0.5, dly: 0.1 });
+      }
+    }
+
+    // view-responsive & weather ecological atmosphere (distinct sonic worlds for basking vs dormant vs ice vs hot vs barren)
+    if (ts >= this.nextAtmos && this.switchAt == null) {
+      this.grp = 'music';
+      this.atmosphere(ts, lvl, seaLight, season, slope, icy, dry);
+      this.nextAtmos = ts + (8 + 8 * this.rnd()) * this.step / STEP;
+    }
+
+    // subtle seasonal turning cues (winter -> spring rise, or summer zenith)
+    if (this.switchAt == null && ts - this.lastSeasonCue > 120) {
+      if (this.prevSlope <= 0 && slope > 0.05 && season < 0.45) {
+        // winter turning toward spring: gentle rising fifth harmonic bloom
+        this.grp = 'music';
+        const m0 = d2m(this.pivot, this.root, this.scale) + 12, m5 = d2m(this.pivot + 4, this.root, this.scale) + 12;
+        this.at(ts + 0.5, 'halo', { freq: midicps(m0), amp: 0.055 * lvl, atk: 3.5, sus: 2, rel: 5.5, bright: 0.5, grit: 0.12, pan: -0.35, rev: 0.7 });
+        this.at(ts + 1.8, 'chime', { freq: midicps(m5 + 12), amp: 0.05 * lvl, dec: 3.6, bright: 0.65, mineral: 0.08, pan: 0.35, rev: 0.7, dly: 0.28 });
+        this.lastSeasonCue = ts;
+      } else if (this.prevSlope >= 0 && slope < -0.05 && season > 0.85) {
+        // high summer cresting toward autumn: warm deep resonant breath
+        this.grp = 'music';
+        const m0 = d2m(this.pivot, this.root, this.scale);
+        this.at(ts + 0.4, 'sub', { freq: midicps(m0 - 12), amp: 0.08 * lvl, atk: 3, sus: 2.5, rel: 5, bright: 0.25, rev: 0.35 });
+        this.at(ts + 1.1, 'halo', { freq: midicps(m0 + 7), amp: 0.05 * lvl, atk: 3, sus: 2.5, rel: 6, bright: 0.6, grit: 0.2, pan: 0.2, rev: 0.7 });
+        this.lastSeasonCue = ts;
+      }
+    }
+    this.prevSlope = slope;
+
     this.grp = 'music';
     this.score.bar(ts, bar);
     this.grp = null;
+  }
+
+  // View- and weather-specific ambient coloration so basking, dormancy, frost, heat stress,
+  // reefs and barren expanses each carry a genuinely different emotional timbre.
+  atmosphere(ts, lvl, light, season, slope, icy, dry) {
+    const sc = this.field.scene, L = lvl * (0.55 + 0.45 * (1 - 0.4 * this.field.z));
+    const degs = [0, 2, 4, 7, 9];
+    // 1. Lively sunlit basking cells: luminous harmonic solar veil + delicate high overtones (CBL / Helios)
+    if (sc.basking > 0.32 && sc.dormant < 0.45) {
+      const k = clamp((sc.basking - 0.25) / 0.6, 0, 1);
+      const d = degs[Math.floor(this.rnd() * degs.length)];
+      const m = d2m(this.pivot + d, this.root, this.scale) + 12;
+      this.at(ts + this.rnd() * 1.5, 'halo', { freq: midicps(m), amp: 0.048 * L * k, atk: 3.2, sus: 2.4, rel: 5.5, bright: 0.6 + 0.35 * light, grit: 0.14, pan: (this.rnd() - 0.5) * 1.0, rev: 0.7, dly: 0.14 });
+      if (this.rnd() < 0.55 * k) {
+        const mc = d2m(this.pivot + degs[(d + 2) % degs.length], this.root, this.scale) + 24;
+        this.at(ts + 0.8 + this.rnd() * 2, 'chime', { freq: midicps(mc), amp: 0.036 * L * k, dec: 2.8, bright: 0.75, mineral: 0.06, pan: (this.rnd() - 0.5) * 1.2, rev: 0.65, dly: 0.25 });
+      }
+    }
+    // 2. Dormant / encysted view: suspended glassy stillness — hollow crystalline fifths, muted warmth (Biosphere / Eno)
+    if (sc.dormant > 0.28) {
+      const k = clamp((sc.dormant - 0.2) / 0.6, 0, 1);
+      const d = [0, 4, 7][Math.floor(this.rnd() * 3)];
+      const m = d2m(this.pivot + d, this.root, this.scale) + 24;
+      this.at(ts + this.rnd() * 2, 'glass', { freq: midicps(Math.min(m, 92)), amp: 0.042 * L * k, atk: 3.0, sus: 2.8, rel: 6.5, bright: 0.28, pan: (this.rnd() - 0.5) * 1.2, rev: 0.82, dly: 0.18 });
+    }
+    // 3. Frost & ice: crystalline vitreous glints (Biosphere Hyperborea)
+    if (icy > 0.15) {
+      const k = clamp(icy, 0, 1);
+      const m = d2m(this.pivot + [0, 4, 6, 7][Math.floor(this.rnd() * 4)], this.root, this.scale) + 24;
+      this.at(ts + this.rnd() * 2, 'chime', { freq: midicps(Math.min(m, 96)), amp: 0.042 * L * k, dec: 3.2, bright: 0.85, mineral: 0.36, pan: (this.rnd() - 0.5) * 1.4, rev: 0.78, dly: 0.3 });
+    }
+    // 4. Heat stress / scalding disruption: frayed harmonic shimmer (Tim Hecker controlled chaos)
+    if (sc.hot > 0.18 || this.field.recentDrama > 0.55) {
+      const k = clamp(Math.max(sc.hot * 1.3, (this.field.recentDrama - 0.4) * 0.9), 0, 1);
+      const d = [1, 3, 5, 6][Math.floor(this.rnd() * 4)];
+      const m = d2m(this.pivot + d, this.root, this.scale) + 12;
+      this.at(ts + this.rnd() * 1.2, 'halo', { freq: midicps(m), amp: 0.046 * L * k, atk: 2.4, sus: 1.8, rel: 4.5, bright: 0.55, grit: 0.65 + 0.3 * k, pan: (this.rnd() - 0.5) * 1.1, rev: 0.72, dly: 0.2 });
+    }
+    // 5. Barren vast water: meditative deep hydrophone sub-resonance (loscil / Deepchord)
+    if (sc.barren > 0.65 && dry < 0.5 && this.rnd() < 0.5) {
+      const m = d2m(this.pivot + (this.rnd() < 0.6 ? 0 : 4), this.root, this.scale) - 12;
+      this.at(ts + this.rnd() * 1.5, 'sub', { freq: midicps(m), amp: 0.075 * L * sc.barren, atk: 3.5, sus: 2.5, rel: 5.5, bright: 0.18, rev: 0.45 });
+    }
+    // 6. Stone reef presence: occasional quiet mineral resonance
+    if (sc.reef > 0.25 && this.rnd() < 0.4 * sc.reef) {
+      const m = d2m(this.pivot + [0, 2, 4][Math.floor(this.rnd() * 3)], this.root, this.scale) + 12;
+      this.at(ts + this.rnd() * 2, 'chime', { freq: midicps(m), amp: 0.032 * L * sc.reef, dec: 2.2, bright: 0.42, mineral: 0.85, pan: (this.rnd() - 0.5) * 1.0, rev: 0.55, dly: 0.18 });
+    }
   }
 }

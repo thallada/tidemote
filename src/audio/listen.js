@@ -3,14 +3,20 @@
 // words per record: LISTEN_REC in shaders.js (not imported: this module runs in the audio thread)
 export const LISTEN_REC = 6;
 
+const TYPES = [
+  'birth', 'mutation', 'spark', 'starved', 'old', 'killed', 'eaten', 'woke',
+  'jelly', 'grazed', 'scalded', 'froze', 'dried', 'calcified', 'cyst', 'alive',
+];
+
 export const LISTEN = {
-  stride: 9, // floats per decoded event (decodeRecords)
-  // ('woke': a cell woken from a cyst, in the place of 'charged', which the tide's glint used to fill)
-  types: ['birth', 'mutation', 'spark', 'starved', 'old', 'killed', 'eaten', 'woke', 'alive'],
-  index: { birth: 0, mutation: 1, spark: 2, starved: 3, old: 4, killed: 5, eaten: 6, woke: 7, alive: 8 },
-  // how many of each type per second the scan reports at most (it samples down to this); 'alive'
-  // is a sample of the living cells in view
-  target: [14, 1e3, 1e3, 4, 4, 6, 12, 6, 60],
+  stride: 11, // floats per decoded event: type, slot, x, y, age, speed, hue, idb, role, vx, vy
+  events: TYPES.length - 1, // 15 event types (0..14); 'alive' is 15
+  types: TYPES,
+  index: Object.fromEntries(TYPES.map((t, i) => [t, i])),
+  // how many of each type per second the scan reports at most (it samples down to this);
+  // rare & dramatic events (mutation, spark, jelly) are never dropped on the GPU; 'alive' is a
+  // sample of the awake living cells in view
+  target: [14, 1e3, 1e3, 4, 4, 6, 12, 6, 1e3, 6, 5, 5, 4, 8, 6, 60],
 };
 
 const hueOf = (col) => {
@@ -28,14 +34,16 @@ const hueOf = (col) => {
  * Also returns how many of each type were recorded.
  */
 export function decodeRecords(u32, f32) {
-  const R = LISTEN_REC, S = LISTEN.stride, n = Math.floor(u32.length / R), out = new Float32Array(n * S), recorded = new Uint32Array(9);
+  const R = LISTEN_REC, S = LISTEN.stride, N = TYPES.length;
+  const n = Math.floor(u32.length / R), out = new Float32Array(n * S), recorded = new Uint32Array(N);
   for (let i = 0; i < n; i++) {
-    const w = u32[i * R], uv = u32[i * R + 1], o = i * S, t = w & 15;
+    const w = u32[i * R], uv = u32[i * R + 1], vel = u32[i * R + 4], o = i * S, t = w & 15;
     out[o] = t; out[o + 1] = (w >>> 4) & 1023;
     out[o + 2] = (uv & 0xffff) / 65535; out[o + 3] = (uv >>> 16) / 65535;
     out[o + 4] = f32[i * R + 2]; out[o + 5] = (w >>> 24) / 255;
     out[o + 6] = hueOf(u32[i * R + 3]); out[o + 7] = (w >>> 16) & 255; out[o + 8] = (w >>> 14) & 3;
-    if (t < 9) recorded[t]++;
+    out[o + 9] = f16(vel & 0xffff); out[o + 10] = f16(vel >>> 16);
+    if (t < N) recorded[t]++;
   }
   return { ev: out, recorded };
 }
@@ -65,8 +73,8 @@ export function recordCells(u32, view) {
 
 /** Per-type keep probabilities for the next scan, from this scan's counts. */
 export function keepFor(inView, wallWindow, target = LISTEN.target) {
-  const keep = new Array(9);
-  for (let t = 0; t < 9; t++) keep[t] = Math.min(1, (target[t] * wallWindow) / Math.max(1, inView[t]));
+  const N = TYPES.length, keep = new Array(N);
+  for (let t = 0; t < N; t++) keep[t] = Math.min(1, (target[t] * wallWindow) / Math.max(1, inView[t] || 0));
   return keep;
 }
 
@@ -85,19 +93,69 @@ export function hearing(hx, hy) {
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 /**
- * One scan (engine.onListen data) → the message for the audio thread, and keep probabilities
- * for the next scan. speed: sim seconds per wall second; selSlot/lit: selection and highlight.
+ * View-level ecological state (0..1 each) from the scan's viewStats and the page's local env:
+ * dormancy, heat stress, basking in light, reef stone, jelly, ice, husks, barren/empty water,
+ * silt, framboids, colonies, local light, flow, shade, and raindrops in view.
  */
-export function digest(data, { speed = 1, selSlot = -1, lit = null, vscale = V_SCALE, seq = -1 } = {}) {
+export function sceneOf(data, env = null) {
+  const vs = data.viewStats || {};
+  const liv = Math.max(1, data.living || 0);
+  const parts = Math.max(1, data.particles || liv);
+  const dormant = clamp01(((vs.cysts || 0) + (vs.torpid || 0)) / liv);
+  const hot = clamp01((vs.hot || 0) / liv);
+  const prodShare = clamp01((vs.basking || 0) / liv);
+  const localLight = env && env.light != null ? clamp01(env.light) : 0.6;
+  const full = vs.full != null ? clamp01(vs.full) : 0.7;
+  // basking: active photosynthetic producers thriving in bright light (dimmed by shade or low light)
+  const basking = clamp01(prodShare * (0.35 + 0.65 * full) * clamp01(localLight * 1.25) * (1 - dormant));
+  const reef = clamp01(((vs.stone || 0) / parts) * 3.5);
+  const jelly = clamp01(((vs.jelly || 0) / liv) * 2.5);
+  const ice = clamp01((vs.ice || 0) / parts);
+  const huskCount = vs.husks || 0;
+  const siltCount = vs.silt || 0;
+  const frambCount = vs.framboids || 0;
+  const husks = clamp01((huskCount / Math.max(1, (data.living || 0) + huskCount + (vs.stone || 0))) * 1.8) * clamp01(huskCount / 5);
+  // barren: very few living cells relative to the view's area
+  const area = Math.max(1, 4 * (data.view?.hx || 1) * (data.view?.hy || 1));
+  const density = (data.living || 0) / area;
+  const partDensity = (data.particles || 0) / area;
+  const barren = data.living <= 2 ? 1 : clamp01(1 - density / 0.35);
+  // empty: truly empty or nearly empty open water (very few particles of any kind in frame)
+  const empty = (data.particles || 0) <= 6 ? 1 : clamp01(1 - partDensity / 0.85) * clamp01(1 - (data.living || 0) / 8);
+  // silt: a dense clump of submerged silt dominating the zoomed-in view
+  const silt = clamp01((siltCount / parts) * 1.45) * clamp01((siltCount / area) / 1.0);
+  // framboids: a thermal patch of oxidizing pyrite framboids in view
+  const framboids = clamp01(frambCount / Math.max(6, parts * 0.1)) * clamp01(frambCount / 3);
+  // colony: dense gelatinous or bonded living tissue filling the frame
+  const colony = clamp01(Math.max(((vs.jelly || 0) / liv) * 1.8, ((vs.bonded || 0) / liv) * 1.15)) * clamp01((data.living || 0) / 8);
+  return {
+    dormant, hot, basking, reef, jelly, ice, husks, barren, empty, silt, framboids, colony,
+    light: localLight,
+    flow: env && env.flow != null ? clamp01(env.flow / 0.25) : 0,
+    shade: env && env.shade != null ? clamp01(env.shade) : 0,
+    drops: env && env.drops ? env.drops : null, // [[pan, size], ...] raindrops that landed in view
+  };
+}
+
+/**
+ * One scan (engine.onListen data) → the message for the audio thread, and keep probabilities
+ * for the next scan. speed: sim seconds per wall second; selSlot/lit: selection and highlight;
+ * env: local camera environment ({ light, flow, shade, drops }).
+ */
+export function digest(data, { speed = 1, selSlot = -1, lit = null, vscale = V_SCALE, seq = -1, env = null } = {}) {
   const { ev, recorded } = decodeRecords(data.records, data.f32);
   const { gd, z } = hearing(data.view.hx, data.view.hy);
   const wall = data.window / Math.max(speed, 1e-6);
-  const inView = [...data.inView, data.living]; // events per type, then living cells in view
+  const E = LISTEN.events;
+  const inEv = new Array(E), outEv = new Array(E);
+  for (let t = 0; t < E; t++) { inEv[t] = data.inView[t] || 0; outEv[t] = data.outView[t] || 0; }
+  const inView = [...inEv, data.living]; // events per type, then living cells in view
   return {
     msg: {
-      type: 'listen', window: data.window, speed, z, gd, seq,
-      inView, outView: [...data.outView, Math.max(0, data.livingAll - data.living)], recorded: Array.from(recorded),
+      type: 'listen', window: data.window, speed, z, gd, seq, hx: data.view.hx, hy: data.view.hy,
+      inView, outView: [...outEv, Math.max(0, (data.livingAll || 0) - (data.living || 0))], recorded: Array.from(recorded),
       living: data.living, act: Math.min(1.5, data.speed / vscale), ev, selSlot, lit,
+      scene: sceneOf(data, env),
     },
     keep: keepFor(inView, wall),
   };

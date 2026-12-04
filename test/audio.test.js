@@ -147,11 +147,11 @@ test('from afar the view is heard as a swarm, up close as single voices', () => 
   const run = (hx) => {
     const eng = new Engine(48000, { seed: 5 }), cond = new Conductor(eng, { seed: 5 });
     cond.message({ type: 'slots', all: true, slots: [{ slot: 7, serial: 70, voice: voiceOf(g), pop: 5000 }] });
-    const N = 60, u = new Uint32Array(4 * N), f = new Float32Array(u.buffer);
-    for (let i = 0; i < N; i++) { u[i * 4] = 8 | (7 << 4); u[i * 4 + 1] = (i * 1000) | (30000 << 16); f[i * 4 + 2] = 0.8; u[i * 4 + 3] = 0xff3080ff; }
-    const data = { records: u, f32: f, window: 0.1, view: { hx, hy: hx * 0.6 }, inView: [0, 0, 0, 0, 0, 0, 0, 0], outView: [0, 0, 0, 0, 0, 0, 0, 0], living: hx > 5 ? 50000 : 12, speed: 0.2 };
+    const N = 60, u = new Uint32Array(REC * N), f = new Float32Array(u.buffer);
+    for (let i = 0; i < N; i++) { u[i * REC] = LISTEN.index.alive | (7 << 4); u[i * REC + 1] = (i * 1000) | (30000 << 16); f[i * REC + 2] = 0.8; u[i * REC + 3] = 0xff3080ff; }
+    const data = { records: u, f32: f, window: 0.1, view: { hx, hy: hx * 0.6 }, inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0), living: hx > 5 ? 50000 : 12, speed: 0.2 };
     let notes = 0; const spawn0 = eng.spawn.bind(eng);
-    eng.spawn = (d, p, id) => { if (['cplx', 'tine', 'swell', 'glass', 'breath', 'bite', 'wood', 'drop'].includes(d) && id == null) notes++; return spawn0(d, p, id); };
+    eng.spawn = (d, p, id) => { if (['cplx', 'tine', 'swell', 'glass', 'breath', 'bite', 'wood', 'drop', 'pluck'].includes(d) && id == null) notes++; return spawn0(d, p, id); };
     cond.score.layers = [];
     for (let k = 0; k < 20; k++) { cond.message(digest(data, { speed: 1 }).msg); renderBars(cond, 0.25); }
     return { notes, grains: eng.nodes.get('swarm').p.d1 };
@@ -185,8 +185,8 @@ test('picking a species plays its song once, then its cells ease back into the m
   cond.message({ type: 'slots', all: true, slots: [{ slot: 9, serial: 90, voice: v, pop: 40 }] });
   const scan = (sel) => {
     const u = new Uint32Array(REC), f = new Float32Array(u.buffer);
-    u[0] = 8 | (9 << 4); u[1] = 30000 | (30000 << 16); f[2] = 0.5; u[3] = 0xff3080ff;
-    return digest({ records: u, f32: f, window: 0.1, view: { hx: 0.6, hy: 0.6 }, inView: [0, 0, 0, 0, 0, 0, 0, 0], outView: [0, 0, 0, 0, 0, 0, 0, 0], living: 1, speed: 0.2 }, { speed: 1, selSlot: sel }).msg;
+    u[0] = LISTEN.index.alive | (9 << 4); u[1] = 30000 | (30000 << 16); f[2] = 0.5; u[3] = 0xff3080ff;
+    return digest({ records: u, f32: f, window: 0.1, view: { hx: 0.6, hy: 0.6 }, inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0), living: 1, speed: 0.2 }, { speed: 1, selSlot: sel }).msg;
   };
   const sang = [];
   cond.post = (m) => { if (m.type === 'sang') sang.push(...m.notes.filter((n) => n[5] === -1)); };
@@ -209,8 +209,8 @@ test('after its greeting a picked species sings its real share, though the scan 
   // 20 cells of each in view: all 20 of the picked species sampled, 4 of the other (keep 0.2)
   const msg = () => {
     const n = 24, u = new Uint32Array(REC * n), fl = new Float32Array(u.buffer);
-    for (let i = 0; i < n; i++) { u[i * REC] = 8 | ((i < 20 ? 9 : 10) << 4) | (i << 16) | (128 << 24); u[i * REC + 1] = (i * 2000) | (30000 << 16); fl[i * REC + 2] = 0.5; u[i * REC + 3] = 0xff3080ff; }
-    const m = digest({ records: u, f32: fl, window: 0.1, view: { hx: 0.6, hy: 0.6 }, inView: [0, 0, 0, 0, 0, 0, 0, 0], outView: [0, 0, 0, 0, 0, 0, 0, 0], living: 40, speed: 0.3 }, { speed: 1, selSlot: 9 }).msg;
+    for (let i = 0; i < n; i++) { u[i * REC] = LISTEN.index.alive | ((i < 20 ? 9 : 10) << 4) | (i << 16) | (128 << 24); u[i * REC + 1] = (i * 2000) | (30000 << 16); fl[i * REC + 2] = 0.5; u[i * REC + 3] = 0xff3080ff; }
+    const m = digest({ records: u, f32: fl, window: 0.1, view: { hx: 0.6, hy: 0.6 }, inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0), living: 40, speed: 0.3 }, { speed: 1, selSlot: 9 }).msg;
     m.sampled = { sel: 9, keep: 0.2 };
     return m;
   };
@@ -411,4 +411,244 @@ test('the hand is heard: each act its sound, held sounds one voice each, the ice
   // riding: the rest of the field steps back; steered, the water rushes past
   hand({ ev: 'state', tool: 'none', ride: true, will: 1 }); run(2);
   assert.ok(cond.hand.duck < 0.6 && eng.nodes.get(cond.hand.held.rush.id).p.amp > 0.08);
+});
+
+test('jelly membrane pops outrank routine events, deduplicate adjacent cells, and render cleanly', () => {
+  const sr = 48000, eng = new Engine(sr, { seed: 12 }), cond = new Conductor(eng, { seed: 12 });
+  const g = finalizeGenome(archetypeGenome('plankton', rng(4)));
+  cond.message({ type: 'slots', all: true, slots: [{ slot: 7, serial: 70, voice: voiceOf(g), pop: 50 }] });
+  cond.score.layers = [];
+  const scheduled = [];
+  const at0 = cond.at.bind(cond);
+  cond.at = (t, d, p, id) => { scheduled.push({ t, d, p }); return at0(t, d, p, id); };
+  // two adjacent pierced cells of the same jelly hull + one birth in the same scan
+  const u = new Uint32Array(REC * 3), f = new Float32Array(u.buffer);
+  const T = LISTEN.index;
+  u[0] = T.jelly | (7 << 4) | (1 << 16); u[1] = 30000 | (30000 << 16); f[2] = 0.02; u[3] = 0xff40ff90;
+  u[REC] = T.jelly | (7 << 4) | (2 << 16); u[REC + 1] = 30200 | (30000 << 16); f[REC + 2] = 0.02; u[REC + 3] = 0xff40ff90;
+  u[2 * REC] = T.birth | (7 << 4) | (3 << 16); u[2 * REC + 1] = 10000 | (30000 << 16); f[2 * REC + 2] = 0.02; u[2 * REC + 3] = 0xff40ff90;
+  const inView = new Array(LISTEN.events).fill(0); inView[T.jelly] = 2; inView[T.birth] = 1;
+  cond.message(digest({ records: u, f32: f, window: 0.1, view: { hx: 0.8, hy: 0.8 }, inView, outView: new Array(LISTEN.events).fill(0), living: 12, speed: 0.2 }, { speed: 1 }).msg);
+  const pops = scheduled.filter((x) => x.d === 'pop'), drops = scheduled.filter((x) => x.d === 'drop');
+  assert.equal(pops.length, 1, 'adjacent pierced cells of one hull deduplicate to a single rupture');
+  assert.equal(drops.length, 2, 'rupture spawns stereo viscous gel spill droplets');
+  // even when voices are crowded past cap + 8, priority jelly pops still play while routine births drop
+  eng.maxVoices = 8;
+  for (let i = 0; i < 12; i++) eng.spawn('tine', { freq: 440, amp: 0.01, dec: 2 });
+  const before = scheduled.length;
+  cond.field.play('birth', cond.time + 0.1, 0.2, { slot: 7, pan: 0, hue: 0.3, idb: 5, light: 0.7, td: 0.5, dim: 1, wet: (r) => r });
+  cond.field.play('jelly', cond.time + 0.1, 0.2, { slot: 7, pan: 0, hue: 0.3, idb: 5, light: 0.7, td: 0.5, dim: 1, wet: (r) => r });
+  const after = scheduled.slice(before);
+  assert.ok(after.some((x) => x.d === 'pop'), 'jelly pop plays under voice crowding');
+  assert.ok(!after.some((x) => x.d === 'glint'), 'routine birth yields under voice crowding');
+  // audio stays finite and within limiter bounds
+  const L = new Float32Array(64), R = new Float32Array(64);
+  for (let b = 0; b < 500; b++) { cond.render(L, R); for (let i = 0; i < 64; i++) assert.ok(Number.isFinite(L[i]) && Math.abs(L[i]) <= 0.97 + 1e-6); }
+});
+
+test('every death cause and encysting event has a distinct sonic signature', () => {
+  const eng = new Engine(48000, { seed: 15 }), cond = new Conductor(eng, { seed: 15 });
+  const o = { slot: 7, pan: 0.1, hue: 0.4, idb: 3, light: 0.7, td: 0.5, dim: 1, wet: (r) => r };
+  let ti = 0;
+  const defsOf = (type) => {
+    const out = [];
+    const at0 = cond.at.bind(cond);
+    cond.at = (t, d, p, id) => { out.push({ d, p }); return at0(t, d, p, id); };
+    cond.field.play(type, cond.time + 0.2 + (++ti) * 1.5, 0.15, o);
+    cond.at = at0;
+    return out;
+  };
+  const sig = (type) => defsOf(type).map((x) => x.d).sort().join('+');
+  assert.equal(sig('killed'), 'bite+tick');
+  assert.equal(sig('grazed'), 'drop+pluck');
+  assert.equal(sig('old'), 'tine');
+  assert.equal(sig('starved'), 'wood');
+  assert.equal(sig('scalded'), 'breath+drop+rustle');
+  assert.equal(sig('froze'), 'chime+tick');
+  assert.equal(sig('dried'), 'rustle+wood');
+  assert.equal(sig('calcified'), 'chime+wood');
+  const cyst = defsOf('cyst'), woke = defsOf('woke');
+  assert.equal(cyst[0].d, 'breath'); assert.ok(cyst[0].p.glide > 0, 'encysting folds downward');
+  assert.equal(woke[0].d, 'breath'); assert.ok(woke[0].p.glide < 0, 'waking rises upward');
+  // freeze chime is brighter & higher than lithic calcification chime
+  const fr = defsOf('froze').find((x) => x.d === 'chime').p;
+  const ca = defsOf('calcified').find((x) => x.d === 'chime').p;
+  assert.ok(ca.mineral > 0.7 && fr.mineral < 0.6 && fr.freq > ca.freq);
+});
+
+test('dormant views and sunlit basking views sound materially different', () => {
+  const runView = (dormant) => {
+    const eng = new Engine(48000, { seed: 21 }), cond = new Conductor(eng, { seed: 21 });
+    cond.score.layers = [];
+    const g = finalizeGenome(archetypeGenome('plankton', rng(5)));
+    cond.message({ type: 'slots', all: true, slots: [{ slot: 5, serial: 50, voice: voiceOf(g), pop: 50 }] });
+    cond.message({ type: 'world', world: { light: dormant ? 0.35 : 1.0, tide: 0.6, tideAmp: 0.6, season: dormant ? 0.2 : 0.9, warm: 0 } });
+    const voices = [];
+    const at0 = cond.at.bind(cond);
+    cond.at = (t, d, p, id) => { if (id == null) voices.push(d); return at0(t, d, p, id); };
+    const u = new Uint32Array(REC * 6), f = new Float32Array(u.buffer);
+    for (let i = 0; i < 6; i++) { u[i * REC] = LISTEN.index.alive | (5 << 4) | (i << 16); u[i * REC + 1] = (i * 8000) | (30000 << 16); f[i * REC + 2] = 0.8; u[i * REC + 3] = 0xff40ff80; }
+    const scan = digest({
+      records: u, f32: f, window: 0.1, view: { hx: 1.5, hy: 1.0 },
+      inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0),
+      living: 20, livingAll: 100, particles: 30, speed: dormant ? 0.03 : 0.3,
+      viewStats: dormant ? { cysts: 16, torpid: 3, basking: 0 } : { cysts: 0, torpid: 0, basking: 18, full: 1.0 },
+    }, { speed: 1, env: { light: dormant ? 0.2 : 1.0, flow: 0.05, shade: 0 } }).msg;
+    for (let k = 0; k < 25; k++) { cond.message(scan); renderBars(cond, 0.5); }
+    return { decay: eng.fdn.p.decay, damp: eng.fdn.p.damp, tempo: cond.tempo, voices };
+  };
+  const bask = runView(false), dorm = runView(true);
+  assert.ok(dorm.decay > bask.decay + 1.0, `dormant decay ${dorm.decay} > basking ${bask.decay}`);
+  assert.ok(bask.damp > dorm.damp + 1000, `basking damp ${bask.damp} > dormant ${dorm.damp}`);
+  assert.ok(dorm.tempo < bask.tempo, `dormant tempo ${dorm.tempo} < basking ${bask.tempo}`);
+  assert.ok(bask.voices.includes('halo'), 'basking view blooms with solar halo');
+  assert.ok(dorm.voices.includes('glass'), 'dormant view holds suspended glass stasis');
+});
+
+test('weather, raindrops and tide strength feed into the soundtrack', () => {
+  const eng = new Engine(48000, { seed: 31 }), cond = new Conductor(eng, { seed: 31 });
+  cond.score.layers = [];
+  const defs = [];
+  const at0 = cond.at.bind(cond);
+  cond.at = (t, d, p, id) => { if (id == null) defs.push(d); return at0(t, d, p, id); };
+  // storm rain + raindrops falling in view + strong tide
+  cond.message({ type: 'world', world: { light: 0.4, tide: 0.9, tideAmp: 0.95, season: 0.8, rain: 0.9, level: 1 } });
+  const scan = digest({
+    records: new Uint32Array(0), f32: new Float32Array(0), window: 0.1, view: { hx: 2, hy: 1.5 },
+    inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0),
+    living: 5, livingAll: 20, particles: 20, speed: 0.2,
+  }, { speed: 1, env: { light: 0.4, flow: 0.2, shade: 0, drops: [[0.2, 2.0]] } }).msg;
+  cond.message(scan);
+  renderBars(cond, 8);
+  assert.ok(defs.includes('drop') && defs.includes('chime'), 'raindrops in view ripple with drop + chime');
+  assert.ok(defs.includes('rustle'), 'storm rain adds soft patter');
+  assert.ok(defs.includes('sub'), 'strong tide adds deep hydrophone sub swells');
+  // drought tightens reverb decay
+  const wetDecay = eng.fdn.p.decay;
+  cond.message({ type: 'world', world: { rain: 0, level: 0.55, parch: 0.9 } });
+  renderBars(cond, 4);
+  assert.ok(eng.fdn.p.decay < wetDecay - 1.5, `drought tightened decay ${eng.fdn.p.decay} vs ${wetDecay}`);
+});
+
+test('melodic interludes span varied lead instruments rather than repeating one piano figure', () => {
+  const eng = new Engine(48000, { seed: 41 }), cond = new Conductor(eng, { seed: 41 });
+  cond.score.layers = [];
+  const seen = new Set();
+  const at0 = cond.at.bind(cond);
+  cond.at = (t, d, p, id) => { if (id == null) seen.add(d); return at0(t, d, p, id); };
+  for (let i = 0; i < 14; i++) cond.score.interlude(1 + i * 20);
+  const leads = ['piano', 'bell', 'pluck', 'breath', 'cplx'].filter((d) => seen.has(d));
+  assert.ok(leads.length >= 4, `expected diverse leads, got ${leads.join(', ')}`);
+});
+
+test('3D spatialization models radial lens focus, binaural ITD, pan tracking, and subtle Doppler', () => {
+  const eng = new Engine(48000, { seed: 51 }), cond = new Conductor(eng, { seed: 51 });
+  const g = finalizeGenome(archetypeGenome('grazer', rng(9)));
+  cond.message({ type: 'slots', all: true, slots: [{ slot: 7, serial: 70, voice: voiceOf(g), pop: 50 }] });
+  cond.score.layers = [];
+  const rec = (x, y, vx, vy) => {
+    const u = new Uint32Array(REC), f = new Float32Array(u.buffer);
+    u[0] = LISTEN.index.killed | (7 << 4) | (3 << 16) | (200 << 24);
+    u[1] = Math.round(x * 65535) | (Math.round(y * 65535) << 16);
+    f[2] = 0.02; u[3] = 0xff40c080;
+    // IEEE half floats: 1.0 -> 0x3c00, -1.0 -> 0xbc00, 0 -> 0
+    const h = (v) => (v > 0 ? 0x3c00 : v < 0 ? 0xbc00 : 0);
+    u[4] = h(vx) | (h(vy) << 16);
+    const inView = new Array(LISTEN.events).fill(0); inView[LISTEN.index.killed] = 1;
+    return digest({ records: u, f32: f, window: 0.1, view: { hx: 1.0, hy: 0.7 }, inView, outView: new Array(LISTEN.events).fill(0), living: 10, speed: 0.5 }, { speed: 1 }).msg;
+  };
+  const capture = (msg) => {
+    const out = [];
+    const at0 = cond.at.bind(cond);
+    cond.at = (t, d, p, id) => { if (d === 'bite') out.push(p); return at0(t, d, p, id); };
+    cond.message(msg);
+    cond.at = at0;
+    return out[0];
+  };
+  const center = capture(rec(0.5, 0.5, 0, 0));
+  cond.time += 1.0;
+  const corner = capture(rec(0.05, 0.95, 1, 0));
+  assert.ok(center && corner);
+  assert.ok(center.amp > corner.amp * 1.15, `center focus louder: ${center.amp.toFixed(3)} vs ${corner.amp.toFixed(3)}`);
+  assert.ok(corner.rev > center.rev, `corner sits deeper in reverb: ${corner.rev.toFixed(3)} vs ${center.rev.toFixed(3)}`);
+  assert.ok(Math.abs(corner.itd) > 0.0002 && Math.abs(center.itd) < 1e-6, `binaural ITD on panned corner (${corner.itd})`);
+  // verify binaural voice renders cleanly with finite samples
+  const L = new Float32Array(64), R = new Float32Array(64);
+  for (let b = 0; b < 400; b++) { cond.render(L, R); for (let i = 0; i < 64; i++) assert.ok(Number.isFinite(L[i]) && Number.isFinite(R[i])); }
+});
+
+test('swimming wakes, stone/framboid crumbling, and zoomed-in biome undercurrents work cleanly', () => {
+  const eng = new Engine(48000, { seed: 61 }), cond = new Conductor(eng, { seed: 61 });
+  cond.score.layers = [];
+  const g = finalizeGenome(archetypeGenome('grazer', rng(12)));
+  cond.message({ type: 'slots', all: true, slots: [{ slot: 7, serial: 70, voice: voiceOf(g), pop: 50 }] });
+
+  // 1. Stone (role 0) and pyrite framboid (role 1) crumbling into silt route from t=13 & slot=0 -> crumble
+  const scheduled = [];
+  const at0 = cond.at.bind(cond);
+  cond.at = (t, d, p, id) => { scheduled.push({ d, p }); return at0(t, d, p, id); };
+  const u = new Uint32Array(REC * 2), f = new Float32Array(u.buffer);
+  const T = LISTEN.index;
+  u[0] = T.calcified | (0 << 4) | (0 << 14) | (11 << 16); u[1] = 20000 | (30000 << 16); f[2] = 0.02; u[3] = 0xff808080;
+  u[REC] = T.calcified | (0 << 4) | (1 << 14) | (12 << 16); u[REC + 1] = 45000 | (30000 << 16); f[REC + 2] = 0.02; u[REC + 3] = 0xff70b0cc;
+  const inView = new Array(LISTEN.events).fill(0); inView[T.calcified] = 2;
+  cond.message(digest({
+    records: u, f32: f, window: 0.1, view: { hx: 0.9, hy: 0.7 },
+    inView, outView: new Array(LISTEN.events).fill(0), living: 0, particles: 40, speed: 0.1,
+    viewStats: { stone: 25, silt: 10, framboids: 5 },
+  }, { speed: 1 }).msg);
+  const crumbles = scheduled.filter((x) => x.d === 'crumble');
+  assert.equal(crumbles.length, 2, 'both stone and pyrite framboid crumbles schedule crumble voices');
+  assert.equal(crumbles[0].p.framboid, 0);
+  assert.equal(crumbles[1].p.framboid, 1);
+
+  // 2. Fast-moving cells spawn hybrid harmonic wakes; stationary cells spawn zero wakes
+  const makeAliveScan = (moving) => {
+    const ua = new Uint32Array(REC * 8), fa = new Float32Array(ua.buffer);
+    for (let i = 0; i < 8; i++) {
+      ua[i * REC] = T.alive | (7 << 4) | (i << 16) | ((moving ? 220 : 8) << 24);
+      ua[i * REC + 1] = (i * 7500) | (30000 << 16);
+      fa[i * REC + 2] = 0.7; ua[i * REC + 3] = 0xff40ff80;
+      ua[i * REC + 4] = moving ? (0x3c00 | (0 << 16)) : 0;
+    }
+    return digest({
+      records: ua, f32: fa, window: 0.2, view: { hx: 0.9, hy: 0.7 },
+      inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0),
+      living: 20, particles: 40, speed: moving ? 0.5 : 0.01,
+    }, { speed: 1, env: { light: 0.8, flow: 0, shade: 0 } }).msg;
+  };
+  scheduled.length = 0;
+  for (let k = 0; k < 10; k++) { cond.message(makeAliveScan(false)); cond.time += 0.2; }
+  assert.equal(scheduled.filter((x) => x.d === 'wake').length, 0, 'stationary cells emit zero swimming wakes');
+  for (let k = 0; k < 12; k++) { cond.message(makeAliveScan(true)); cond.time += 0.2; }
+  const wakes = scheduled.filter((x) => x.d === 'wake');
+  assert.ok(wakes.length > 0 && wakes.every((w) => w.p.harm > 0 && w.p.f1 > 0 && w.p.f2 > 0), 'fast swimmers emit hybrid harmonic wakes');
+
+  // 3. Zoomed-in environmental undercurrents activate close-up and stay silent zoomed out
+  const L = new Float32Array(64), R = new Float32Array(64);
+  cond.render(L, R);
+  const uc = eng.nodes.get(cond.under);
+  assert.ok(uc, 'persistent undercurrent node is mounted');
+  const sendBiome = (hx, viewStats, env = { light: 0.7, flow: 0, shade: 0 }, living = 0, particles = 60) => {
+    const msg = digest({
+      records: new Uint32Array(0), f32: new Float32Array(0), window: 0.1, view: { hx, hy: hx * 0.75 },
+      inView: new Array(LISTEN.events).fill(0), outView: new Array(LISTEN.events).fill(0),
+      living, particles, speed: 0.05, viewStats,
+    }, { speed: 1, env }).msg;
+    for (let k = 0; k < 20; k++) cond.message(msg);
+  };
+  // zoomed far out over a stone reef -> all undercurrents stay at 0
+  sendBiome(40, { stone: 50 }, undefined, 0, 60);
+  assert.equal(uc.p.reef, 0, 'undercurrents remain silent when zoomed far out');
+  // zoomed close in over a stone reef -> reef undercurrent rises
+  sendBiome(1.2, { stone: 50 }, undefined, 0, 60);
+  assert.ok(uc.p.reef > 0.6, `reef undercurrent active close-up (${uc.p.reef})`);
+  // zoomed close in over oxidizing pyrite framboids + dense silt -> vent & silt rise
+  sendBiome(1.2, { silt: 48, framboids: 10 }, undefined, 0, 60);
+  assert.ok(uc.p.vent > 0.4 && uc.p.silt > 0.4, `vent (${uc.p.vent}) and silt (${uc.p.silt}) activate close-up`);
+  // zoomed close in over empty water -> empty rises
+  sendBiome(1.2, {}, undefined, 0, 2);
+  assert.ok(uc.p.empty > 0.7, `empty open-water undercurrent activates (${uc.p.empty})`);
+  // render audio across active undercurrents + wakes + crumbles and verify finite bounded output
+  for (let b = 0; b < 600; b++) { cond.render(L, R); for (let i = 0; i < 64; i++) assert.ok(Number.isFinite(L[i]) && Math.abs(L[i]) <= 0.97 + 1e-6); }
 });

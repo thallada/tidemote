@@ -1516,13 +1516,46 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     litSlots = focus.key && focus.pred ? species.filter(([, g]) => focus.pred(g)).map(([s]) => s) : null;
     let ampSum = 0;
     for (let k = 0; k < 4; k++) ampSum += eng.tide[k * 4 + 3];
-    const tide = eng.season * Math.min(1, ampSum / 3);
-    sound.census({ species, pop, world: { light: Math.min(1.2, eng.ambient * 1.2 + 0.85 * tide), tide, warm: K.heat ? clamp((eng.tbg - 16) / 12, -1, 1) : 0 } });
+    const tideAmp = Math.min(1, ampSum / 3);
+    const tide = eng.season * tideAmp;
+    const seasonSlope = Math.cos((eng.simTime / 300) * Math.PI * 2);
+    sound.census({
+      species, pop,
+      world: {
+        light: Math.min(1.2, eng.ambient * 1.2 + 0.85 * tide),
+        tide, tideAmp, season: eng.season, seasonSlope,
+        warm: K.heat ? clamp((eng.tbg - 16) / 12, -1, 1) : 0,
+        rain: eng.rain || 0,
+        frost: eng.frost || 0, freezing: eng.freezing || 0,
+        level: eng.level ?? 1, parch: eng.parch || 0,
+      },
+    });
   }
+  const heardDrops = new Float64Array(4);
   eng.onListen = (d) => {
     if (state.phase !== 'running') return;
     const selSlot = pickedSlot();
-    const keep = sound.listen(d, { selSlot, lit: litSlots });
+    const [W, H] = eng.grid, vx = d.view.x, vy = d.view.y;
+    const shade = eng.duck ? duckShade(vx, vy, eng.duck, W, H) : 0;
+    const localLight = (eng.ambient + (1 - eng.ambient) * tideAt(vx, vy, W, H, d.simTime, eng.tide, eng.tidePh) * eng.season) * (eng.sky ?? 1) * (1 - shade);
+    const [fx, fy] = flowAt(vx, vy, d.simTime, eng.waves);
+    let drops = null;
+    if (eng.drops && eng.rain > 0) {
+      for (let k = 0; k < 4; k++) {
+        const at = eng.drops[k * 4 + 2], sz = eng.drops[k * 4 + 3];
+        if (at < heardDrops[k] - 1) heardDrops[k] = 0;
+        if (sz > 0 && at > heardDrops[k] && d.simTime - at < 0.5) {
+          heardDrops[k] = at;
+          let dx = eng.drops[k * 4] - vx, dy = eng.drops[k * 4 + 1] - vy;
+          dx -= W * Math.round(dx / W); dy -= H * Math.round(dy / H);
+          if (Math.abs(dx) <= d.view.hx && Math.abs(dy) <= d.view.hy) {
+            (drops ||= []).push([clamp((dx / Math.max(d.view.hx, 1e-4)) * 0.85, -0.9, 0.9), sz]);
+          }
+        }
+      }
+    }
+    const env = { light: localLight, flow: Math.hypot(fx, fy), shade, drops };
+    const keep = sound.listen(d, { selSlot, lit: litSlots, env });
     if (keep && eng.listen) { eng.listen.keep = keep; eng.listen.selKind = selSlot >= 0 ? selSlot : 0xffffffff; }
   };
   function toggleSound() {

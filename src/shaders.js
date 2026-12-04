@@ -4603,9 +4603,9 @@ fn watchArgs() {
 // Nothing here is written back to the simulation.
 // 'alive' is not an event: a fair sample of the living cells in view, so each one can sing. 'woke' is a cell
 // woken from a cyst (cystStep: cause WOKE, its age restarted).
-export const LISTEN_TYPES = ['birth', 'mutation', 'spark', 'starved', 'old', 'killed', 'eaten', 'woke', 'alive'];
+export const LISTEN_TYPES = ['birth', 'mutation', 'spark', 'starved', 'old', 'killed', 'eaten', 'woke', 'jelly', 'grazed', 'scalded', 'froze', 'dried', 'calcified', 'cyst', 'alive'];
 export const LISTEN_CAP = 512;
-export const LISTEN_HEAD = 32; // u32 words before the records
+export const LISTEN_HEAD = 64; // u32 words before the records
 export const LISTEN_REC = 6; // u32 words per record
 
 // How cells are drawn through the moments that change them (observational: contactGather keeps each
@@ -4735,9 +4735,9 @@ export const LISTEN_WGSL = COMMON + SCAN_WGSL + /* wgsl */ `
 struct ListenU {
   center: vec2f, half: vec2f, world: vec2f, count: u32, seed: u32,
   now: f32, window: f32, vscale: f32, selKind: u32,
-  keep: array<vec4f, 3>,
-  // half the shortest step since the step before the window
-  slack: f32,
+  keep: array<vec4f, 4>,
+  // half the shortest step since the step before the window, and water level (drought)
+  slack: f32, level: f32, p0: f32, p1: f32,
 };
 @group(0) @binding(0) var<uniform> lu: ListenU;
 @group(0) @binding(1) var<storage, read> parts: array<Particle>;
@@ -4747,15 +4747,16 @@ struct ListenU {
 @group(0) @binding(4) var<storage, read> heatField: array<f32>;
 // (the bonds each cell keeps, which keep a heat-maker warm)
 @group(0) @binding(5) var<storage, read> intent: array<vec4u>;
-${shownWater('lu.world')}// layout: [0,8) in-view events per type, [8,16) out of view, 16 living in view, 17 their summed
-// speed (x1000), 18 living everywhere, 19 their summed speed (x1000), 20 particles in view,
-// 21 records written, then records of ${LISTEN_REC} words from word 32.
-var<workgroup> wc: array<atomic<u32>, 21>;
+${shownWater('lu.world')}// layout: [0,15) in-view events per type, [15,30) out of view, 30 living in view, 31 their summed
+// speed (x1000), 32 living everywhere, 33 their summed speed (x1000), 34 particles in view,
+// 35 records written, 36..47 view-state counters (cysts, torpid, hot, basking, bonded,
+// stone, jelly, ice, fullSum, husks, silt, framboids), then records of ${LISTEN_REC} words from word ${LISTEN_HEAD}.
+var<workgroup> wc: array<atomic<u32>, 48>;
 
 
 @compute @workgroup_size(256)
 fn listenMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) l: u32) {
-  if (l < 21u) { atomicStore(&wc[l], 0u); }
+  if (l < 48u) { atomicStore(&wc[l], 0u); }
   workgroupBarrier();
   let i = gid.x;
   if (i < lu.count) {
@@ -4765,49 +4766,97 @@ fn listenMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocati
     let inView = abs(d.x) <= lu.half.x && abs(d.y) <= lu.half.y;
     let life = p.kind >= FIRST_LIFE;
     let speed = length(p.vel);
+    let code = p.info & 15u;
     if (life) {
-      atomicAdd(&wc[18], 1u);
-      atomicAdd(&wc[19], u32(min(speed, 50.0) * 1000.0));
+      atomicAdd(&wc[32], 1u);
+      atomicAdd(&wc[33], u32(min(speed, 50.0) * 1000.0));
     }
     if (inView) {
-      atomicAdd(&wc[20], 1u);
-      if (life) { atomicAdd(&wc[16], 1u); atomicAdd(&wc[17], u32(min(speed, 50.0) * 1000.0)); }
+      atomicAdd(&wc[34], 1u);
+      if (life) { atomicAdd(&wc[30], 1u); atomicAdd(&wc[31], u32(min(speed, 50.0) * 1000.0)); }
+      else if (p.kind == STONE) { atomicAdd(&wc[41], 1u); }
+      else if (p.kind == HUSK) { atomicAdd(&wc[45], 1u); }
+      else if (p.kind == SILT) { atomicAdd(&wc[46], 1u); }
+      else if (p.kind == FRAMBOID) { atomicAdd(&wc[47], 1u); }
+      if (iceAt(p.pos) > 0.3) { atomicAdd(&wc[43], 1u); }
     }
     var t = NONE;
-    if (life && inView) {
+    var isJellyPop = false;
+    if (life) {
       let g = genomes[p.kind];
-      let it = intent[i];
-      let warmth = ${shownWarmth('waterTempAt(p.pos)', 'g', 'it')};
-      if (!${shownThermal('g', 'warmth')}.torpid) { t = 8u; }
+      let isJelly = sheathOf(g) && g.dev.x < 0x80000000u;
+      if (inView) {
+        if (code == CYST) {
+          atomicAdd(&wc[36], 1u);
+        } else {
+          let it = intent[i];
+          let warmth = ${shownWarmth('waterTempAt(p.pos)', 'g', 'it')};
+          let th = ${shownThermal('g', 'warmth')};
+          if (th.torpid) {
+            atomicAdd(&wc[37], 1u);
+          } else {
+            t = 15u;
+            if (th.x > 0.6) { atomicAdd(&wc[38], 1u); }
+            if (g.photo > 0.4) {
+              atomicAdd(&wc[39], 1u);
+              atomicAdd(&wc[44], u32(clamp(p.energy / max(g.reproE, 1e-4), 0.0, 1.5) * 100.0));
+            }
+          }
+          if (it.z != NONE || it.w != NONE) { atomicAdd(&wc[40], 1u); }
+          if (isJelly && (p.info & JELLY_TORN) == 0u) { atomicAdd(&wc[42], 1u); }
+        }
+      }
+      // a jelly membrane pierced in this window (JELLY_TORN | JELLY_PIERCED, clock near 0):
+      // detected outside eventIn because a mature jelly cell keeps its cell age when pierced
+      if (isJelly && (p.info & (JELLY_TORN | JELLY_PIERCED)) == (JELLY_TORN | JELLY_PIERCED)) {
+        let tc = genOf(p.info);
+        let dtTicks = u32(max(0.0, floor(lu.now * JELLY_FAST) - floor((lu.now - lu.window) * JELLY_FAST)));
+        if (tc < TEAR_FAST && tc <= dtTicks) { isJellyPop = true; }
+      }
     }
-    let code = p.info & 15u;
     if (eventIn(p, code, lu.window, lu.slack)) {
       if (life) {
-        // (a cell woken from a cyst is no birth: it wakes as itself, WOKE)
+        // (a cell woken from a cyst is no birth: it wakes as itself, WOKE; curling into a cyst is CYST)
         if (code == 9u) {
           t = 0u;
           let g = genomes[p.kind];
           if (g.depth > 0u && abs(clockDiff(g.born, lu.now - p.age)) < 0.05) { t = 1u; }
-        } else if (code == 8u) { t = 2u; } else if (code == WOKE) { t = 7u; }
+        } else if (code == 8u) { t = 2u; }
+        else if (code == WOKE) { t = 7u; }
+        else if (code == CYST) { t = 14u; }
       } else if (p.kind == HUSK) {
-        // a scalded cell (10) dies as a starved one sounds
-        if (code == 1u || code == 10u) { t = 3u; } else if (code == 2u) { t = 4u; } else if (code == 3u) { t = 5u; }
-      } else if (p.kind == SILT && code == 3u) { t = 6u; }
+        if (code == 10u) { t = 10u; }
+        else if (code == 2u) { t = 4u; }
+        else if (code == 3u) { t = select(5u, 9u, (p.info & LITTER) != 0u); }
+        else if (code == 1u) {
+          let cold = iceAt(p.pos) > 0.1 || waterTempAt(p.pos) <= 1.5;
+          t = select(select(3u, 12u, lu.level < 0.99 && speed < 0.015), 11u, cold);
+        }
+      } else if (p.kind == SILT) {
+        if (code == 3u) { t = 6u; }
+        // stone grain worn away (7) or spent pyrite framboid crumbling (13) into silt
+        else if (code == 7u || code == 13u) { t = 13u; }
+      } else if (p.kind == STONE && code == CALCIFIED) { t = 13u; }
     }
+    if (isJellyPop) { t = 8u; }
     if (t != NONE) {
-      if (t < 8u) { atomicAdd(&wc[select(8u + t, t, inView)], 1u); }
+      if (t < 15u) { atomicAdd(&wc[select(15u + t, t, inView)], 1u); }
       var keep = lu.keep[t / 4u][t % 4u];
-      if (t == 8u && p.kind == lu.selKind) { keep = 1.0; }
+      if (t == 15u && p.kind == lu.selKind) { keep = 1.0; }
       if (inView && f32(pcgHash(p.id ^ pcgHash(lu.seed + t)) >> 8u) / 16777216.0 < keep) {
-        let r = atomicAdd(&lout[21], 1u);
+        let r = atomicAdd(&lout[35], 1u);
         if (r < ${LISTEN_CAP}u) {
           let o = ${LISTEN_HEAD}u + r * ${LISTEN_REC}u;
           let uv = clamp(d / lu.half * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
-          atomicStore(&lout[o], t | ((p.kind & 1023u) << 4u) | (((p.info >> 4u) & 3u) << 14u) | ((p.id & 255u) << 16u)
+          // for crumbling stone/framboids (t == 13 && SILT), role bit 0 distinguishes framboid (1) from stone (0)
+          let roleBits = select((p.info >> 4u) & 3u, select(0u, 1u, code == 13u), t == 13u && p.kind == SILT);
+          atomicStore(&lout[o], t | ((p.kind & 1023u) << 4u) | (roleBits << 14u) | ((p.id & 255u) << 16u)
             | (u32(clamp(speed / lu.vscale, 0.0, 1.0) * 255.0) << 24u));
           atomicStore(&lout[o + 1u], pack2x16unorm(uv));
-          // events: their age (when they happened); living cells: energy toward their next division
-          atomicStore(&lout[o + 2u], bitcast<u32>(select(p.age, clamp(p.energy / genomes[p.kind].reproE, 0.0, 1.5), t == 8u)));
+          // events: their age (when they happened); jelly pops: tear clock age; living cells: energy toward division
+          let reproE = max(genomes[p.kind].reproE, 1e-4);
+          let val = select(select(p.age, clamp(p.energy / reproE, 0.0, 1.5), t == 15u), tearSecs(genOf(p.info), fract(lu.now * JELLY_FAST)), t == 8u);
+          atomicStore(&lout[o + 2u], bitcast<u32>(val));
           atomicStore(&lout[o + 3u], p.col);
           // where it is going and which particle it is (the page marks the cells that sing)
           atomicStore(&lout[o + 4u], pack2x16float(p.vel));
@@ -4817,7 +4866,7 @@ fn listenMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocati
     }
   }
   workgroupBarrier();
-  if (l < 21u) {
+  if (l < 48u && l != 35u) {
     let v = atomicLoad(&wc[l]);
     if (v > 0u) { atomicAdd(&lout[l], v); }
   }
