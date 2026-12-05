@@ -47,7 +47,9 @@ export function overlays(edl, times, W, H, { grade = true } = {}) {
     const a = when(tt.from), b = when(tt.to), fi = tt.fadeIn ?? 0.8, fo = tt.fadeOut ?? 0.8;
     inputs.push('-loop', '1', '-t', String(end + 1), '-i', path.join(TITLES, tt.png));
     fc.push(`[${k + 1}:v]scale=${W}:${H},format=rgba,fade=t=in:st=${a.toFixed(3)}:d=${fi}:alpha=1,fade=t=out:st=${(b - fo).toFixed(3)}:d=${fo}:alpha=1[t${k}]`);
-    fc.push(`${last}[t${k}]overlay=0:0:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'[o${k}]`); last = `[o${k}]`;
+    // x, y: where the card sits, as a fraction of the frame (the editor's viewer drags it; 0, 0 as drawn)
+    const ox = Math.round((tt.x || 0) * W), oy = Math.round((tt.y || 0) * H);
+    fc.push(`${last}[t${k}]overlay=${ox}:${oy}:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'[o${k}]`); last = `[o${k}]`;
   });
   return { inputs, end, map: fc.length ? ['-filter_complex', fc.join(';'), '-map', last] : ['-map', '0:v'] };
 }
