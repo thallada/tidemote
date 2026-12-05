@@ -2,14 +2,15 @@
 // Synced to tools/promo/track/song.mjs (events.json / times.json):
 //   0.000s -  1.525s  ABYSS   Darkfield void with drifting suspension specks & lone center silt grain
 //   1.525s (frame 90) SPARK   Initial bell: exact center silt grain sparks in-place into flagellated turquoise hero
-//   3.400s (bar 1:0)  WAKE    First piano note: hero unfurls flagellum, starts swimming + gradual zoom-out
+//   3.400s (bar 1:0)  WAKE    First piano note: hero unfurls flagellum, glides past diverse drifting, cross-swimming,
+//                             dormant-cyst & floating-husk life + gradual zoom-out
 //  12.400s (bar 4:0)  REEF    Glides cleanly through natural seedMain bedrock outcrops & reef colonies
 //  18.093s (bar 6:0)  EXIT    Banks smoothly beneath the 12-cell canyon-exit filament into open water
 //  21.40s  - 29.40s   CHASE   ~7.5s relentless pursuit by sleek crimson predator swooping from off-screen upper-left;
 //                             hero sprints & weaves S-curves, breaks free; predator peels downward-left & releases
 //  30.00s  - 40.00s   BLOOM   Unobstructed shadow-free leftward sunlight lagoon -> identical turquoise daughters multiply
 //  40.00s  - 55.36s   OCEAN   Thriving turquoise colony merges into the yellow Sea of Life swarm as zoom ramps up
-//  56.00s  - 66.88s   REVEAL  C2-smooth zoom-out cushions into the full world & blends into a slow Southeast pan
+//  56.00s  - 66.88s   REVEAL  Lush panoramic origin surroundings + C2 zoom-out cushions into a slow Southeast pan
 //
 // Run (Windows GPU Node):
 //   WSL_INTEROP=/run/WSL/<sock> <win-node> tools/promo/odyssey.mjs \
@@ -19,7 +20,7 @@ import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { openOffline, winPath, cliArgs, S } from './olab.mjs';
 import { readGenome, writeGenome, finalizeGenome, packUnorm, hsl2rgb } from '../../src/genome.js';
-import { DEFAULT_K, FIRST_LIFE, G_WORDS, MAXK } from '../../src/shaders.js';
+import { CYST, DEFAULT_K, FIRST_LIFE, G_WORDS, MAXK } from '../../src/shaders.js';
 
 const toWin = (p) => process.platform === 'win32'
   ? (String(p).startsWith('/mnt/') ? winPath(p) : String(p).startsWith('/') ? '\\\\wsl.localhost\\Ubuntu' + String(p).replace(/\//g, '\\') : p)
@@ -216,9 +217,10 @@ for (let i = 0; i < N; i++) {
   if (!pr) continue;
   const { s, d } = pr;
 
-  // Void pocket (s < 3.4): clear ALL life, stones, husks, framboids, keeping natural darkfield silt grains,
-  // and clear a neat 0.16 u halo immediately around (x0, y0) so our 1 hero seed silt grain stands out cleanly at center!
-  if (s < 3.4 && d < 5.5) {
+  // Tight close-up clearances so surrounding native ecosystems thrive right outside the zoomed-in frame
+  // (eliminates the barren origin patch visible on the grand 50s -> 66.88s world zoom-out!).
+  // Void pocket (s < 2.2): clear only d < 2.1 + neat 0.16 u halo immediately around (x0, y0)
+  if (s < 2.2 && d < 2.1) {
     if (k !== 0) resetToSilt(i);
     if (dist(x, y, x0, y0) < 0.16) {
       // Gently push nearby silt slightly outside the 0.16 u halo so the single central spark grain reads unmistakably!
@@ -227,32 +229,33 @@ for (let i = 0; i < N; i++) {
     }
     continue;
   }
-  // Sculpted corridor (Reef + Filament + Gallery, s in [3.4, 13.5]): clean channel r = 4.5
-  if (s >= 3.4 && s < 13.5 && d < 4.5) {
+  // Sculpted corridor (Lead-up + Reef + Filament + Gallery, s in [2.2, 12.2]): tight channel d < 2.3
+  if (s >= 2.2 && s < 12.2 && d < 2.3) {
     if (k !== 0) resetToSilt(i);
     if (rnd() < 0.35) spareSilt.push(i);
     continue;
   }
-  // Unobstructed Chase Exit + Sunlit Nursery Lagoon (s in [13.5, 26.8]):
-  // Clear ALL cells within d < 9.5 so NO swimming colony can drift into our hero's path at 26s-39s!
-  // Because the bustling yellow swarm drifts slightly westward over 40s, clearing to s < 26.8 puts its
-  // advancing edge right at hero's nose at t ~ 40.0s as the zoom-out ramps into full glory!
-  if (s >= 13.5 && s < 26.8) {
-    if ((d < 9.5 && k >= FIRST_LIFE) || (d < 3.5 && k === 3)) {
+  // Open-water Predator Chase (s in [12.2, 19.0]): clean arena d < 4.4
+  if (s >= 12.2 && s < 19.0) {
+    if ((d < 4.4 && k >= FIRST_LIFE) || (d < 2.8 && k === 3)) {
       resetToSilt(i);
     }
     continue;
   }
-  // Also clear stray hunters/grazers outside corridor so ONLY our scripted crimson predator appears!
-  if (s < 14.0 && d >= 4.5 && d < 10.5 && k >= FIRST_LIFE) {
-    const g = worldGenomes.get(k);
-    if (!g || g.photo < 0.85 || g.dFlesh > 0.08 || g.dGlint > 0.08) resetToSilt(i);
+  // Unobstructed Sunlit Nursery Lagoon (s in [19.0, 26.8]):
+  // Clear ALL cells within d < 8.5 so NO swimming colony drifts into our hero's path at 32s-39s,
+  // holding off on meeting the advancing yellow Sea of Life swarm cleanly until ~40.0s!
+  if (s >= 19.0 && s < 26.8) {
+    if ((d < 8.5 && k >= FIRST_LIFE) || (d < 3.5 && k === 3)) {
+      resetToSilt(i);
+    }
+    continue;
   }
-  // Keep predator-free haven around the yellow swarm transition (s in [26.8, 31.0])
-  if (s >= 26.8 && s < 31.0 && d < 10.5 && k >= FIRST_LIFE) {
+  // Keep peaceful outer surroundings: clear ONLY stray predators/grazers (dFlesh/dGlint) around path
+  // while leaving ALL peaceful photosynthetic colonies intact for a lush, barren-free world zoom-out!
+  if (s < 31.0 && d < 10.5 && k >= FIRST_LIFE) {
     const g = worldGenomes.get(k);
-    const isBiter = !g || g.photo < 0.85 || g.dFlesh > 0.08 || g.dGlint > 0.08;
-    if (isBiter) resetToSilt(i);
+    if (!g || g.dFlesh > 0.08 || g.dGlint > 0.08) resetToSilt(i);
   }
 }
 for (let i = 0; i < N && spareSilt.length < 9500; i++) {
@@ -446,6 +449,137 @@ const galColony2 = pickBody((b) => b.calm && (b.hue < 0.22 || b.hue > 0.72), 8, 
 
 if (galJelly1)  { const [tx, ty] = pathOffset(7.8, -1.25); transplantBody(galJelly1, tx, ty); }
 if (galColony2) { const [tx, ty] = pathOffset(8.2, +1.20); transplantBody(galColony2, tx, ty); }
+
+// PEPPER DIVERSE PEACEFUL AMBIENT LIFE ALONG INITIAL JAUNT (s = 1.7 .. 9.4):
+//   - Drifting varied single cells (gentle ambient drift)
+//   - Slowly cross-swimming cells gliding across the water in perpendicular/diagonal directions
+//   - Real dormant cysts (info = CYST, age = -60s) nestled calmly near the void edge & canyon ledges
+//   - 3 translucent amber husks floating lazily by
+const farCells = [];
+const farSwimmers = [];
+for (let i = 0; i < N; i++) {
+  const o = i * 10;
+  const k = pU32[o + 4];
+  if (k < FIRST_LIFE) continue;
+  if (iU32[i * 4 + 2] !== NONE || iU32[i * 4 + 3] !== NONE) continue; // free individual cells only
+  if (dist(pF32[o], pF32[o + 1], x0 + 16, y0) < 55) continue;
+  const g = worldGenomes.get(k);
+  if (!g || g.dFlesh > 0.08 || g.dGlint > 0.08) continue; // strictly peaceful non-biters so nothing ever nips our photosynthetic hero!
+  if (g.swim > 0.45) farSwimmers.push(i);
+  else if (g.sat > 0.35 && g.lum > 0.30) farCells.push(i);
+}
+const pickDistinctCell = (pool, seen, idxRef) => {
+  while (idxRef.i < pool.length) {
+    const id = pool[idxRef.i++];
+    const k = pU32[id * 10 + 4];
+    if (seen && seen.size < 16 && seen.has(k)) continue;
+    if (seen) seen.add(k);
+    return id;
+  }
+  return pool.length ? pool[Math.floor(rnd() * pool.length)] : -1;
+};
+const seenDrift = new Set(), seenSwim = new Set(), driftPtr = { i: 0 }, swimPtr = { i: 0 };
+let placedDrifters = 0, placedSwimmers = 0, placedCysts = 0;
+
+// A) 16 diverse drifting cells flanking the lead-up & canyon (s = 1.75 .. 9.25)
+for (const [ds, ddn, dvx, dvy] of [
+  [1.75, +0.62, -0.02,  0.03], [2.10, -0.84,  0.03,  0.02],
+  [2.45, -0.58,  0.01, -0.03], [2.85, +0.86, -0.03, -0.02],
+  [3.45, +0.64,  0.02,  0.03], [3.85, -0.76, -0.02,  0.02],
+  [4.25, +0.66,  0.03, -0.02], [4.70, -0.64, -0.02, -0.03],
+  [5.20, -0.70,  0.02,  0.02], [5.65, +0.64, -0.03,  0.02],
+  [6.15, -0.72,  0.02, -0.02], [6.55, +0.96, -0.02, -0.03],
+  [7.35, -0.78,  0.03,  0.02], [7.95, +0.82, -0.02,  0.03],
+  [8.60, -0.80,  0.02, -0.02], [9.25, +0.86, -0.03, -0.02],
+]) {
+  const ci = pickDistinctCell(farCells, seenDrift, driftPtr);
+  if (ci < 0) break;
+  const [tx, ty] = pathOffset(ds, ddn);
+  const o = ci * 10;
+  pF32[o] = tx; pF32[o + 1] = ty; pF32[o + 2] = dvx; pF32[o + 3] = dvy;
+  pF32[o + 5] = Math.max(pF32[o + 5], 1.2);
+  placedDrifters++;
+}
+
+// B) 9 slowly cross-swimming cells gliding diagonally/perpendicularly across the water column
+for (const [ss0, sdn0, vTan, vNorm] of [
+  [2.15, -1.15, -0.05, +0.16], [2.80, +1.25, -0.06, -0.15],
+  [3.65, -1.20, +0.04, +0.17], [4.45, +1.15, -0.04, -0.16],
+  [5.35, -1.30, +0.05, +0.15], [6.35, +1.35, -0.08, -0.16],
+  [7.55, -1.45, +0.04, +0.18], [8.55, +1.45, -0.05, -0.17],
+  [9.40, -1.35, -0.06, +0.16],
+]) {
+  const ci = pickDistinctCell(farSwimmers.length ? farSwimmers : farCells, seenSwim, swimPtr);
+  if (ci < 0) break;
+  const [tx, ty] = pathOffset(ss0, sdn0);
+  const [tnx, tny] = pathTan(ss0);
+  const [nnx, nny] = pathNorm(ss0);
+  const o = ci * 10;
+  pF32[o] = tx; pF32[o + 1] = ty;
+  pF32[o + 2] = tnx * vTan + nnx * vNorm;
+  pF32[o + 3] = tny * vTan + nny * vNorm;
+  pF32[o + 5] = Math.max(pF32[o + 5], 1.5);
+  placedSwimmers++;
+}
+
+// C) 7 dormant cysts (real CYST=14 curled shells, age=-60s so they stay peacefully dormant)
+for (const [cs, cdn] of [
+  [2.05, +0.62], [3.35, -0.78], [4.15, -0.64], [5.45, +0.68],
+  [6.25, -0.72], [7.45, +0.86], [8.75, -0.82],
+]) {
+  const ci = pickDistinctCell(farCells, null, driftPtr);
+  if (ci < 0) break;
+  const [tx, ty] = pathOffset(cs, cdn);
+  const o = ci * 10;
+  pF32[o] = tx; pF32[o + 1] = ty; pF32[o + 2] = 0; pF32[o + 3] = 0;
+  pF32[o + 5] = 0.9;
+  pF32[o + 6] = -60.0;
+  pU32[o + 9] = CYST;
+  placedCysts++;
+}
+
+// D) 3 translucent drifting husks (HUSK = 2) floating lazily by in the darkfield current
+const HUSK_COL = packUnorm(0.64, 0.45, 0.28, 1.0);
+for (const [hs, hdn] of [
+  [2.35, +0.46],
+  [4.95, -0.48],
+  [8.05, +0.56],
+]) {
+  const [hx, hy] = pathOffset(hs, hdn);
+  placeMatter(hx, hy, 2, 0.38, HUSK_COL, 8.0);
+}
+
+// E) PANORAMIC TAPESTRY AROUND HERO'S ORIGIN & PATH (eliminates barren scar on the 50s -> 66.88s zoom-out!)
+// Transplant 52 lush peaceful colonies into the outer ring west of origin (s in [-13.3, -2.8]) & flanking early path
+// — completely off-screen during close-up (00:00 -> 35:00), blooming seamlessly into the mature ocean on zoom-out!
+const outerCandidates = bodies.filter((b) => {
+  if (usedKinds.has(b.kind) || b.cells.length < 8 || b.cells.length > 36 || b.sat <= 0.35) return false;
+  const g = worldGenomes.get(b.kind);
+  return g && g.dFlesh <= 0.08 && g.dGlint <= 0.08;
+});
+const usedOuterBodies = new Set();
+let placedOuter = 0;
+for (let m = 0; m < 52 && m < outerCandidates.length; m++) {
+  const b = outerCandidates[(m * 17) % outerCandidates.length];
+  if (usedOuterBodies.has(b)) continue;
+  usedOuterBodies.add(b);
+  let os, odn;
+  if (m < 14) {
+    // Rich ecosystems immediately west/behind the hero's origin (-13.3 .. -2.8)
+    os = -2.8 - rnd() * 10.5;
+    odn = (rnd() - 0.5) * 16.0;
+  } else {
+    // Flanking ecosystems north & south along early path, staying well clear (|dn| >= 8.8) of sunlit lagoon (os > 16.5)
+    os = -3.0 + rnd() * 27.0;
+    const minDn = os > 16.5 ? 8.8 : 3.7;
+    odn = (m % 2 === 0 ? 1 : -1) * (minDn + rnd() * (13.5 - minDn));
+  }
+  const [ox, oy] = pathOffset(os, odn);
+  transplantBody(b, ox, oy);
+  placedOuter++;
+}
+
+log(`Jaunt ambient life: ${placedDrifters} drifters, ${placedSwimmers} cross-swimmers, ${placedCysts} dormant cysts, 3 husks | Panoramic outer tapestry: ${placedOuter} colonies`);
 log('Transplanted Odyssey gallery:', [
   ['lead1', leadColony1], ['lead2', leadColony2], ['lead3', leadColony3], ['lead4', leadColony4],
   ['canyonJelly', canyonJelly], ['FILAMENT', canyonFilament],
