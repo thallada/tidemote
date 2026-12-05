@@ -22,3 +22,7 @@ u05 ui.mjs --n 1048576 --mature 3500
 n04 notes.mjs --n 786432 --mature 3400 --takes 5
 w19 shoot.mjs --n 524288 --mature 1300 --event frost --parts macro,est,close,deep,pan,swim,jelly,trails,dir,lapse,event
 w20 shoot.mjs --n 1048576 --mature 3600 --event storm --parts est,close,deep,pan,drift,swim,jelly,trails,lapse,event,outro
+# (u08-u09, 2026-12-04: the needle and the jelly cut again, point first and without the prick's ring, from a worktree at
+# 2eff3d0: PROMO_HTML=../tidemote-wt/promo4/dist/tidemote.html)
+u08 ui.mjs --n 1048576 --mature 2000 --parts needle,jellycut
+u09 ui.mjs --n 1048576 --mature 2500 --parts needle,jellycut
