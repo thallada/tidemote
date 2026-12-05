@@ -13,8 +13,12 @@ export const ROOT = process.env.PROMO_ROOT || '/mnt/d/tidemote-promo';
 export const LIBNAME = process.env.PROMO_LIB || 'lib3';
 export const LIB = ROOT + '/' + LIBNAME, TRACK = ROOT + '/track', TITLES = ROOT + '/titles', EDLS = ROOT + '/edl', RATINGS = ROOT + '/ratings.json';
 export const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '../..');
-// the soundtrack renders on this checkout's own upgraded audio engine unless PROMO_MUSIC overrides it
-export const MUSIC = process.env.PROMO_MUSIC || REPO;
+// the soundtrack is rendered by the checkout it was approved on, its song on its audio engine (its own
+// tools/promo/track/track.mjs): an odysseypin worktree if present (docs/promo.md), else this checkout (main
+// itself now holds "Abyssal Bloom" and its upgraded audio engine).
+export const MUSIC = process.env.PROMO_MUSIC
+  || [path.resolve(REPO, '../tidemote-wt/odysseypin'), path.resolve(REPO, '../odysseypin')].find((d) => fs.existsSync(d))
+  || REPO;
 export const PY = process.env.HOME + '/.venvs/promo/bin/python';
 
 export const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));

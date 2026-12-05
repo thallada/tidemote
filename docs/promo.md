@@ -82,9 +82,13 @@ Renders (the editor's buttons, or by hand):
 - `draft.mjs EDL.json OUTDIR`: the preview's segments joined, the titles over them and the track under them; a minute or two.
 - `master.mjs EDL.json OUTDIR`: every cut at 4K from its master (an intermediate kept per cut, so a re-render makes only
   what changed), graded and titled; the shots' sound messages placed on the edit's timeline and the track rendered over
-  them; `tidemote-promo-4k.mp4` and `-1080p.mp4`. The track renders on the audio engine the soundtrack was approved on
-  (`track/track.mjs --src`): a worktree at 35b2655 beside the main checkout (`git worktree add ../tidemote-wt/musicpin
-  35b2655`, or `PROMO_MUSIC`).
+  them; `tidemote-promo-4k.mp4` and `-1080p.mp4`. The track is rendered by the checkout the soundtrack was approved
+  on, its own `tools/promo/track/track.mjs` (its song on its audio engine): since v15 "Abyssal Bloom", soundtrack-main
+  at 6e20279 (`git worktree add --detach ../tidemote-wt/odysseypin 6e20279`, `node_modules` linked from the main
+  checkout), or `PROMO_MUSIC`; the November song is this checkout's `track/song.mjs` on 35b2655 (`musicpin`, run as
+  `track/track.mjs --src`). Shots filmed on pages with another listening format (main's 9 event types, the odyssey
+  builds' 16) have their messages read into the engine's by `track/listenfmt.mjs`, and the master stops on a track
+  that is not finite.
 
 `render.mjs` holds what the three renders share (a cut's filters, its virtual camera through `vcam.py`, the titles),
 and `edlcore.vcamPath` computes the camera for the editor and the renders alike, so they frame the same.
