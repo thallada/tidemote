@@ -39,7 +39,7 @@ edl.cuts.forEach((c, i) => {
     const w = words(x.name); let common = 0; for (const t of want) if (w.has(t)) common++;
     return common * 3 - fam.indexOf(slotCat(x)) * 2 + (ratings[x.id]?.stars || 0) * 2 - (x.world === prevW ? 2 : 0)
       + Math.min(2, (x.qc?.motion || 0) / 4) + Math.min(1.5, (x.qc?.sat || 0) / 15) - ((x.qc?.luma ?? 60) < 35 ? 2 : 0)
-      - (x.qc?.smooth === false ? 3 : 0) - (x.frames / 60 < dur + 0.3 ? 4 : 0);
+      - (x.qc?.smooth === false ? 3 : 0) - (x.frames / 60 < dur + 0.1 ? 4 : 0);
   };
   const cand = usable.filter((x) => !used.has(x.id) && (fam.includes(slotCat(x)) || fam.includes(x.cat))).sort((p, q) => score(q) - score(p));
   const x = cand[0];
