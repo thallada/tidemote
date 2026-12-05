@@ -20,6 +20,7 @@ fs.mkdirSync(path.join(OUT, 'seg'), { recursive: true });
 const NV = ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '14', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 const stamp = (what) => console.log(`== ${what} ${new Date().toTimeString().slice(0, 8)}`);
 const field = [], segs = [];
+const sound = (c) => Math.max(0, +(c.sound ?? edl.sound ?? 1));
 stamp('cut');
 for (const c of spans(edl, T)) {
   if (c.dur <= 0) continue;
@@ -38,7 +39,12 @@ for (const c of spans(edl, T)) {
     fs.writeFileSync(seg + '.key', key);
   }
   segs.push(seg);
-  // the shot's sound: its messages from cin to cin + dur, placed at the cut (with the voices it had going in)
+  // how loud the shot's own sound plays under the song (the cut's sound, else the edit's, else 1; 0 the song alone):
+  // the engine's cells layer, eased over 80 ms at the cut
+  field.push({ t: c.t0, msg: { type: 'mix', groups: { cells: sound(c) } } });
+  // the shot's sound: its messages from cin to cin + dur, placed at the cut (with the voices it had going in); none for a
+  // cut at 0, so the song plays there exactly as the editor plays it (the shot's voices would take seeds the song's use)
+  if (!(sound(c) > 0)) { console.log(`${String(c.i).padStart(3)} ${c.t0.toFixed(2)}–${c.t1.toFixed(2)} ${clip.id} @${cin.toFixed(2)} (the song alone)`); continue; }
   const m = readJson(path.join(ROOT, clip.id + '.json'));
   let lastSlots = null;
   for (const e of m.snd) {

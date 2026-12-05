@@ -3,8 +3,8 @@
 // (at least 0.2 s in, a dancer's first stroke on the cut, never past the shot's end) and its virtual camera, so what the
 // editor shows is what the renders make.
 // An EDL: { cuts: [{ at: "bar:step", clip: "lib2/w01/close_0_z300", in: s, dance: 1, vcam: [keyframes], maxzoom: 2,
-//   fade: "in"|"out", fadeLen: s, flash: 1, cat: slot kind }], titles: [{ png, from, to, fadeIn, fadeOut, x, y (the card's offset, a fraction of the frame) }], end: "bar:step",
-//   grade: "eq=..." (an ffmpeg filter) }
+//   fade: "in"|"out", fadeLen: s, flash: 1, cat: slot kind, sound: the shot's own sound under the song in the master (0..1, 0 the song alone) }], titles: [{ png, from, to, fadeIn, fadeOut, x, y (the card's offset, a fraction of the frame) }], end: "bar:step",
+//   grade: "eq=..." (an ffmpeg filter), sound: the cuts' sound where a cut sets none (default 1) }
 export const FPS = 60;
 export function makeWhen(times) {
   const steps = times.steps, L = steps.length, dt = steps[L - 1] - steps[L - 2];

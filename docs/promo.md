@@ -88,7 +88,10 @@ Renders (the editor's buttons, or by hand):
   checkout), or `PROMO_MUSIC`; the November song is this checkout's `track/song.mjs` on 35b2655 (`musicpin`, run as
   `track/track.mjs --src`). Shots filmed on pages with another listening format (main's 9 event types, the odyssey
   builds' 16) have their messages read into the engine's by `track/listenfmt.mjs`, and the master stops on a track
-  that is not finite.
+  that is not finite. How loud a shot's own sound plays under the song is the cut's `sound` (the inspector's scene
+  sound, a share: 0.8 is 80%), else the EDL's top-level `sound`, else 1: the engine's cells layer, set at each cut. A
+  cut at 0 sends none of its shot's messages, so the song plays there exactly as the editor plays it (v16: the odyssey
+  opening at 0, the rest at 0.8). The editor itself plays the song alone.
 
 `render.mjs` holds what the three renders share (a cut's filters, its virtual camera through `vcam.py`, the titles),
 and `edlcore.vcamPath` computes the camera for the editor and the renders alike, so they frame the same.
