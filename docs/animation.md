@@ -162,7 +162,7 @@ draw. The buffer has `min(n, 2^20)` slots of `SWAY_BYTES`: only cells in view ne
 | Meal (an animal) | It lunges and swells a little; a food vacuole tinted by `mealCol` forms at its front and drifts inward as it is digested (`GULP_T`, `DIGEST_T`). | `animScale`, `cellColor` |
 | Death (starved, old) | The cell is drawn as its ghost: it stops flowing, its color drains, it darkens, shrinks and its membrane wrinkles, then it fades into its husk (`WITHER_T`). | `ghostOf`, `ghostColor` |
 | Scalded / Frozen | Scalded cells form true darkfield plasma-membrane blebs herniating directly out of their own SDF rim alongside warm clumped heat coagulation; frozen deaths arrest instantly with brittle micro-faceting and icy internal granulation. | `cellColor`, `ghostColor` |
-| Needle puncture | Razor-thin darkfield shock hairline and directional rupture at the puncture point. | `ghostColor`, `fsEvent` (`EV_NEEDLE`) |
+| Needle puncture | A directional rupture at the puncture point (no ring about it: the event pool spawns nothing for `EV_NEEDLE`). | `ghostColor` |
 | Mother giving birth | Drawn out toward her daughter for a moment with elastic recoil. | the squash & follow-through springs |
 | Cyst / waking | It curls up by degrees: its outline rounds into a disc of the same area and stops flowing, its wall doubles and its granules hold still, it grays; waking reverses it (`SLEEP_T`). A cell woken in view does not flash as a birth. | `cellOutline` (`rest`), `spriteOf` |
 | Husk eaten or rotted away | It shrinks and fades into the grain of silt it leaves (`EATEN_T`). | `spriteOf` |
