@@ -14,6 +14,8 @@ import { LIB } from './paths.mjs';
 export { aim } from '../pagelab.mjs';
 export { cliArgs } from './paths.mjs';
 // WSL paths for the ffmpeg run in WSL, Windows paths for this (Windows) Node
+/** ffmpeg as this machine runs it: in WSL from Windows Node, else here. */
+export const ffmpeg = (args, opts) => (process.platform === 'win32' ? spawn('wsl.exe', ['-e', 'ffmpeg', ...args], opts) : spawn('ffmpeg', args, opts));
 export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/mnt\/([a-z])\//, (_, d) => `${d.toUpperCase()}:/`) : p);
 export const MEDIA = LIB;
 export const S = (s) => Math.round(s * 60);
@@ -36,7 +38,13 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   // (installed Chrome, headless: Playwright's Chromium lacks H.264)
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'off-')), {
-    ...launchOptions({ args: ['--no-first-run', '--autoplay-policy=no-user-gesture-required'], vk: false, headless: true }),
+    // (on Linux: OLAB_CHROME, an installed Chrome; with TIDEMOTE_VK=1 Playwright's Chromium on the GPU through Vulkan;
+    // OLAB_SOFT=1 SwiftShader shown in an X server (xvfb-run): headless, its swap chain loses the page's GPU instance at
+    // the first frame (docs/release.md, Launch check); a frame takes seconds, for stills only)
+    ...launchOptions({ args: ['--no-first-run', '--autoplay-policy=no-user-gesture-required', ...(process.platform === 'linux' ? ['--enable-unsafe-webgpu'] : []),
+      ...(process.env.OLAB_SOFT ? ['--disable-gpu-watchdog', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'] : [])],
+    vk: process.platform === 'linux' ? undefined : false, headless: !process.env.OLAB_SOFT,
+      executablePath: process.platform === 'linux' && !process.env.TIDEMOTE_VK ? process.env.OLAB_CHROME || '/usr/bin/google-chrome' : null }),
     viewport: { width: +vw, height: +vh }, deviceScaleFactor: +scale });
   const page = ctx.pages()[0];
   page.setDefaultTimeout(0);
@@ -158,7 +166,7 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
       return [...c, ran, rects];
     }, [exact, track]);
     camLog.push(cam);
-    await within(T(() => Promise.race([globalThis.__tidemote.eng.device.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 5000))])), 20, 'gpu');
+    await within(T(() => Promise.race([globalThis.__tidemote.eng.device.queue.onSubmittedWorkDone().catch(() => {}), new Promise((r) => setTimeout(r, 5000))])), 20, 'gpu');
   };
   const cdp = await ctx.newCDPSession(page);
   const stats = () => T(() => { const T = globalThis.__tidemote; return { count: T.eng.count, scale: T.renderScale(), sim: +T.eng.simTime.toFixed(2) }; });
@@ -183,7 +191,7 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     await T(() => { globalThis.__snd.length = 0; });
     camLog.length = 0;
     const t0 = await T(() => performance.now()), sim0 = await simTime(), s0 = await stats(), wallStart = Date.now();
-    const enc = spawn('wsl.exe', ['-e', 'ffmpeg', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-', ...(hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '12'] : ['-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf)]),
+    const enc = ffmpeg(['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-', ...(hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '12'] : ['-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf)]),
       '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', `${out}/${name}.mp4`], { stdio: ['pipe', 'inherit', 'inherit'] });
     for (let f = 0; f < frames; f++) {
       if (each) await each(f);

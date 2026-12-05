@@ -1,0 +1,122 @@
+// One long continuous take of a fresh world under the auto camera, framed as the page's own films are (src/film.js):
+// the world, the live annotations drawn into it, the auto camera's caption, and the small title in the top right
+// corner (TIDEMOTE · h:mm:ss · era); nothing else of the interface. Filmed frame-exactly by olab.mjs at 3840×2160,
+// 60 fps (the 1920×1080 page at device scale 2), from the world's first moments: its warm-up (the page runs its first
+// WARM_UNTIL = 120 s at Fast; here a fixed ×--warm, so every frame moves alike), then real time.
+// Written in segments of --seg minutes (seg_000.mp4...), joined into hour.mp4 at the end (ffmpeg concat, no re-encode),
+// so a crash keeps what was filmed; each segment's sound messages go beside it (seg_000.snd.json) for a soundtrack
+// rendered afterwards as master.mjs does.
+//   tools/gpu-node.sh tools/promo/hour.mjs --out /mnt/d/tidemote-promo/hour1 --n 1048576 --minutes 60 [--hevc 1]
+//   --stills 0.5,8,240   seconds of film to save as PNGs (stills/), the film still made up to the last
+//   --preview 1          stills only: the warm-up's first moments filmed, then (no film) the world run on to an auto
+//                        camera scene with notes up, a still of it (a layout check on a machine without a GPU)
+import fs from 'node:fs';
+import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
+
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, mature: 0, ...cliArgs() };
+const out = v.out, W = 1920, H = 1080;
+fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
+const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true } });
+const { page, T } = P;
+const log = (...a) => console.log(`[hour ${new Date().toISOString().slice(11, 19)}]`, ...a);
+
+// the frame of the page's films: the world's canvas, its overlay, the caption; the corner title drawn as film.js draws it
+await page.addStyleTag({ content: `
+  body > *:not(#stage):not(#overlay):not(#hud):not(#__title){display:none!important}
+  #hud > *:not(#caption){display:none!important}
+  #__title{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000}` });
+await T(() => {
+  const cv = document.createElement('canvas'); cv.id = '__title';
+  const d = devicePixelRatio; cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
+  document.body.append(cv);
+  const t = globalThis.__tidemote, c = cv.getContext('2d');
+  let last = '';
+  // (film.js: 500 15px Saira at 1080 lines, right-aligned 24 px in, its baseline 34 px down, 60% of the page's ink)
+  window.__drawTitle = () => {
+    const words = document.querySelector('#rail .brand span')?.textContent ? `TIDEMOTE · ${document.getElementById('epoch').textContent} · ${document.getElementById('era').textContent}` : '';
+    if (words === last) return; last = words;
+    const s = cv.height / 1080;
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`;
+    c.textAlign = 'right'; c.fillStyle = 'rgba(226,241,240,0.6)';
+    c.fillText(words, cv.width - 24 * s, 34 * s);
+  };
+  t.state.loupe = false; t.hand.set('none');
+});
+// the auto camera on (its button, as a visitor turns it on)
+await T(() => { const b = document.getElementById('auto-play'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); });
+await page.mouse.move(W - 1, H * 0.5);
+
+const WARM_UNTIL = 120;
+const speedFor = (sim) => (sim < WARM_UNTIL ? +v.warm : 1);
+let speed = speedFor(await P.simTime());
+await P.setSpeed(speed);
+log(`world ${await T(() => globalThis.__tidemote.climate().name)}, n ${await T(() => globalThis.__tidemote.eng.count)}, sim ${(await P.simTime()).toFixed(1)} s`);
+
+const stills = String(v.stills || '').split(',').filter(Boolean).map((x) => S(+x));
+const snap = async (name) => { await page.screenshot({ path: winPath(`${out}/stills/${name}.png`), scale: 'device' }); log('still', name); };
+const total = +v.preview ? Math.max(...stills, S(1)) + 1 : S(+v.minutes * 60), segN = S(+v.seg * 60);
+const cdp = await P.ctx.newCDPSession(page);
+const enc = (i) => {
+  const name = `seg_${String(i).padStart(3, '0')}`;
+  const args = ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-',
+    ...(+v.hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '16', '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(v.crf)]),
+    '-g', '120', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', `${out}/${name}.mp4`];
+  const p = ffmpeg(args, { stdio: ['pipe', 'inherit', 'inherit'] });
+  return { name, p, done: new Promise((r) => p.on('close', r)) };
+};
+
+await P.freeze();
+await T(() => { const T = globalThis.__tidemote; T.sound.reset(T.climate().music); globalThis.__snd.length = 0; });
+let seg = null, segI = 0, t0 = Date.now();
+const closeSeg = async () => {
+  if (!seg) return;
+  seg.p.stdin.end(); await seg.done;
+  fs.writeFileSync(winPath(`${out}/${seg.name}.snd.json`), JSON.stringify(await T(() => globalThis.__snd.splice(0))));
+  seg = null;
+};
+for (let f = 0; f < total; f++) {
+  const sim = await P.simTime();
+  if (speedFor(sim) !== speed) { speed = speedFor(sim); await P.setSpeed(speed); log(`speed ×${speed} at sim ${sim.toFixed(1)} s`); }
+  await P.step();
+  await T(() => window.__drawTitle());
+  if (stills.includes(f)) await snap(`f${String(f).padStart(6, '0')}`);
+  if (+v.preview) continue;
+  if (f % segN === 0) { await closeSeg(); seg = enc(segI++); }
+  const s = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 96, optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale: 2 } });
+  if (!seg.p.stdin.write(Buffer.from(s.data, 'base64'))) await new Promise((r) => seg.p.stdin.once('drain', r));
+  if (f % 600 === 599) {
+    const el = (Date.now() - t0) / 1000;
+    log(`${((f + 1) / 60 / 60).toFixed(2)} min filmed, sim ${sim.toFixed(0)} s, ${(el / (f + 1) * 1000).toFixed(0)} ms/frame, ~${((total - f) * el / (f + 1) / 3600).toFixed(1)} h left`);
+  }
+}
+await closeSeg();
+
+if (+v.preview) {
+  // the world run on in natural time at Max to a mature moment, then back to real time with the auto camera finding a
+  // scene and its notes coming up: a still of the layout as the hour will mostly look
+  await P.natural();
+  await P.setSpeed(Infinity);
+  const until = +v.preview > 1 ? +v.preview : 600;
+  while (await P.simTime() < until) await P.wait(5);
+  await P.setSpeed(1);
+  await T(() => { const t = globalThis.__tidemote; if (!t.director.active) document.getElementById('auto-play').click(); });
+  for (let k = 0; k < 3; k++) {
+    // a scene held, a caption up, a note or more on screen (up to two minutes each)
+    for (let i = 0; i < 120; i++) {
+      const st = await T(() => ({ cap: document.getElementById('caption').classList.contains('on'), notes: (globalThis.__tidemote.notes.notes || []).filter((n) => n.exitAt == null).length }));
+      if (st.cap && st.notes >= 1 && i > 10) break;
+      await P.wait(1);
+    }
+    await T(() => window.__drawTitle());
+    await snap(`scene${k}_sim${Math.round(await P.simTime())}`);
+    await P.wait(20);
+  }
+} else {
+  const segs = fs.readdirSync(winPath(out)).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
+  fs.writeFileSync(winPath(`${out}/segs.txt`), segs.map((s) => `file '${s}'`).join('\n') + '\n');
+  await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', `${out}/segs.txt`, '-c', 'copy', '-movflags', '+faststart', `${out}/hour.mp4`], { stdio: 'inherit' }).on('close', r));
+  log(`hour.mp4: ${segs.length} segments`);
+}
+await P.close();
+log('done');
