@@ -56867,6 +56867,7 @@ Reason: ${h}`));
       if (cr2 && cr2.width) noteCap = { l: cr2.left - 8, t: cr2.top - 8, r: cr2.right + 8, b: cr2.bottom + 8, at: now };
       if (noteCap && (cr2?.width || director.active && now - noteCap.at < 30)) avoid.push(noteCap);
       if (plateRect) avoid.push(plateRect);
+      if (globalThis.__noteAvoid) avoid.push(...globalThis.__noteAvoid);
       const sh = director.active ? director.shot : null;
       const mode2 = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
       noteView.draw({

@@ -9,8 +9,8 @@
 //   tools/gpu-node.sh tools/promo/hour.mjs --out /mnt/d/tidemote-promo/hour1 --n 1048576 --minutes 60 [--hevc 1]
 //   --stills 0.5,8,240   seconds of film to save as PNGs (stills/), the film still made up to the last
 //   --corners 0          without the annotations' corner brackets
-//   --shadow 0           the corner title without its faint shadow (film.js has none; on by default here so it reads over
-//                        bright scenes)
+//   --shadow 0           the corner title bare as film.js draws it (by default here a soft dark backing and a shadow, so it
+//                        reads over bright scenes)
 //   --preview 1          stills only: the warm-up's first moments filmed, then (no film) the world run on to an auto
 //                        camera scene with notes up, a still of it (a layout check on a machine without a GPU)
 import fs from 'node:fs';
@@ -43,8 +43,19 @@ await T(([corners, shadow]) => {
     c.clearRect(0, 0, cv.width, cv.height);
     c.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`;
     c.textAlign = 'right'; c.fillStyle = 'rgba(226,241,240,0.6)';
-    if (shadow) { c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 6 * s; c.shadowOffsetY = 1 * s; }
-    c.fillText(words, cv.width - 24 * s, 34 * s);
+    const tw = c.measureText(words).width, x = cv.width - 24 * s, y = 34 * s;
+    if (shadow) {
+      // a soft dark backing (fading out at its ends) and a shadow under the letters, so it reads over bright scenes
+      const l = x - tw - 18 * s, r = x + 12 * s, gr = c.createLinearGradient(l, 0, r, 0);
+      gr.addColorStop(0, 'rgba(4,7,8,0)'); gr.addColorStop(0.18, 'rgba(4,7,8,0.5)'); gr.addColorStop(0.9, 'rgba(4,7,8,0.5)'); gr.addColorStop(1, 'rgba(4,7,8,0)');
+      c.filter = `blur(${7 * s}px)`; c.fillStyle = gr; c.fillRect(l, y - 17 * s, r - l, 24 * s); c.filter = 'none';
+      c.fillStyle = 'rgba(226,241,240,0.82)';
+      c.shadowColor = 'rgba(0,0,0,0.85)'; c.shadowBlur = 5 * s; c.shadowOffsetY = 1 * s;
+    }
+    c.fillText(words, x, y);
+    c.shadowColor = 'transparent';
+    // the annotations keep clear of it (css px)
+    globalThis.__noteAvoid = [{ l: (x - tw) / devicePixelRatio - 16, t: 0, r: innerWidth, b: (y + 12 * s) / devicePixelRatio }];
   };
   t.state.loupe = false; t.hand.set('none');
 }, [+v.corners, +v.shadow]);
