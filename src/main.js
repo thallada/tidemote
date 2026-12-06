@@ -6582,6 +6582,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     if (cr && cr.width) noteCap = { l: cr.left - 8, t: cr.top - 8, r: cr.right + 8, b: cr.bottom + 8, at: now };
     if (noteCap && (cr?.width || (director.active && now - noteCap.at < 30))) avoid.push(noteCap);
     if (plateRect) avoid.push(plateRect);
+    // (a tool's own text burned over the view, css px: tools/promo/hour.mjs's corner title)
+    if (globalThis.__noteAvoid) avoid.push(...globalThis.__noteAvoid);
     const sh = director.active ? director.shot : null;
     const mode = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
     noteView.draw({ now, dt: dtMs / 1000, ppu: cssPPU(), world: eng.grid, flow: noteFlow, shade: noteShade, lens: noteLens, notes: list, model: notes, species: (k) => notes.sp(k), project: noteProject, radius: noteRadius,
