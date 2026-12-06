@@ -77,7 +77,9 @@ const enc = (i) => {
   const name = `seg_${String(i).padStart(3, '0')}`;
   const args = ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-',
     ...(+v.hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '16', '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(v.crf)]),
-    '-g', '120', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', `${out}/${name}.mp4`];
+    '-g', '120', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', `${out}/${name}.mp4`];
+  // (no +faststart on a segment: rewriting a 10 GB file to move its index took ffmpeg minutes on /mnt/d, the page left
+  // waiting at the boundary; the joined hour.mp4 gets it)
   const p = ffmpeg(args, { stdio: ['pipe', 'inherit', 'inherit'] });
   return { name, p, done: new Promise((r) => p.on('close', r)) };
 };
@@ -85,11 +87,22 @@ const enc = (i) => {
 await P.freeze();
 await T(() => { const T = globalThis.__tidemote; T.sound.reset(T.climate().music); globalThis.__snd.length = 0; });
 let seg = null, segI = 0, t0 = Date.now();
+// the page must stay the one the world was grown in: a reload or a crash starts a new world, so the take stops, saying so
+// (the first long take lost its page at a segment boundary, 2026-12-06, the cause unknown: logged here when it comes)
+await T(() => { window.__hourPage = 1; });
+let lost = '';
+page.on('crash', () => { lost = 'the page crashed'; log(lost); });
+page.on('framenavigated', (fr) => { if (fr === page.mainFrame()) { lost = `the page navigated (${fr.url().slice(0, 80)})`; log(lost); } });
+page.on('console', (m) => { if (/lost|destroy|reload/i.test(m.text())) log(`[console ${m.type()}] ${m.text().slice(0, 300)}`); });
+const samePage = async () => !lost && (await T(() => window.__hourPage === 1).catch(() => false));
+// a segment closed without waiting: its sound read from the page first, then its encoder told to finish while the next
+// segment's starts at once (the page is never left idle at a boundary); every encoder is waited on at the end
+const closing = [];
 const closeSeg = async () => {
   if (!seg) return;
-  seg.p.stdin.end(); await seg.done;
-  fs.writeFileSync(winPath(`${out}/${seg.name}.snd.json`), JSON.stringify(await T(() => globalThis.__snd.splice(0))));
-  seg = null;
+  const { name, p, done } = seg; seg = null;
+  try { fs.writeFileSync(winPath(`${out}/${name}.snd.json`), JSON.stringify(await T(() => globalThis.__snd.splice(0)))); }
+  finally { p.stdin.end(); closing.push(done.then((code) => log(`${name}.mp4 closed${code ? ` (ffmpeg exit ${code})` : ''}`))); }
 };
 for (let f = 0; f < total; f++) {
   const sim = await P.simTime();
@@ -98,7 +111,10 @@ for (let f = 0; f < total; f++) {
   await T(() => window.__drawTitle());
   if (stills.includes(f)) await snap(`f${String(f).padStart(6, '0')}`);
   if (+v.preview) continue;
-  if (f % segN === 0) { await closeSeg(); seg = enc(segI++); }
+  if (f % segN === 0) {
+    if (!(await samePage())) { log(`stopping at frame ${f}: ${lost || 'the page is not the one filmed'}; ${segI} segments kept`); break; }
+    await closeSeg(); seg = enc(segI++);
+  }
   const s = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 96, optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale: 2 } });
   if (!seg.p.stdin.write(Buffer.from(s.data, 'base64'))) await new Promise((r) => seg.p.stdin.once('drain', r));
   if (f % 600 === 599) {
@@ -106,7 +122,8 @@ for (let f = 0; f < total; f++) {
     log(`${((f + 1) / 60 / 60).toFixed(2)} min filmed, sim ${sim.toFixed(0)} s, ${(el / (f + 1) * 1000).toFixed(0)} ms/frame, ~${((total - f) * el / (f + 1) / 3600).toFixed(1)} h left`);
   }
 }
-await closeSeg();
+await closeSeg().catch((e) => log(`last segment's sound not read: ${e.message}`));
+await Promise.all(closing);
 
 if (+v.preview) {
   // the world run on in natural time at Max to a mature moment, then back to real time with the auto camera finding a
