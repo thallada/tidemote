@@ -8,12 +8,15 @@
 // rendered afterwards as master.mjs does.
 //   tools/gpu-node.sh tools/promo/hour.mjs --out /mnt/d/tidemote-promo/hour1 --n 1048576 --minutes 60 [--hevc 1]
 //   --stills 0.5,8,240   seconds of film to save as PNGs (stills/), the film still made up to the last
+//   --corners 0          without the annotations' corner brackets
+//   --shadow 0           the corner title without its faint shadow (film.js has none; on by default here so it reads over
+//                        bright scenes)
 //   --preview 1          stills only: the warm-up's first moments filmed, then (no film) the world run on to an auto
 //                        camera scene with notes up, a still of it (a layout check on a machine without a GPU)
 import fs from 'node:fs';
 import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
 
-const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, mature: 0, ...cliArgs() };
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, mature: 0, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
 const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true } });
@@ -25,7 +28,8 @@ await page.addStyleTag({ content: `
   body > *:not(#stage):not(#overlay):not(#hud):not(#__title){display:none!important}
   #hud > *:not(#caption){display:none!important}
   #__title{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000}` });
-await T(() => {
+await T(([corners, shadow]) => {
+  if (!corners) globalThis.__noteCorners = false;
   const cv = document.createElement('canvas'); cv.id = '__title';
   const d = devicePixelRatio; cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
   document.body.append(cv);
@@ -39,10 +43,11 @@ await T(() => {
     c.clearRect(0, 0, cv.width, cv.height);
     c.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`;
     c.textAlign = 'right'; c.fillStyle = 'rgba(226,241,240,0.6)';
+    if (shadow) { c.shadowColor = 'rgba(0,0,0,0.6)'; c.shadowBlur = 6 * s; c.shadowOffsetY = 1 * s; }
     c.fillText(words, cv.width - 24 * s, 34 * s);
   };
   t.state.loupe = false; t.hand.set('none');
-});
+}, [+v.corners, +v.shadow]);
 // the auto camera on (its button, as a visitor turns it on)
 await T(() => { const b = document.getElementById('auto-play'); if (b.getAttribute('aria-pressed') !== 'true') b.click(); });
 await page.mouse.move(W - 1, H * 0.5);
