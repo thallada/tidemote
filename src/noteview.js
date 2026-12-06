@@ -1810,7 +1810,8 @@ export function createNoteView(g) {
     const T2 = performance.now();
     // the frame's devices: its corners, its mode, the species in view, the water's gauge, the key
     owner = 'frame';
-    corners(F.open);
+    // (globalThis.__noteCorners === false: a tool's film without them, tools/promo/hour.mjs --corners 0)
+    if (globalThis.__noteCorners !== false) corners(F.open);
     // (the mode gives way to the page's own text, as the roster does)
     if (modeAt) {
       const w = width('head', F.mode) + 14, mb = { l: modeAt[0] - w / 2, t: modeAt[1] - 11, r: modeAt[0] + w / 2, b: modeAt[1] + 5 };
