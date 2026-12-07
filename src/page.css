@@ -1366,10 +1366,15 @@ canvas.niches { width: 100%; height: 160px; display: block; }
 .stores { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .intro-note .stores { justify-content: center; }
 /* the error-report choice (src/reports.js) at the very foot, as quiet as the note */
-.intro-reports { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; margin-top: var(--s2); color: var(--ink-3); font-size: 12px; cursor: pointer; }
+.intro-reports { display: inline-flex; align-items: center; gap: var(--s1); min-height: 28px; margin-top: var(--s2); color: var(--ink-3); font-size: 12px; }
 .intro-reports[hidden] { display: none; }
+.intro-reports label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; cursor: pointer; }
 .intro-reports input { width: 16px; height: 16px; margin: 0; accent-color: var(--cyan); cursor: pointer; }
-.intro-reports:hover { color: var(--ink-2); }
+.intro-reports label:hover { color: var(--ink-2); }
+/* an i beside a choice: its glossary entry on hover, focus or a tap (tip.js); a 28px target round a 16px glyph */
+.info-i { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--ink-3); cursor: help; }
+.info-i svg { width: 16px; height: 16px; }
+.info-i:hover, .info-i:focus-visible, .info-i[aria-describedby] { color: var(--cyan); }
 .store {
   display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 8px; color: var(--ink-3); border: 1px solid var(--line);
   text-decoration: none; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; font-weight: 500; font-stretch: 112%;

@@ -148,6 +148,8 @@ gpuNote(throttles);
   $('intro-reports').hidden = !canReport;
   box.checked = reporting();
   box.addEventListener('change', () => { setReporting(box.checked); box.blur(); });
+  // (its hint opens on hover or a tap: a click hands focus back too)
+  $('intro-reports-info').addEventListener('click', (e) => e.currentTarget.blur());
 }
 
 // The screen for a world that cannot go on: why, then what can be done. With actions (buttons, each
@@ -7201,10 +7203,11 @@ async function linkedCard(bytes) {
   $('linked').hidden = true;
   URL.revokeObjectURL(url);
 }
-// the page's hints (tip.js), made once: the card page's before the world runs, then the world's
+// the page's hints (tip.js), made once as the page starts: the opening screen's, the card page's, then the world's
 let tipsMade = null;
 const pageTips = () => (tipsMade ??= createTips($('tip')));
 async function start() {
+  pageTips(); // (from the opening screen on: its buttons' hints, the error-report choice's i)
   const bytes = cardFromHash(location.hash);
   if (bytes) {
     // (a card refused, or not drawn, says why once the world runs)
