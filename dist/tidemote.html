@@ -2124,7 +2124,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+352929bac35f", environment: "production", line: 2122, debugId: "d765d90e-9e5e-4f6c-a56f-0e64b5407883" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+e79869eb9850", environment: "production", line: 2122, debugId: "66f8e8fa-798a-44ec-94a0-ed8a8275fdf8" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -53325,7 +53325,7 @@ Reason: ${_}`));
         hide();
       }
       const note = $2("intro-note");
-      const inMenu = (t) => t instanceof Node && (el3.contains(t) || note.contains(t) || $2("intro-fs").contains(t));
+      const inMenu = (t) => t instanceof Node && (el3.contains(t) || note.contains(t) || $2("intro-fs").contains(t) || $2("intro-reports").contains(t));
       const MODS = /* @__PURE__ */ new Set(["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock", "ContextMenu"]);
       function onAny(e) {
         if (!$2("nogpu").hidden || introHidden) return;

@@ -5236,9 +5236,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const hide = () => (state.phase === 'running' ? hideIntro() : setTimeout(hide, 150));
       hide();
     }
-    // (the menu, the note under it, whose store links open and leave the world waiting, and the full screen button)
+    // (the menu, the note under it, whose store links open and leave the world waiting, the full screen button, and the
+    // error-report choice with its i)
     const note = $('intro-note');
-    const inMenu = (t) => t instanceof Node && (el.contains(t) || note.contains(t) || $('intro-fs').contains(t));
+    const inMenu = (t) => t instanceof Node && (el.contains(t) || note.contains(t) || $('intro-fs').contains(t) || $('intro-reports').contains(t));
     const MODS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'ContextMenu']); // i18n-ignore (key names)
     // A click anywhere but the menu begins (a click outside an open panel closes it first); so does a key,
     // but those a menu control uses (Enter, Space, arrows), Escape (closes the panel) and Tab. While the
