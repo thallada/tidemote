@@ -75,10 +75,12 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
   const reportsPlugin = {
     name: 'reports',
     setup(b) {
+      // (keepNames: the SDK drops its own captureException/captureMessage frame from a report's stack by name, and a
+      // minified name left it on top, titling the issue `Object.Ye [as message]`)
       b.onResolve({ filter: /\/sentry-client\.js$/ }, async () => {
         if (!sentry) return { path: 'off', namespace: 'sentry-client' };
         const file = fileURLToPath(new URL('node_modules/.cache/tidemote/sentry-client.min.js', import.meta.url));
-        await build({ absWorkingDir: root, entryPoints: ['./src/sentry-client.js'], outfile: file, bundle: true, minify: true, sourcemap: 'inline', target: 'es2022', format: 'esm', charset: 'utf8', legalComments: 'none', define: { __SENTRY_DEBUG__: 'false', __SENTRY_TRACING__: 'false' } });
+        await build({ absWorkingDir: root, entryPoints: ['./src/sentry-client.js'], outfile: file, bundle: true, minify: true, keepNames: true, sourcemap: 'inline', target: 'es2022', format: 'esm', charset: 'utf8', legalComments: 'none', define: { __SENTRY_DEBUG__: 'false', __SENTRY_TRACING__: 'false' } });
         return { path: file };
       });
       b.onLoad({ filter: /.*/, namespace: 'sentry-client' }, () => ({ contents: 'export const createClient = null;\n', loader: 'js' }));
