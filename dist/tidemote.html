@@ -15115,31 +15115,27 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   let inFront = sd > -1.05;
 
   // --- PASS 1 (FRONT ZONE ONLY): CONTINUOUS DENDRITIC CRYSTAL SURFACE ---
-  var h1 = -sd;
-  var gh1 = ic.grad;
+  var dVal = -1e3;
+  var dGrad = ic.grad;
   var spine1 = 0.0;
-  var anyDend = false;
+  var maxW = 0.0;
+  var hasDend = false;
 
   if (inFront && reach > 0.002) {
     let effPpu = ppu * iceRes;
     // Only simplify branch midpoints at whole-world fit zoom where junctions are sub-pixel (no zoom-crossing pops!)
     let farMode = effPpu < 42.0;
     let microLod = smoothstep(120.0, 340.0, effPpu) * (1.0 - melt);
-    // Deep organic fallback closure (fronds bridge and seal brine pockets while growing; tightens smoothly during
-    // melting or on shrinking cold-probe remnants so small blobs never break into detached splinters)
-    let corePert = (vnoiseT(wp, 1.6, vec2f(3.1, 7.9)) - 0.5) * 0.22 * (1.0 - 0.55 * melt) * reach;
-    let coreVal = -sd - mix(0.62, 0.14, melt) * reach + corePert;
-    let core = vec3f(coreVal, ic.grad);
-    let coreBlend = mix(0.08, 0.16, melt);
-    h1 = coreVal;
+    let hasGrad = dot(ic.grad, ic.grad) > 0.06;
+    let gUnit = dirz(ic.grad);
 
     for (var k = 0; k < 9; k++) {
       let m = select(k - 1 + select(0, 1, k > 4), 4, k == 0);
       let cu = c0 + vec2f(f32(m % 3 - 1), f32(m / 3 - 1));
       let cell = wrapL(cu, N);
       let axPack = heatField[${ICE_AXES}u + u32(cell.y * N.x + cell.x)];
-      let ctrShare = clamp(fract(axPack) * 2.0, 0.0, 1.0);
-      if (ctrShare <= 0.02) { continue; }
+      let grainShare = clamp(fract(axPack) * 2.0, 0.0, 1.0);
+      if (grainShare <= 0.02) { continue; }
       let ctr = (cu + iceJit(cell)) * Sv;
       let d = wp - ctr;
       let dl2 = dot(d, d);
@@ -15149,44 +15145,52 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
       let r1 = 0.99 * near;
       let rT = clamp((dl - r0) / max(r1 - r0, 1e-4), 0.0, 1.0);
       let radEnv = 1.0 - rT * rT * (3.0 - 2.0 * rT);
-      let nucleated = smoothstep(0.02, 0.42, ctrShare);
+      let nucleated = smoothstep(0.02, 0.42, grainShare);
       let wD = nucleated * reach * radEnv;
-      let maxHi = maxLead * wD - sd;
-      if (maxHi < -0.09 || (anyDend && maxHi < h1 - 0.05 && coreVal < h1 - 0.05)) { continue; }
+      if (maxLead * wD - sd < -0.09) { continue; }
       let id = hash12(cell + 0.37);
-      let aa = id * 6.2832 + floor(axPack) * 1.0472;
+      let aa = id * 6.2831853 + floor(axPack) * 1.0471976;
       let ax = vec2f(cos(aa), sin(aa));
       let pp = vec2f(-ax.y, ax.x);
-      // Taper fronds that run nearly tangent to a sharply curved edge (e.g. a small melting cold-probe blob) so
-      // tangent trunk lines can never detach into floating splinters outside a small circle; normal frost fronts
-      // stay at 1.0 because each grain's 6-fold axis aligns within 30° (cos >= 0.866) of the front.
-      let alignW = smoothstep(0.38, 0.72, abs(dot(ax, ic.grad)));
+      // Taper fronds running nearly tangent to a sharply curved edge (small melting cold-probe blob) so tangent
+      // trunk lines never detach into floating splinters; normal frost fronts stay at 1.0 (cos 30° = 0.866 > 0.72).
+      let alignW = select(1.0, smoothstep(0.38, 0.72, abs(dot(ax, gUnit))), hasGrad);
       let wDa = wD * alignW;
-      if (maxLead * wDa - sd < -0.09) { continue; }
+      let maxHi = maxLead * wDa - sd;
+      if (maxHi < -0.09) { continue; }
+      let gW = smoothstep(0.0, 0.24, wDa);
+      maxW = max(maxW, gW);
+      if (hasDend && maxHi < dVal - 0.06 && sd > 0.05) { continue; }
       let u = dot(d, ax);
       let v = dot(d, pp);
       let dend = iceDendrite(u, v, id, ax, pp, sd, wDa, melt, microLod, farMode);
-      let full = smaxG(dend.xyz, core, coreBlend);
-      let envW = smoothstep(0.0, 0.16, radEnv);
-      let hi = mix(coreVal, full.x, envW);
-      let ghi = mix(core.yz, full.yz, envW);
-      let spI = dend.w * radEnv;
-      if (!anyDend) {
-        h1 = hi; gh1 = ghi; spine1 = spI; anyDend = true;
-      } else if (hi > h1 - 0.036) {
+      // Smoothly retreat fading grains below the continuous core surface so crossing dl == near never jumps!
+      let hi = mix(-sd - 0.68, dend.x, gW);
+      let ghi = mix(ic.grad, dend.yz, gW);
+      let spI = dend.w * gW;
+      if (!hasDend) {
+        dVal = hi; dGrad = ghi; spine1 = spI; hasDend = true;
+      } else if (hi > dVal - 0.036) {
         // C1-smooth crystal union between neighboring grains so emerging fronds blend gradually without popping creases
         let kGrain = 0.022;
-        let bh = clamp(0.5 + 0.5 * (hi - h1) / kGrain, 0.0, 1.0);
-        h1 = mix(h1, hi, bh) + kGrain * bh * (1.0 - bh);
-        gh1 = mix(gh1, ghi, bh);
+        let bh = clamp(0.5 + 0.5 * (hi - dVal) / kGrain, 0.0, 1.0);
+        dVal = mix(dVal, hi, bh) + kGrain * bh * (1.0 - bh);
+        dGrad = mix(dGrad, ghi, bh);
         spine1 = mix(spine1, spI, bh);
       }
     }
   }
 
+  // Continuous fallback core: transitions smoothly from -sd - 0.62 (behind active fronds) to -sd (where no grain
+  // reaches), completely eliminating circular cliff arcs around warm holes or domain edges.
+  let coreW = maxW * reach;
+  let corePert = select(0.0, (vnoiseT(wp, 1.6, vec2f(3.1, 7.9)) - 0.5) * 0.22 * (1.0 - 0.55 * melt) * coreW, coreW > 0.001);
+  let core = vec3f(-sd - mix(0.62, 0.14, melt) * coreW + corePert, ic.grad);
+  let mergedH = select(core, smaxG(vec3f(dVal, dGrad), core, mix(0.08, 0.16, melt)), hasDend);
+
   // Exact Euclidean signed distance ed to the solid-liquid interface (positive = ice, negative = open water)
-  let H = select(-sd, h1, anyDend);
-  let gradH = select(ic.grad, gh1, anyDend);
+  let H = mergedH.x;
+  let gradH = mergedH.yz;
   let gLen = max(length(gradH), 0.35 / max(rg, 1.0));
   let ed = H / gLen;
   if (ed < -0.04 - 3.0 * px) { return vec4f(0.0); }
@@ -15253,7 +15257,7 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   c += glassTint * sheetScatter * bodyMask * mix(1.0, 0.55, fresh);
 
   // --- LAYER B: GLASSY CRYSTAL MIDRIBS & DELICATE OBLIQUE PRISM BEVELS ON DENDRITES ---
-  if (anyDend && fresh > 0.01 && iceCov > 0.001) {
+  if (hasDend && fresh > 0.01 && iceCov > 0.001) {
     let bladeLod = smoothstep(1.0, 4.5, 0.13 * ppu * iceRes);
     let edgeProx = exp(-max(ed, 0.0) / max(0.020, 2.8 * px));
     let bevelSheen = smoothstep(-0.05, 0.9, oblique) * edgeProx * 0.016 * bladeLod;
@@ -17073,30 +17077,37 @@ fn hashI(p: vec2f) -> f32 {
   let cell = vec2f(f32(gid.x % u32(N.x)), f32(gid.x / u32(N.x)));
   let th = hashI(cell + 0.37) * 6.2832;
   let ctr = (cell + vec2f(hashI(cell + 31.0), hashI(cell + 48.3)) * 0.64 + 0.18) * (world / N);
-  // (bilinear share at ctr for nucleation; wider 3x3 stencil for the approaching front's gradient so the crystal's
-  // hexagonal axis aligns BEFORE it becomes visible and then LOCKS permanently while frozen — never abruptly flipping!)
+  // Sample bilinear share at ctr plus a 3x3 domain stencil around ctr:
+  // 1) grainShare combines ctr with its 3x3 domain average so a tiny warm hole (e.g. metabolizing cells) sitting right
+  //    on a grain center never switches off the surrounding crystal domain or leaves a bald circular arc;
+  // 2) once ice touches the 3x3 domain (max3x3 >= 0.01), the grain's 6-fold orientation LOCKS permanently (stored as
+  //    m + 6, identical angle mod 2π) until the entire 3x3 domain melts completely back to open water (< 0.002),
+  //    preventing any oscillating hole from ever unlocking and cycling crystal configurations!
   let uc = ctr - 0.5;
   let ic = vec2i(floor(uc));
   let tc = uc - floor(uc);
   let s00 = shownAt(ic.x, ic.y); let s10 = shownAt(ic.x + 1, ic.y);
   let s01 = shownAt(ic.x, ic.y + 1); let s11 = shownAt(ic.x + 1, ic.y + 1);
-  let ctrShare = clamp(mix(mix(s00, s10, tc.x), mix(s01, s11, tc.x), tc.y), 0.0, 0.99);
+  let ctrShare = mix(mix(s00, s10, tc.x), mix(s01, s11, tc.x), tc.y);
+  let cx = i32(round(uc.x));
+  let cy = i32(round(uc.y));
+  let tl = shownAt(cx - 1, cy - 1); let tc0 = shownAt(cx, cy - 1); let tr = shownAt(cx + 1, cy - 1);
+  let ml = shownAt(cx - 1, cy);     let mc0 = shownAt(cx, cy);     let mr = shownAt(cx + 1, cy);
+  let bl = shownAt(cx - 1, cy + 1); let bc0 = shownAt(cx, cy + 1); let br = shownAt(cx + 1, cy + 1);
+  let max3x3 = max(max(max(tl, tc0), max(tr, ml)), max(max(mc0, mr), max(max(bl, bc0), br)));
+  let avg3x3 = (4.0 * mc0 + 2.0 * (tc0 + ml + mr + bc0) + (tl + tr + bl + br)) * 0.0625;
+  let grainShare = clamp(max(ctrShare, avg3x3), 0.0, 0.99);
+
   let at = ${ICE_AXES}u + gid.x;
   let prev = bitcast<f32>(atomicLoad(&heat[at]));
   var m = floor(prev);
-  let prevShare = fract(prev) * 2.0;
-  // Unlock axis only on a fresh world load or when the grain has completely melted back to zero (iceShowMain zeroes
-  // below 0.002, well below iceLook's 0.02 visibility threshold). Once nucleated, a crystal keeps its lattice
-  // orientation locked until it melts away completely — preventing any abrupt 60° configuration snaps!
-  let unlocked = u.k >= 1.0 || prevShare < 0.002;
-  if (unlocked) {
-    if (u.k >= 1.0) { m = 0.0; }
-    // Smooth 3x3 Sobel gradient centered near ctr so an approaching front aligns the axis well before nucleation
-    let cx = i32(round(uc.x));
-    let cy = i32(round(uc.y));
-    let tl = shownAt(cx - 1, cy - 1); let tc0 = shownAt(cx, cy - 1); let tr = shownAt(cx + 1, cy - 1);
-    let ml = shownAt(cx - 1, cy);                                    let mr = shownAt(cx + 1, cy);
-    let bl = shownAt(cx - 1, cy + 1); let bc0 = shownAt(cx, cy + 1); let br = shownAt(cx + 1, cy + 1);
+  let locked = m >= 6.0 && u.k < 1.0 && max3x3 >= 0.002;
+  if (!locked) {
+    if (u.k >= 1.0) {
+      m = 0.0;
+    } else if (m >= 6.0) {
+      m = m - 6.0;
+    }
     let gr = -vec2f((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl), (bl + 2.0 * bc0 + br) - (tl + 2.0 * tc0 + tr));
     let gl = length(gr);
     if (gl > 1e-4) {
@@ -17104,14 +17115,15 @@ fn hashI(p: vec2f) -> f32 {
       var best = 0.0;
       var bd = -1e9;
       for (var k = 0; k < 6; k++) {
-        let a = th + f32(k) * 1.0472;
+        let a = th + f32(k) * 1.0471976;
         let dk = dot(gr, vec2f(cos(a), sin(a)));
         if (dk > bd) { bd = dk; best = f32(k); }
       }
       m = best;
     }
+    if (max3x3 >= 0.01) { m = m + 6.0; }
   }
-  atomicStore(&heat[at], bitcast<u32>(m + ctrShare * 0.5));
+  atomicStore(&heat[at], bitcast<u32>(m + grainShare * 0.5));
 }
 `
   );
@@ -25338,7 +25350,7 @@ ${e.message}` : String(e?.message || e));
       this._iceGen = this.worldGeneration;
       this._iceT = realT;
       const cells = this.grid[0] * this.grid[1], u = new ArrayBuffer(16), w = new Uint32Array(u);
-      new Float32Array(u)[0] = 1 - Math.exp(-dt / ICE_EASE);
+      new Float32Array(u)[0] = fresh ? 1 : Math.min(0.999, 1 - Math.exp(-dt / ICE_EASE));
       w[1] = cells;
       w[2] = this.grid[0];
       w[3] = this.grid[1];
@@ -45204,9 +45216,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "542755494cae8350") return;
+      if (localStorage.getItem(key) === "35d694fdbfbcb712") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "542755494cae8350");
+      if (res) localStorage.setItem(key, "35d694fdbfbcb712");
     } catch {
     }
   }
