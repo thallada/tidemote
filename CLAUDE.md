@@ -5,6 +5,7 @@ GPU biosphere simulation (WebGPU, WGSL) with a browser page and headless tools. 
 ## Commands
 
 - `npm run build` bundles `src/` with esbuild into the single-file `dist/tidemote.html`.
+- Previews: push a branch to GitHub and Cloudflare Workers Builds deploys it (`npm run build:site`, wrangler.jsonc) to `https://<branch>.tidemote.com` over HTTPS, a few minutes later: the way to review a branch on real devices (phones, the PWA, error reports as `preview`) without a local server. `main` deploys tidemote.com itself.
 - `npm test` runs unit tests (`test/*.test.js`) and a short headless smoke sim.
 - `node tools/sim.mjs --chrome --n 4096 --minutes 5 --out run.json` runs the page's ecology headlessly and writes JSON metrics.
 - `node tools/compare.mjs --chrome --seeds 3 --minutes 5 --n 4096 --jobs 3 --out runs base '{}' variant '{"k":{"bite":0.4}}'` compares configurations across seeds.
