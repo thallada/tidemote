@@ -131,6 +131,90 @@ function memorySink(type) {
 }
 
 /**
+ * What a film's frame shows, drawn into a 2D context w × h: the world's canvas (call it while the canvas's texture is
+ * current: right after it was drawn), the overlay of marks, the caption as the page shows it (faded in and out with it,
+ * `ease` of the way a frame), and the corner title. createFilm films it; tools/promo/hour.mjs encodes it frame by frame.
+ * draw(ctx, w, h, { title(ctx, w, h) }) may draw a title of its own.
+ */
+export function filmComposer({ canvas, overlay = null, caption = null, title = () => '', ease = 0.08 }) {
+  const cs = { capA: 0 };
+  // the caption, as the page shows it, faded in and out with it
+  function drawCaption(ctx, w) {
+    if (!caption) return;
+    cs.capA += ((caption.classList.contains('on') ? 1 : 0) - cs.capA) * ease;
+    if (cs.capA < 0.02 || !captionPicture(w / innerWidth)) return;
+    ctx.globalAlpha = cs.capA;
+    ctx.drawImage(capPic.cv, capPic.x, capPic.y);
+    ctx.globalAlpha = 1;
+  }
+  // A picture of the caption at k film pixels to the page's: its plate, ticked corners, dotted rule and each letter
+  // where the page lays them out (so its wrapping and place too), in the page's styles (.caption in page.css). Drawn
+  // again only when its words or place change.
+  const capPic = { key: '', ok: false, cv: null, x: 0, y: 0 };
+  function captionPicture(k) {
+    const key = `${caption.innerHTML}|${caption.style.left}|${innerWidth}x${innerHeight}|${k}`;
+    if (key === capPic.key) return capPic.ok;
+    capPic.key = key;
+    const r = caption.getBoundingClientRect(), cs = getComputedStyle(caption);
+    capPic.ok = !!(caption.textContent && r.width);
+    if (!capPic.ok) return false;
+    // (where it rests once shown: less the slide it fades in with)
+    capPic.x = r.left * k; capPic.y = (r.top - new DOMMatrix(cs.transform).m42) * k;
+    const cv = capPic.cv = capPic.cv || document.createElement('canvas');
+    cv.width = Math.ceil(r.width * k); cv.height = Math.ceil(r.height * k);
+    const c = cv.getContext('2d');
+    c.scale(k, k);
+    const W = r.width, H = r.height;
+    c.fillStyle = cs.backgroundColor; c.fillRect(0, 0, W, H);
+    c.fillStyle = cs.getPropertyValue('--tick');
+    for (const [x, y, sx, sy] of [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]]) { c.fillRect(x, y, 5 * sx, sy); c.fillRect(x, y, sx, 5 * sy); }
+    const rule = caption.querySelector('.cap-rule');
+    if (rule) {
+      const q = rule.getBoundingClientRect(), [dx, dy] = getComputedStyle(rule).backgroundSize.split(' ').map(parseFloat);
+      c.fillStyle = cs.getPropertyValue('--line-2');
+      for (let x = q.left - r.left + dx / 2; x < q.right - r.left; x += dx) { c.beginPath(); c.arc(x, q.top - r.top + dy / 2, 1.2, 0, 2 * Math.PI); c.fill(); }
+    }
+    const walk = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let t; (t = walk.nextNode());) {
+      const s = getComputedStyle(t.parentElement), p = parseFloat(s.fontStretch);
+      c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      c.fontStretch = STRETCH.reduce((a, b) => (Math.abs(b[0] - p) < Math.abs(a[0] - p) ? b : a))[1];
+      c.fillStyle = s.color; c.textAlign = 'center';
+      const asc = c.measureText(t.data).fontBoundingBoxAscent, ls = parseFloat(s.letterSpacing) || 0;
+      // (each letter centred in the advance the page gave it, which keeps the page's tabular digits in their columns)
+      for (const m of t.data.matchAll(/\S/gu)) {
+        range.setStart(t, m.index); range.setEnd(t, m.index + m[0].length);
+        const q = range.getBoundingClientRect();
+        c.fillText(m[0], q.left - r.left + (q.width - ls) / 2, q.top - r.top + asc);
+      }
+      if (s.textDecorationLine.includes('underline')) {
+        range.selectNodeContents(t);
+        c.fillStyle = s.textDecorationColor;
+        for (const q of range.getClientRects()) c.fillRect(q.left - r.left, q.top - r.top + asc + parseFloat(s.textUnderlineOffset || 0), q.width, parseFloat(s.textDecorationThickness) || 1);
+      }
+    }
+    return true;
+  }
+  function drawTitle(ctx, w, h) {
+    const s = h / 1080;
+    ctx.save();
+    ctx.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`; // i18n-ignore (a font)
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(226,241,240,0.6)';
+    ctx.fillText(title(), w - 24 * s, 34 * s);
+    ctx.restore();
+  }
+  return {
+    draw(ctx, w, h, { title: own = null } = {}) {
+      ctx.drawImage(canvas, 0, 0, w, h);
+      if (overlay && overlay.width) ctx.drawImage(overlay, 0, 0, w, h);
+      drawCaption(ctx, w);
+      (own || drawTitle)(ctx, w, h);
+    },
+  };
+}
+
+/**
  * createFilm({ canvas, source () -> [w, h] the view's full size in device pixels, overlay, caption (the caption element), audio () -> MediaStream|null,
  *   title () -> string (the corner's words), name () -> file name stem, desktop (window.tidemoteDesktop.film, or null),
  *   onChange (state), onSaved ({ blob?, path?, name, bytes, why }), onError (message) })
@@ -139,7 +223,8 @@ function memorySink(type) {
  */
 export function createFilm({ canvas, source = null, overlay = null, caption = null, audio = () => null, title = () => '', name = () => 'tidemote', desktop = null, onChange = () => {}, onSaved = null, onError = () => {} }) {
   const fmt = filmFormat();
-  const st = { state: 'idle', rec: null, cv: null, ctx: null, capA: 0, t0: 0, tEnd: 0, bytes: 0, rate: [], sink: null, cap: Infinity, why: '' };
+  const comp = filmComposer({ canvas, overlay, caption, title });
+  const st = { state: 'idle', rec: null, cv: null, ctx: null, t0: 0, tEnd: 0, bytes: 0, rate: [], sink: null, cap: Infinity, why: '' };
   const set = (s) => { st.state = s; onChange(s); };
 
   function start() {
@@ -233,63 +318,6 @@ export function createFilm({ canvas, source = null, overlay = null, caption = nu
     return b[0] > a[0] ? ((b[1] - a[1]) * 1000) / (b[0] - a[0]) : 0;
   }
 
-  // the caption, as the page shows it, faded in and out with it
-  function drawCaption(ctx, w) {
-    if (!caption) return;
-    st.capA += ((caption.classList.contains('on') ? 1 : 0) - st.capA) * 0.08;
-    if (st.capA < 0.02 || !captionPicture(w / innerWidth)) return;
-    ctx.globalAlpha = st.capA;
-    ctx.drawImage(capPic.cv, capPic.x, capPic.y);
-    ctx.globalAlpha = 1;
-  }
-  // A picture of the caption at k film pixels to the page's: its plate, ticked corners, dotted rule and each letter
-  // where the page lays them out (so its wrapping and place too), in the page's styles (.caption in page.css). Drawn
-  // again only when its words or place change.
-  const capPic = { key: '', ok: false, cv: null, x: 0, y: 0 };
-  function captionPicture(k) {
-    const key = `${caption.innerHTML}|${caption.style.left}|${innerWidth}x${innerHeight}|${k}`;
-    if (key === capPic.key) return capPic.ok;
-    capPic.key = key;
-    const r = caption.getBoundingClientRect(), cs = getComputedStyle(caption);
-    capPic.ok = !!(caption.textContent && r.width);
-    if (!capPic.ok) return false;
-    // (where it rests once shown: less the slide it fades in with)
-    capPic.x = r.left * k; capPic.y = (r.top - new DOMMatrix(cs.transform).m42) * k;
-    const cv = capPic.cv = capPic.cv || document.createElement('canvas');
-    cv.width = Math.ceil(r.width * k); cv.height = Math.ceil(r.height * k);
-    const c = cv.getContext('2d');
-    c.scale(k, k);
-    const W = r.width, H = r.height;
-    c.fillStyle = cs.backgroundColor; c.fillRect(0, 0, W, H);
-    c.fillStyle = cs.getPropertyValue('--tick');
-    for (const [x, y, sx, sy] of [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]]) { c.fillRect(x, y, 5 * sx, sy); c.fillRect(x, y, sx, 5 * sy); }
-    const rule = caption.querySelector('.cap-rule');
-    if (rule) {
-      const q = rule.getBoundingClientRect(), [dx, dy] = getComputedStyle(rule).backgroundSize.split(' ').map(parseFloat);
-      c.fillStyle = cs.getPropertyValue('--line-2');
-      for (let x = q.left - r.left + dx / 2; x < q.right - r.left; x += dx) { c.beginPath(); c.arc(x, q.top - r.top + dy / 2, 1.2, 0, 2 * Math.PI); c.fill(); }
-    }
-    const walk = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT), range = document.createRange();
-    for (let t; (t = walk.nextNode());) {
-      const s = getComputedStyle(t.parentElement), p = parseFloat(s.fontStretch);
-      c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-      c.fontStretch = STRETCH.reduce((a, b) => (Math.abs(b[0] - p) < Math.abs(a[0] - p) ? b : a))[1];
-      c.fillStyle = s.color; c.textAlign = 'center';
-      const asc = c.measureText(t.data).fontBoundingBoxAscent, ls = parseFloat(s.letterSpacing) || 0;
-      // (each letter centred in the advance the page gave it, which keeps the page's tabular digits in their columns)
-      for (const m of t.data.matchAll(/\S/gu)) {
-        range.setStart(t, m.index); range.setEnd(t, m.index + m[0].length);
-        const q = range.getBoundingClientRect();
-        c.fillText(m[0], q.left - r.left + (q.width - ls) / 2, q.top - r.top + asc);
-      }
-      if (s.textDecorationLine.includes('underline')) {
-        range.selectNodeContents(t);
-        c.fillStyle = s.textDecorationColor;
-        for (const q of range.getClientRects()) c.fillRect(q.left - r.left, q.top - r.top + asc + parseFloat(s.textUnderlineOffset || 0), q.width, parseFloat(s.textDecorationThickness) || 1);
-      }
-    }
-    return true;
-  }
   /** Call right after the world's canvas was drawn this frame (its texture is still current). */
   function frame() {
     if (st.state !== 'recording' || !st.ctx) return;
@@ -297,16 +325,7 @@ export function createFilm({ canvas, source = null, overlay = null, caption = nu
     if (now - st.last < 1000 / 30 - 4) return;
     st.last = Math.max(now - 1000 / 30, st.last + 1000 / 30); // (on the 30 fps beat, without drifting behind)
     const ctx = st.ctx, { width: w, height: h } = st.cv;
-    ctx.drawImage(canvas, 0, 0, w, h);
-    if (overlay && overlay.width) ctx.drawImage(overlay, 0, 0, w, h);
-    drawCaption(ctx, w);
-    const s = h / 1080;
-    ctx.save();
-    ctx.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`; // i18n-ignore (a font)
-    ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(226,241,240,0.6)';
-    ctx.fillText(title(), w - 24 * s, 34 * s);
-    ctx.restore();
+    comp.draw(ctx, w, h);
     const probe = globalThis.__FILM_PROBE;
     if (probe) {
       // (tools/film-quality.mjs: each frame's number as a barcode in the bottom left corner, 16 blocks of
