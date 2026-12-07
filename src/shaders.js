@@ -11562,7 +11562,7 @@ ${POST_STRUCT}struct Loupe { center: vec2f, radius: f32, strength: f32, res: vec
 // Prefix of DRAW's View: reuse the inspection cameras, without another buffer (lit: 1 where the world's light shows,
 // the main view, the loupe and the live close-up; 0 in a card's portrait)
 struct MicroView { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, p: array<vec4f, 4>, level: f32, lit: u32 };
-struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32 };
+struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32, snap: f32, q0: f32, q1: f32, q2: f32 };
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> post: Post;
@@ -14250,11 +14250,24 @@ fn loupeScene(r: vec2f) -> vec3f {
 }
 
 // trails: carry last frame's image along with the camera, then fade it
+// The history at u: filtered, or (rp.snap, sprites a few pixels across under a moving camera) the one texel u falls in.
+// Filtered, a moving camera resamples it between pixels and spreads each sprite's light and coverage into its
+// neighbors, which the composite (dividing light by coverage) shows brighter: the view brightened about 3% far out as
+// it moved, and until 2026-12-06 such trails were dropped while the camera moved (they vanished on every zoom there).
+// Taken whole, nothing spreads; the engine moves the history by whole pixels as it pans (Engine._snapRes keeps the
+// rest for the next frame), so it never lags by more than half a pixel, and a zoom picks each pixel's nearest texel.
+fn reprojTap(u: vec2f) -> vec4f {
+  if (rp.snap > 0.5) {
+    let d = vec2f(textureDimensions(src));
+    return textureLoad(src, vec2i(clamp(floor(u * d), vec2f(0.0), d - 1.0)), 0);
+  }
+  return textureSampleLevel(src, samp, u, 0.0);
+}
 @fragment fn fsReproj(i: VO) -> @location(0) vec4f {
   let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift;
   if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) { return vec4f(0.0); }
   // trails fade coverage with light, so faded overlaps stay averaged
-  return textureSampleLevel(src, samp, u, 0.0) * rp.k;
+  return reprojTap(u) * rp.k;
 }
 
 // The trails are burnt into the film: each frame's cells show through the water as it bent the view that frame (the
@@ -14280,7 +14293,7 @@ fn viewBend(f: texture_2d<f32>, uv: vec2f, res: vec2f, ppu: f32) -> vec2f {
   let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift + viewBend(fieldWas, was, vec2f(rp.p1, rp.p2), rp.p0)
     - viewBend(fieldA, x, post.res, post.ppu) * rp.scale;
   if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) { return vec4f(0.0); }
-  return textureSampleLevel(src, samp, u, 0.0) * rp.k;
+  return reprojTap(u) * rp.k;
 }
 
 // The close-up (the specimen viewer, and the cards' portraits it takes), in the look as the main view has it (no

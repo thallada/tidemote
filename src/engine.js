@@ -718,7 +718,7 @@ class Engine {
     this.setDownStage = d.createBuffer({ size: (1 + PIPE_SP + PIPE_MAX) * 4, usage: U.COPY_DST | U.MAP_READ });
     this.setDownJob = null; // one at a time (set, then sent, until read back)
     this.trackStage = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ buf: d.createBuffer({ size: 56, usage: U.COPY_DST | U.MAP_READ }), busy: false }));
-    b.reprojU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
+    b.reprojU = d.createBuffer({ size: 48, usage: U.UNIFORM | U.COPY_DST });
     // Every view's scene pass (the main view's, the loupe's, the close-up's) also gathers the living alone in a
     // second target (fsPointLive), which the scene lays over matter and stone (overCells); its other draws leave
     // that target be. One set of pipelines for the three: the loupe and the close-up draw at a blend constant of 1.
@@ -3651,12 +3651,21 @@ class Engine {
         const t = this.settings.trails;
         let keep = Math.pow(t, 60 * (realT > lc.t ? Math.min(0.5, realT - lc.t) : 1 / 60));
         // A moving camera resamples the last image between pixels, spreading each cell's light into its neighbors,
-        // where the living drawn over it no longer hide it: sprites a pixel or two across brightened the view as
-        // the camera moved (3% far out). Those carry nothing while it moves; the gain keeps the view as bright.
-        if (!carry && (sx !== 1 || sy !== 1 || wx || wy)) { const s = Math.min(1, Math.max(0, (ps - 2) / 3)); keep *= s * s * (3 - 2 * s); }
+        // where the living drawn over it no longer hide it: sprites a few pixels across brightened the view as the
+        // camera moved (3% far out). Those take the history texel by texel instead (reprojTap's snap), moved by whole
+        // pixels as the camera pans, what is left over kept for the next frame (_snapRes): no spreading, and the trails
+        // stay while zooming (until 2026-12-06 they carried nothing while the camera moved, and vanished on a zoom)
+        let shx = (wx * lc.ppu) / lc.w, shy = (wy * lc.ppu) / lc.h, snap = 0;
+        if (!carry && ps < 5 && (sx !== 1 || sy !== 1 || wx || wy)) {
+          const r = this._snapRes ??= [0, 0];
+          const px = wx * lc.ppu + r[0], py = wy * lc.ppu + r[1];
+          const ix = Math.round(px), iy = Math.round(py);
+          r[0] = px - ix; r[1] = py - iy;
+          shx = ix / lc.w; shy = iy / lc.h; snap = 1;
+        } else this._snapRes = null;
         gain = (1 - keep) / (1 - t);
         if (keep > 0) {
-          d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, (wx * lc.ppu) / lc.w, (wy * lc.ppu) / lc.h, keep, lc.ppu, lc.w, lc.h]));
+          d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, shx, shy, keep, lc.ppu, lc.w, lc.h, snap, 0, 0, 0]));
           // (burnt in where the water showed them, by the change in its bend since the last frame: fsReprojFilm; after a
           // resize, with no field of the last frame's size, as before)
           const film = !carry && this._fieldWasOK;

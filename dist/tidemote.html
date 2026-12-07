@@ -2124,7 +2124,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+b27154012817", environment: "production", line: 2122, debugId: "2b6de6c4-60d5-4f84-9836-577740c9afae" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+352929bac35f", environment: "production", line: 2122, debugId: "d765d90e-9e5e-4f6c-a56f-0e64b5407883" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -13872,7 +13872,7 @@ ${POST_STRUCT}struct Loupe { center: vec2f, radius: f32, strength: f32, res: vec
 // Prefix of DRAW's View: reuse the inspection cameras, without another buffer (lit: 1 where the world's light shows,
 // the main view, the loupe and the live close-up; 0 in a card's portrait)
 struct MicroView { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, p: array<vec4f, 4>, level: f32, lit: u32 };
-struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32 };
+struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32, snap: f32, q0: f32, q1: f32, q2: f32 };
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> post: Post;
@@ -16560,11 +16560,24 @@ fn loupeScene(r: vec2f) -> vec3f {
 }
 
 // trails: carry last frame's image along with the camera, then fade it
+// The history at u: filtered, or (rp.snap, sprites a few pixels across under a moving camera) the one texel u falls in.
+// Filtered, a moving camera resamples it between pixels and spreads each sprite's light and coverage into its
+// neighbors, which the composite (dividing light by coverage) shows brighter: the view brightened about 3% far out as
+// it moved, and until 2026-12-06 such trails were dropped while the camera moved (they vanished on every zoom there).
+// Taken whole, nothing spreads; the engine moves the history by whole pixels as it pans (Engine._snapRes keeps the
+// rest for the next frame), so it never lags by more than half a pixel, and a zoom picks each pixel's nearest texel.
+fn reprojTap(u: vec2f) -> vec4f {
+  if (rp.snap > 0.5) {
+    let d = vec2f(textureDimensions(src));
+    return textureLoad(src, vec2i(clamp(floor(u * d), vec2f(0.0), d - 1.0)), 0);
+  }
+  return textureSampleLevel(src, samp, u, 0.0);
+}
 @fragment fn fsReproj(i: VO) -> @location(0) vec4f {
   let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift;
   if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) { return vec4f(0.0); }
   // trails fade coverage with light, so faded overlaps stay averaged
-  return textureSampleLevel(src, samp, u, 0.0) * rp.k;
+  return reprojTap(u) * rp.k;
 }
 
 // The trails are burnt into the film: each frame's cells show through the water as it bent the view that frame (the
@@ -16590,7 +16603,7 @@ fn viewBend(f: texture_2d<f32>, uv: vec2f, res: vec2f, ppu: f32) -> vec2f {
   let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift + viewBend(fieldWas, was, vec2f(rp.p1, rp.p2), rp.p0)
     - viewBend(fieldA, x, post.res, post.ppu) * rp.scale;
   if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) { return vec4f(0.0); }
-  return textureSampleLevel(src, samp, u, 0.0) * rp.k;
+  return reprojTap(u) * rp.k;
 }
 
 // The close-up (the specimen viewer, and the cards' portraits it takes), in the look as the main view has it (no
@@ -23505,7 +23518,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.setDownStage = d.createBuffer({ size: (1 + PIPE_SP + PIPE_MAX) * 4, usage: U.COPY_DST | U.MAP_READ });
       this.setDownJob = null;
       this.trackStage = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ buf: d.createBuffer({ size: 56, usage: U.COPY_DST | U.MAP_READ }), busy: false }));
-      b.reprojU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
+      b.reprojU = d.createBuffer({ size: 48, usage: U.UNIFORM | U.COPY_DST });
       const rpLiveDesc = (mod, vs, fs, topology, blend, live, constants = {}) => ({
         layout: "auto",
         vertex: { module: mod, entryPoint: vs, constants },
@@ -26934,13 +26947,20 @@ ${e.message}` : String(e?.message || e));
           const sx = lc.ppu * W4 / (cam.ppu * lc.w), sy = lc.ppu * H4 / (cam.ppu * lc.h);
           const t = this.settings.trails;
           let keep = Math.pow(t, 60 * (realT > lc.t ? Math.min(0.5, realT - lc.t) : 1 / 60));
-          if (!carry && (sx !== 1 || sy !== 1 || wx || wy)) {
-            const s = Math.min(1, Math.max(0, (ps - 2) / 3));
-            keep *= s * s * (3 - 2 * s);
-          }
+          let shx = wx * lc.ppu / lc.w, shy = wy * lc.ppu / lc.h, snap = 0;
+          if (!carry && ps < 5 && (sx !== 1 || sy !== 1 || wx || wy)) {
+            const r = this._snapRes ??= [0, 0];
+            const px = wx * lc.ppu + r[0], py = wy * lc.ppu + r[1];
+            const ix = Math.round(px), iy = Math.round(py);
+            r[0] = px - ix;
+            r[1] = py - iy;
+            shx = ix / lc.w;
+            shy = iy / lc.h;
+            snap = 1;
+          } else this._snapRes = null;
           gain = (1 - keep) / (1 - t);
           if (keep > 0) {
-            d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, wx * lc.ppu / lc.w, wy * lc.ppu / lc.h, keep, lc.ppu, lc.w, lc.h]));
+            d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, shx, shy, keep, lc.ppu, lc.w, lc.h, snap, 0, 0, 0]));
             const film = !carry && this._fieldWasOK;
             pass2.setPipeline(film ? this.main.reprojFilm : this.main.reproj);
             pass2.setBindGroup(0, carry ? carry.bg : (film ? this.reprojFilmBG : this.reprojBG)[srcI]);
@@ -47684,9 +47704,9 @@ Reason: ${_}`));
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "8920dc3f0c6f9160") return;
+      if (localStorage.getItem(key) === "e6564db92d49392d") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "8920dc3f0c6f9160");
+      if (res) localStorage.setItem(key, "e6564db92d49392d");
     } catch {
     }
   }
