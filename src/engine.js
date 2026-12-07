@@ -1885,7 +1885,7 @@ class Engine {
     const fresh = this._iceGen !== this.worldGeneration, dt = fresh ? Infinity : Math.max(0, realT - this._iceT);
     this._iceGen = this.worldGeneration; this._iceT = realT;
     const cells = this.grid[0] * this.grid[1], u = new ArrayBuffer(16), w = new Uint32Array(u);
-    new Float32Array(u)[0] = 1 - Math.exp(-dt / ICE_EASE); w[1] = cells; w[2] = this.grid[0]; w[3] = this.grid[1];
+    new Float32Array(u)[0] = fresh ? 1.0 : Math.min(0.999, 1 - Math.exp(-dt / ICE_EASE)); w[1] = cells; w[2] = this.grid[0]; w[3] = this.grid[1];
     this.device.queue.writeBuffer(this.b.iceShowU, 0, u);
     const cp = enc.beginComputePass();
     cp.setPipeline(this.cpIceArgs); cp.setBindGroup(0, this.iceArgsBG); cp.dispatchWorkgroups(1);
