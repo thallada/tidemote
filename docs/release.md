@@ -135,7 +135,7 @@ app's main process (`page/sentry.json`), so every build reports. What needs sett
    uploading; for the addon's frames, `npx @sentry/cli debug-files upload` the steamworks.js `.node` files and
    Valve's libraries from a packaged build.
 6. By hand: `npm run build:release` builds and sends the release with the `sentry` CLI's own login
-   (`sentry auth login`); `node build.mjs --upload --deploy` records a deploy as well.
+   (`sentry auth login`).
 
 Each build that sends sends it in steps (`releaseSteps` in `build.mjs`): create the release, set its commits,
 upload the source map, finalize it, and on CI (`CI` on GitHub Actions, `WORKERS_CI` on Cloudflare) record a deploy

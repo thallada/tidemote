@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('tidemoteDesktop', {
   files: { own: call('files:own'), list: call('files:list'), read: call('files:read') },
   onClosing: (fn) => { ipcRenderer.on('closing', () => fn()); ipcRenderer.send('closing:listen'); },
   // error reports (errors.js): set(on) tells the main process the viewer's choice (kept for its next launch: its own
-  // errors and native crashes), info() -> { store, environment, main } for the page's own reports
+  // errors and native crashes), info() -> { store, environment } for the page's own reports
   reports: { set: call('reports:set'), info: call('reports:info') },
   // a film written as it is made, into Videos/Tidemote (src/film.js): open(name) -> { id, free }, then
   // write(id, bytes) in order, patch(id, at, bytes), close(id) -> its path

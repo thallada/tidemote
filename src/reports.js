@@ -88,11 +88,6 @@ export function describeWorld(fn) { worldOf = fn; }
 export function crumb(category, message, data) {
   api?.crumb({ category, message, data, level: 'info' });
 }
-/** An error the page caught (it goes on, or says so itself). */
-export function report(error, { tags, extra, level, fingerprint } = {}) {
-  if (!api) return;
-  try { api.capture(error, { tags, extra, level, fingerprint }); } catch { /* never let a report break the page */ }
-}
 /** The error screen (main.js fail): what failed (id: its message's id), the words shown (detail, maybe the
  *  browser's own), and the error behind it where there was one. */
 export function reportFailure(id, detail, error, extra = {}) {

@@ -19,7 +19,7 @@ process, which passes Steam's on to the Steam helper, below) and is otherwise th
 - `fullscreen`: `toggle()`, `get()`, `on(fn)` and `forced()` (true under gamescope, where the page hides its
   full-screen button).
 - `reports`: `set(on)`, the viewer's error-report choice for the main process, and `info()` →
-  `{ store, environment, main }` for the page's own reports (Error reports, below).
+  `{ store, environment }` for the page's own reports (Error reports, below).
 
 The window opens full screen, and windowed (1600×900) only when the player last left it windowed
 (F11, F or the top bar's button); `main.js` keeps that in `userData/window.json`. `--windowed` opens a

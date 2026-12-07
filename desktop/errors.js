@@ -97,6 +97,5 @@ export function setReportsChoice(value) {
   return on;
 }
 
-/** What the page's reports share with these (preload.cjs reports.info): the storefront, the environment, and
- *  whether this process reports too. */
-export const reportsInfo = () => ({ store, environment: cfg ? environment() : null, main: !!sdk });
+/** What the page's reports share with these (preload.cjs reports.info): the storefront and the environment. */
+export const reportsInfo = () => ({ store, environment: cfg ? environment() : null });
