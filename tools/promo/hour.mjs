@@ -11,7 +11,9 @@
 //   --quality 96         the JPEG quality frames travel to ffmpeg at
 //   --capture encode     each frame composed in the page as its films are (film.js filmComposer: the world's canvas, the
 //                        marks, the caption, the title) and encoded there by the browser's own hardware encoder
-//                        (WebCodecs, --mbps Mb/s), only the encoded bytes sent out: no 4K screenshot a frame (which took
+//                        (WebCodecs at a fixed quantizer, --qp 16 as the screenshot path's NVENC; --qp 0 a bitrate,
+//                        --mbps Mb/s; no frame rate is declared, as Chrome refuses a hardware 4K encoder past 30 fps,
+//                        and each frame's timestamp keeps the film at 60), only the encoded bytes sent out: no 4K screenshot a frame (which took
 //                        ~145 of ~175 ms a frame, 2026-12-07); the default, screenshot, films the page as it is drawn
 //   --corners 0          without the annotations' corner brackets
 //   --shadow 0           the corner title bare as film.js draws it (by default here a soft dark backing and a shadow, so it
@@ -21,7 +23,7 @@
 import fs from 'node:fs';
 import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
 
-const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, mature: 0, ...cliArgs() };
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, qp: 16, mature: 0, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
 const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true }, sndAll: true });
@@ -100,7 +102,7 @@ fs.writeFileSync(winPath(`${out}/film.json`), JSON.stringify({ t0: t0Page, fps: 
 // --capture encode: the page composes and encodes each frame itself; ffmpeg only wraps the stream
 let codec = null;
 if (v.capture === 'encode') {
-  codec = await T(async ([mbps, segN]) => {
+  codec = await T(async ([mbps, segN, qp]) => {
     const T = globalThis.__tidemote, W = innerWidth * devicePixelRatio, H = innerHeight * devicePixelRatio;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d', { alpha: false });
@@ -110,9 +112,10 @@ if (v.capture === 'encode') {
     const tries = [['hevc', 'hvc1.1.6.L156.B0', { hevc: { format: 'annexb' } }], ['h264', 'avc1.640034', { avc: { format: 'annexb' } }]];
     let pick = null;
     for (const [name, c, extra] of tries) {
-      const cfg = { codec: c, width: W, height: H, framerate: 60, bitrate: mbps * 1e6, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware', ...extra };
+      const rate = qp > 0 ? { bitrateMode: 'quantizer' } : { bitrate: mbps * 1e6, bitrateMode: 'variable' };
+      const cfg = { codec: c, width: W, height: H, ...rate, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware', ...extra };
       const r = await VideoEncoder.isConfigSupported(cfg).catch(() => null);
-      if (r && r.supported) { pick = [name, r.config]; break; }
+      if (r && r.supported) { pick = [name, r.config, name === 'hevc' ? 'hevc' : 'avc']; break; }
     }
     if (!pick) return null;
     const S = window.__cap = { out: [], err: null, drawn: -1, n: 0, dup: 0 };
@@ -123,7 +126,7 @@ if (v.capture === 'encode') {
     S.enc.configure(pick[1]);
     const encode = (k) => {
       const vf = new VideoFrame(cv, { timestamp: Math.round(k * 1e6 / 60), duration: Math.round(1e6 / 60) });
-      S.enc.encode(vf, { keyFrame: k % segN === 0 || k % 120 === 0 }); vf.close(); S.n++;
+      S.enc.encode(vf, { keyFrame: k % segN === 0 || k % 120 === 0, ...(qp > 0 ? { [pick[2]]: { quantizer: qp } } : {}) }); vf.close(); S.n++;
     };
     // frame k: composed while the world's canvas is current (a display tap runs in the frame that draws it)
     window.__capArm = (k) => {
@@ -139,9 +142,9 @@ if (v.capture === 'encode') {
       return S.out.splice(0).map(([f, b]) => [f, b64(b)]);
     };
     return pick[0];
-  }, [+v.mbps, segN]);
-  if (!codec) throw new Error('this browser offers no hardware encoder for 4K60 HEVC or H.264 (try --capture screenshot)');
-  log(`capture: composed and encoded in the page (${codec}, ${v.mbps} Mb/s)`);
+  }, [+v.mbps, segN, +v.qp]);
+  if (!codec) throw new Error('this browser offers no 4K HEVC or H.264 encoder (try --capture screenshot)');
+  log(`capture: composed and encoded in the page (${codec}, ${+v.qp > 0 ? `quantizer ${v.qp}` : `${v.mbps} Mb/s`})`);
 }
 let seg = null, segI = 0, t0 = Date.now();
 // the page must stay the one the world was grown in: a reload or a crash starts a new world, so the take stops, saying so
