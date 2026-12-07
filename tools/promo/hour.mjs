@@ -20,7 +20,7 @@ import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
 const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, mature: 0, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
-const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true } });
+const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true }, sndAll: true });
 const { page, T } = P;
 const log = (...a) => console.log(`[hour ${new Date().toISOString().slice(11, 19)}]`, ...a);
 
@@ -86,7 +86,12 @@ const enc = (i) => {
 };
 
 await P.freeze();
-await T(() => { const T = globalThis.__tidemote; T.sound.reset(T.climate().music); globalThis.__snd.length = 0; });
+// the soundtrack from the first frame: its messages from here on, each at its time on the page's clock (frame k at
+// t0 + k/60 s), so tools/promo/hour-sound.mjs renders the audio thread offline in step with the film; the reset (the
+// world's music and its era, as a new world's page sends it) is the first of them
+const t0Page = await T(() => performance.now());
+await T(() => { const T = globalThis.__tidemote, c = T.climate(); globalThis.__snd.length = 0; T.sound.reset(c.music, c.name); });
+fs.writeFileSync(winPath(`${out}/film.json`), JSON.stringify({ t0: t0Page, fps: 60, w: W * 2, h: H * 2, seg: +v.seg, music: await T(() => globalThis.__tidemote.climate().music), climate: await T(() => globalThis.__tidemote.climate().name) }));
 let seg = null, segI = 0, t0 = Date.now();
 // the page must stay the one the world was grown in: a reload or a crash starts a new world, so the take stops, saying so
 // (the first long take lost its page at a segment boundary, 2026-12-06, the cause unknown: logged here when it comes)
