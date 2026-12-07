@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REPORTS_KEY, reportsOn, keepReports, bareUrl, scrubText, scrubBreadcrumb, scrubEvent, failFingerprint, createLimiter, gpuContext, BUNDLE_FILE } from '../src/telemetry.js';
+import { REPORTS_KEY, reportsOn, keepReports, bareUrl, scrubText, scrubBreadcrumb, scrubEvent, failFingerprint, createLimiter, gpuContext, BUNDLE_FILE, automated, reportable } from '../src/telemetry.js';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
 
@@ -91,4 +91,26 @@ test('gpu context from adapter info', () => {
     { name: 'nvidia ampere', vendor_name: 'nvidia', api_type: 'WebGPU', architecture: 'ampere', device: undefined, timestamps: true });
   assert.equal(gpuContext(undefined).name, 'unknown');
   assert.equal(gpuContext({ description: 'Apple M2' }).name, 'Apple M2');
+});
+
+test('a browser a program runs is automated: webdriver, or headless Chrome with webdriver hidden', () => {
+  assert.equal(automated({ webdriver: true, userAgent: 'Mozilla/5.0 Chrome/156.0' }), true);
+  assert.equal(automated({ webdriver: false, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/159.0.8154.0 Safari/537.36' }), true);
+  assert.equal(automated({ webdriver: false, userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/156.0.8078 Safari/537.36' }), false);
+  assert.equal(automated(undefined), false);
+});
+
+test('reportable keeps an error with a stack, and names one made for an error without', () => {
+  const real = new Error('boom');
+  assert.equal(reportable(real), real);
+  // a DOMException from WebGPU: an Error whose stack is only its first line
+  const dom = new Error("Failed to execute 'requestDevice'");
+  dom.name = 'OperationError'; dom.stack = `OperationError: ${dom.message}`;
+  const e = reportable(dom);
+  assert.notEqual(e, dom);
+  assert.equal(e.name, 'OperationError');
+  assert.equal(e.message, dom.message);
+  assert.match(e.stack, /\n\s+at /);
+  const m = reportable('Binding size (32) is smaller than 48', 'GPUValidationError');
+  assert.equal(`${m.name}: ${m.message}`, 'GPUValidationError: Binding size (32) is smaller than 48');
 });

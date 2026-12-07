@@ -62,6 +62,22 @@ export function scrubEvent(event, { page, line = 1, debugId = '' } = {}) {
 // (addresses, sizes, line numbers), so one driver's message is one issue however its numbers vary.
 export const failFingerprint = (id, detail) => ['fail', String(id), String(detail ?? '').split('\n')[0].replace(/\d+/g, '0').slice(0, 120)];
 
+/** A browser run by a program, not a visitor: navigator.webdriver (Playwright, the headless tools), or headless
+ *  Chrome, whose user agent says so even where a tool hides webdriver to meet the page as a visitor does
+ *  (tools/menu-check.mjs, tools/lib/inputpage.mjs) and where a crawler renders the page; its GPU is SwiftShader,
+ *  whose process dies under a world's load and reports the loss and everything after it. */
+export const automated = (nav = globalThis.navigator) => !!nav?.webdriver || /HeadlessChrome/.test(nav?.userAgent || '');
+
+/** An error a report can be titled and grouped by: its own where it carries a stack (a DOMException from WebGPU,
+ *  like requestDevice's OperationError, carries none, and Sentry then titles the issue by the reporting code's
+ *  function), else one made here, named as the original (or `name`), its stack the path that reported it. */
+export function reportable(error, name = 'Error') { // i18n-ignore
+  if (error instanceof Error && /\n\s+at |@/.test(error.stack || '')) return error;
+  const e = new Error(error instanceof Error ? error.message : String(error ?? ''));
+  e.name = (error instanceof Error && error.name) || name;
+  return e;
+}
+
 /** A gate on how much one page sends (a frame's error repeating sends it once): ok(key) is true for a key's first
  *  sighting while fewer than `max` have passed. */
 export function createLimiter(max) {

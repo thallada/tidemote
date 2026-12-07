@@ -7,7 +7,7 @@
 // told to its main process (desktop/errors.js), which reports its own errors and native crashes (a renderer or GPU
 // process gone) by it from its next launch's first moment, and which says what both share (the storefront).
 import { createClient } from './sentry-client.js';
-import { reportsOn, keepReports, scrubEvent, scrubBreadcrumb, bareUrl, failFingerprint, createLimiter, gpuContext } from './telemetry.js';
+import { reportsOn, keepReports, scrubEvent, scrubBreadcrumb, bareUrl, failFingerprint, createLimiter, gpuContext, automated, reportable } from './telemetry.js';
 import { LOCALE } from './i18n.js';
 
 /* global __TIDEMOTE_SENTRY__ */
@@ -22,6 +22,9 @@ const desk = globalThis.tidemoteDesktop || null;
 const shellCall = (fn, ...a) => { try { return Promise.resolve(desk?.reports?.[fn]?.(...a)).catch(() => null); } catch { return Promise.resolve(null); } };
 
 let api = null, sent = 0, worldOf = null, gpu = null, told = false;
+// the GPU device lost: whatever fails after it (a calibration's allocation, the next request) follows from it, and
+// the loss itself was reported
+let deviceGone = false;
 // what the desktop shell says of this copy ({ store: steam|itch|direct, environment }), once asked
 let shell = null;
 // a GPU error nothing caught repeats every frame: each message is sent once, a dozen kinds at most
@@ -41,7 +44,7 @@ export function setReporting(on) {
 export function startReports() {
   // (the shell hears the kept choice as the page starts, so its file follows a choice made before it kept one)
   if (!told) { told = true; shellCall('set', reportsOn(store())); }
-  if (api || !reporting() || navigator.webdriver) return;
+  if (api || !reporting() || automated()) return;
   const page = () => bareUrl(location.href);
   // (a page opened on localhost or from a file is a developer's: its reports go apart from the public site's)
   const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -49,7 +52,7 @@ export function startReports() {
     api = createClient({
       dsn: CFG.dsn, release: CFG.release || undefined, environment: local ? 'development' : CFG.environment,
       beforeSend(event) {
-        if (!reporting() || ++sent > MAX_EVENTS) return null;
+        if (!reporting() || (deviceGone && event.tags?.failure !== 'err.device-lost') || ++sent > MAX_EVENTS) return null;
         scrubEvent(event, { page: page(), line: CFG.line, debugId: CFG.debugId });
         // where this copy came from, as the desktop shell's own reports say it: `web`, or the shell's storefront
         const dist = desk ? shell?.store : 'web';
@@ -91,11 +94,13 @@ export function crumb(category, message, data) {
 /** The error screen (main.js fail): what failed (id: its message's id), the words shown (detail, maybe the
  *  browser's own), and the error behind it where there was one. */
 export function reportFailure(id, detail, error, extra = {}) {
-  if (!api) return;
+  if (!api || deviceGone) return;
+  if (id === 'err.device-lost') deviceGone = true;
   const tags = { failure: id }, more = { detail, ...extra };
   try {
-    if (error instanceof Error) api.capture(error, { tags, extra: more, fingerprint: failFingerprint(id, error.message || detail) });
-    else api.message(`${id}: ${String(detail).split('\n')[0]}`, { level: 'error', tags, extra: more, fingerprint: failFingerprint(id, detail) });
+    // (a failure without an error is captured as one named by its id, so the issue reads `err.device-lost: ...`)
+    const e = error instanceof Error ? reportable(error) : reportable(String(detail).split('\n')[0], id);
+    api.capture(e, { level: 'error', tags, extra: more, fingerprint: failFingerprint(id, error instanceof Error ? (error.message || detail) : detail) });
   } catch { /* never let a report break the page */ }
 }
 /** A GPU error nothing caught (the device's uncapturederror: validation, out of memory, internal), once a message. */
@@ -103,6 +108,6 @@ export function reportGpuError(error) {
   if (!api) return;
   const kind = error?.constructor?.name || 'GPUError', msg = String(error?.message ?? error);
   crumb('gpu', `${kind}: ${msg.slice(0, 200)}`);
-  if (!gpuOnce(`${kind}:${msg}`)) return;
-  try { api.message(`${kind}: ${msg.split('\n')[0]}`, { level: 'error', tags: { failure: 'gpu-uncaptured', 'gpu.error': kind }, extra: { message: msg }, fingerprint: failFingerprint(kind, msg) }); } catch { /* as above */ }
+  if (deviceGone || !gpuOnce(`${kind}:${msg}`)) return;
+  try { api.capture(reportable(msg.split('\n')[0], kind), { level: 'error', tags: { failure: 'gpu-uncaptured', 'gpu.error': kind }, extra: { message: msg }, fingerprint: failFingerprint(kind, msg) }); } catch { /* as above */ }
 }
