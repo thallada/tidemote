@@ -12596,8 +12596,9 @@ fn iceSeen(wp: vec2f) -> IceSeen {
   o.share = f.x;
   o.rg = gl / max(g, 1e-4);
   o.grad = f.yz / gl;
-  // Softly normalize gradient when small so merging saddles never swing the reach sample abruptly
-  let q = wp + f.yz / max(g, 0.08) * 2.5 - 0.5;
+  // Softly normalize gradient when small so merging saddles never swing the reach sample abruptly; sample 1.4 units
+  // inward so small cold-probe blobs (radius ~1.5-2.0) also reach full crystalline maturity while tiny nuclei stay 0
+  let q = wp + f.yz / max(g, 0.08) * 1.4 - 0.5;
   let i = vec2i(floor(q));
   let t = q - floor(q);
   let behind = mix(mix(gridPost(${ICE_SHOWN}u, i.x, i.y), gridPost(${ICE_SHOWN}u, i.x + 1, i.y), t.x),
@@ -12605,9 +12606,13 @@ fn iceSeen(wp: vec2f) -> IceSeen {
   o.reach = smoothstep(0.55, 0.95, behind);
   return o;
 }
-// How fast the ice at a point grows, to draw it (0..1): a frost's as it freezes (weather.z), the cold probe's where it
-// chills the water far below the open water's; in near-freezing water only (T at the point).
-fn iceGrowth(T: f32) -> f32 { return max(smoothstep(0.0, 0.3, post.weather.z), probeCold(T)) * smoothstep(3.0, 0.5, T); }
+// How fast the ice at a point grows, to draw it (0..1): a frost's as it freezes (weather.z), or the cold probe's while
+// interior T is actively supercooled below 0°C in warm water (once the probe lifts, latent heat warms melting ice to
+// 0°C so growth drops smoothly to 0 and melting takes over).
+fn iceGrowth(T: f32) -> f32 {
+  let probeFreeze = smoothstep(-0.08, -0.85, T) * smoothstep(1.5, 3.5, post.heat.x) * smoothstep(2.0, 5.0, post.heat.x - T);
+  return max(smoothstep(0.0, 0.3, post.weather.z) * smoothstep(3.0, 0.5, T), probeFreeze);
+}
 // Smooth polynomial union of two scalar fields with exact analytical 2D gradients: vec3f(value, gx, gy).
 fn smaxG(a: vec3f, b: vec3f, k: f32) -> vec3f {
   let h = clamp(0.5 + 0.5 * (b.x - a.x) / k, 0.0, 1.0);
@@ -12676,7 +12681,7 @@ fn iceFrond(u: f32, vsIn: f32, si: f32, F: f32, id: f32, S2: f32, sd: f32, wD: f
   let stemShift = (hash12(vec2f(si, id * 9.7 + 3.1)) - 0.5) * 0.28 * F;
   let vs = vsIn - stemShift;
   let av = abs(vs);
-  let Ls = ICE_LEAD * mix(1.0, 0.44, melt) * select(0.22 + 0.78 * fh * fh, 0.08, fh < 0.11);
+  let Ls = ICE_LEAD * mix(1.0, 0.72, melt) * select(0.22 + 0.78 * fh * fh, 0.08, fh < 0.11);
   let z = Ls * wD - sd;
   if (z < -0.14 || av > 0.85 * F) { return vec4f(-0.25, 0.0, 0.0, 0.0); }
 
@@ -12757,7 +12762,7 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   let px = 1.0 / max(ppu * iceRes, 1e-3);
   let sd = ic.sd;
   let reach = ic.reach;
-  let maxLead = ICE_LEAD * mix(1.0, 0.44, melt);
+  let maxLead = ICE_LEAD * mix(1.0, 0.72, melt);
   // Immediate early-out in open water well ahead of any possible crystal tip
   if (sd > maxLead * reach + 0.14 + 3.0 * px) { return vec4f(0.0); }
 
@@ -12765,7 +12770,7 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   let rg = ic.rg;
   let N = max(tileN(ICE_GS), vec2f(3.0));
   let Sv = post.world / N;
-  let near = 1.12 * min(Sv.x, Sv.y);
+  let near = 1.18 * min(Sv.x, Sv.y);
   let c0 = floor(wp / Sv);
   // Deep inside solid ice (sd < -1.05) fronds have completely coalesced, so skip Pass 1 completely!
   let inFront = sd > -1.05;
@@ -12781,9 +12786,10 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
     // Only simplify branch midpoints at whole-world fit zoom where junctions are sub-pixel (no zoom-crossing pops!)
     let farMode = effPpu < 42.0;
     let microLod = smoothstep(120.0, 340.0, effPpu) * (1.0 - melt);
-    // Deep organic fallback closure (fronds bridge and seal brine pockets before coreVal ever activates!)
-    let corePert = (vnoiseT(wp, 1.6, vec2f(3.1, 7.9)) - 0.5) * 0.22;
-    let coreVal = -sd - 0.66 + corePert;
+    // Deep organic fallback closure (fronds bridge and seal brine pockets while growing; tightens smoothly during
+    // melting or on shrinking cold-probe remnants so small blobs never break into detached splinters)
+    let corePert = (vnoiseT(wp, 1.6, vec2f(3.1, 7.9)) - 0.5) * 0.22 * (1.0 - 0.55 * melt) * reach;
+    let coreVal = -sd - mix(0.62, 0.14, melt) * reach + corePert;
     let core = vec3f(coreVal, ic.grad);
     let coreBlend = mix(0.08, 0.16, melt);
     h1 = coreVal;
@@ -12800,8 +12806,8 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
       let dl2 = dot(d, d);
       if (dl2 >= near * near) { continue; }
       let dl = sqrt(dl2);
-      let r0 = 0.60 * near;
-      let r1 = 0.98 * near;
+      let r0 = 0.68 * near;
+      let r1 = 0.99 * near;
       let rT = clamp((dl - r0) / max(r1 - r0, 1e-4), 0.0, 1.0);
       let radEnv = 1.0 - rT * rT * (3.0 - 2.0 * rT);
       let nucleated = smoothstep(0.02, 0.42, ctrShare);
@@ -12812,9 +12818,15 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
       let aa = id * 6.2832 + floor(axPack) * 1.0472;
       let ax = vec2f(cos(aa), sin(aa));
       let pp = vec2f(-ax.y, ax.x);
+      // Taper fronds that run nearly tangent to a sharply curved edge (e.g. a small melting cold-probe blob) so
+      // tangent trunk lines can never detach into floating splinters outside a small circle; normal frost fronts
+      // stay at 1.0 because each grain's 6-fold axis aligns within 30° (cos >= 0.866) of the front.
+      let alignW = smoothstep(0.38, 0.72, abs(dot(ax, ic.grad)));
+      let wDa = wD * alignW;
+      if (maxLead * wDa - sd < -0.09) { continue; }
       let u = dot(d, ax);
       let v = dot(d, pp);
-      let dend = iceDendrite(u, v, id, ax, pp, sd, wD, melt, microLod, farMode);
+      let dend = iceDendrite(u, v, id, ax, pp, sd, wDa, melt, microLod, farMode);
       let full = smaxG(dend.xyz, core, coreBlend);
       let envW = smoothstep(0.0, 0.16, radEnv);
       let hi = mix(coreVal, full.x, envW);
@@ -13010,83 +13022,141 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   return vec4f(max(c, vec3f(0.0)), iceCov);
 }
 // The ice's look at wp (in the world's own coordinates) from its iceSeen, seen at ppu pixels a unit:
-// over what is frozen, translucent dendritic crystals solidifying into polycrystalline sheets, and strictly in open
-// supercooled water ahead of an actively freezing front, delicate floating hexagonal platelets & stellar frazil.
+// over what is frozen, translucent dendritic crystals solidifying into polycrystalline sheets, and strictly in very
+// cold near-freezing open water (during a frost or around the cold probe), subtle floating hexagonal ice platelets,
+// sectored plates, and miniature 6-armed stellar frazil crystals.
 fn iceOver(wp: vec2f, ic: IceSeen, ppu: f32) -> vec3f {
   let T = waterAt(wp).x;
-  let grow = iceGrowth(T);
-  // Latent heat pins T near 0°C right at a melting edge, so combine local T with warming ambient water (post.heat.x)
-  let melt = clamp((smoothstep(0.02, 0.35, T) + smoothstep(0.62, 1.45, post.heat.x) * 0.85) * (1.0 - grow), 0.0, 1.0);
+  // For the ice front's freeze/melt state, sample temperature just inside the ice margin so a cold probe sitting in
+  // warm (16-20°C) water does not see warm open water across its own dendrite tips and squash them flat.
+  let Tice = select(T, waterAt(wp + ic.grad * clamp(ic.sd + 0.55, 0.0, 1.8)).x, ic.sd > -0.55 && ic.sd < 2.2);
+  let grow = iceGrowth(Tice);
+  let melt = clamp((smoothstep(0.04, 0.45, Tice) + smoothstep(0.62, 1.45, post.heat.x) * 0.85) * (1.0 - grow), 0.0, 1.0);
   var res = vec4f(0.0);
   if (ic.sd < (ICE_LEAD + ICE_OWN) * ic.reach + 0.3) { res = iceLook(wp, ic, ppu, grow, melt); }
   var c = res.rgb;
   let openWater = 1.0 - res.w;
-  let amt = max(smoothstep(7.0, 0.6, ic.sd) * grow, smoothstep(0.008, 0.32, ic.share) * (1.0 - melt));
-  if (openWater > 0.01 && ic.sd > -0.1 && amt > 0.0) { c += frazil(wp, amt, ppu) * openWater; }
+  // Isolated frazil crystals float strictly in very cold near-freezing open water (T < 1.15°C), cleanly outside the
+  // main ice blocks' dendritic fringe; frazil evaluates ice distance at each crystal's center via ic.sd + dot(d, ic.grad)
+  // (zero extra buffer reads) so crystals grow and dissolve uniformly without ever being half-clipped.
+  let coldWater = smoothstep(1.15, -0.15, T) * (1.0 - 0.85 * melt);
+  if (openWater > 0.01 && coldWater > 0.02 && ic.sd > 0.65) { c += frazil(wp, coldWater, ic.sd, ic.grad, ppu) * openWater; }
   return c;
 }
-// Delicate microscopic hexagonal ice platelets & miniature 6-armed stellar frazil crystals in supercooled open water.
-fn frazilStar(wp: vec2f, cu: vec2f, N: vec2f, sp: vec2f, amt: f32, ppu: f32) -> vec3f {
+// Isolated microscopic ice crystals in very cold near-freezing open water:
+// three authentic 6-fold hexagonal (Ih) frazil habits—translucent hexagonal basal platelets, faceted sectored plates,
+// and delicate 6-armed stellar dendrites in supercooled water—shaded with subtle darkfield glass optics.
+fn frazil(wp: vec2f, coldWater: f32, sd: f32, grad: vec2f, ppu: f32) -> vec3f {
+  if (ppu * iceRes < 14.0) { return vec3f(0.0); }
   let px = 1.0 / max(ppu * iceRes, 1e-3);
+  let N = tileN(2.4);
+  let sp = post.world / N;
+  let cu = floor(wp / sp);
   let cell = wrapL(cu, N);
   let hc = hash12(cell + 0.5);
-  if (hc > 0.14 + 0.55 * amt) { return vec3f(0.0); }
-  let ctr = (cu + iceJit(cell + 7.0)) * sp;
-  let R = (0.08 + 0.24 * sqr(hash12(cell + 4.0))) * smoothstep(hc, hc + 0.36, amt);
+  if (hc > 0.66) { return vec3f(0.0); }
+  // Center stays inside [0.25, 0.75] of the 2.4-unit cell (margin >= 0.60 > maxR + 3*px), so 1 single cell lookup is exact!
+  let jit = vec2f(hash12(cell + 38.0), hash12(cell + 55.3)) * 0.50 + 0.25;
+  let ctr = (cu + jit) * sp;
+  let hSize = hash12(cell + 4.0);
+  let maxR = 0.09 + 0.18 * hSize * hSize;
   let d = wp - ctr;
-  let r = length(d);
-  if (r > R * 1.15 + 3.0 * px || R < 0.03) { return vec3f(0.0); }
-  let lod = smoothstep(1.0, 3.2, ppu * iceRes * R);
+  let r2 = dot(d, d);
+  let maxBound = maxR * 1.10 + 3.0 * px;
+  if (r2 > maxBound * maxBound) { return vec3f(0.0); }
+  // Evaluate distance to the ice front at the crystal's own center via first-order SDF shift (grad = -∇sd) so every
+  // pixel of the crystal shares the same uniform size and never gets clipped by a steep front gradient.
+  let sdCtr = sd + dot(d, grad);
+  let outsideIce = smoothstep(1.15, 2.25, sdCtr);
+  let amt = coldWater * outsideIce;
+  if (hc > 0.14 + 0.52 * amt) { return vec3f(0.0); }
+  let growth = smoothstep(hc * 0.72, hc * 0.72 + 0.34, amt);
+  let R = maxR * growth;
+  let bound = R * 1.10 + 3.0 * px;
+  if (r2 > bound * bound || R < 0.032) { return vec3f(0.0); }
+  let lod = smoothstep(1.1, 3.6, ppu * iceRes * R);
   if (lod <= 0.001) { return vec3f(0.0); }
+  let r = sqrt(r2);
 
-  let ang0 = hash12(cell + 6.0) * 1.0472;
+  // Fold smoothly into one of the 6 hexagonal crystal sectors (ar = 0 points along a crystal a-axis / vertex)
+  let ang0 = hash12(cell + 6.0) * 1.0471976;
   let ca = cos(ang0); let sa = sin(ang0);
   let q0 = vec2f(d.x * ca + d.y * sa, -d.x * sa + d.y * ca);
   let a = atan2z(q0.y, q0.x);
-  let k = round(a / 1.0472);
-  let ak = k * 1.0472;
-  let ar = a - ak;
+  let ar = a - round(a / 1.0471976) * 1.0471976;
   let s = r * cos(ar);
   let p = abs(r * sin(ar));
-  let ah = hash12(cell + k + 11.0);
-  let armLen = R * (0.76 + 0.24 * ah);
+  // Exact Euclidean distance to the flat faces of a regular hexagon whose 6 vertices lie along ar = 0
+  let hexD = s * 0.8660254 + p * 0.5;
+  let habit = hash12(cell + 17.7);
 
-  let starness = smoothstep(0.10, 0.22, R);
-  let plateR = R * mix(0.75, 0.25, starness);
-  let plateH = plateR - s;
-  let wArm = mix(0.011, 0.0035, clamp(s / max(armLen, 1e-3), 0.0, 1.0)) * (R / 0.22);
-  var hArm = min(armLen - s, wArm - p);
-  if (starness > 0.05 && s > plateR * 0.7 && s < armLen) {
-    let u0 = s - 0.57735 * p;
-    let t = p * 1.1547;
-    let sp2 = max(0.038, 0.22 * R);
-    let j = round(u0 / sp2);
-    let bl = max(0.0, (armLen - j * sp2) * 0.48) * (0.45 + 0.55 * hash12(vec2f(j, k * 5.0 + cell.x * 3.1)));
-    let bx = abs(u0 - j * sp2) * 0.866025;
-    hArm = max(hArm, min(bl - t, wArm * 0.70 - bx));
+  // Habit 1: translucent hexagonal basal platelet (all tiny nuclei begin as clean hexagonal plates)
+  var H = R * 0.8660254 - hexD;
+  var plateH = H;
+  var innerDetail = 0.0;
+
+  if (habit >= 0.46 && R > 0.105) {
+    let dev = smoothstep(0.105, 0.20, R);
+    if (habit < 0.76) {
+      // Habit 2: faceted sectored hexagonal plate (6 broad 60°-pointed prism tabs emerging from the hexagon's vertices)
+      let coreR = R * mix(1.0, 0.62, dev);
+      plateH = coreR * 0.8660254 - hexD;
+      let tabTip = (R - s) * 0.5 - p * 0.8660254;
+      let tabSide = R * mix(0.45, 0.22, dev) - p;
+      let tabH = min(tabTip, tabSide);
+      let ks = 0.015 * R;
+      let hm = clamp(0.5 + 0.5 * (tabH - plateH) / ks, 0.0, 1.0);
+      H = mix(plateH, tabH, hm) + ks * hm * (1.0 - hm);
+      // Whisper-fine radial crystal rib connecting the core to each of the 6 vertices
+      innerDetail = exp(-sqr(p / max(0.0020, 0.75 * px))) * smoothstep(0.0, 0.008, H) * 0.20 * dev;
+    } else {
+      // Habit 3: delicate 6-armed stellar dendrite (only in coldest water where R develops fully)
+      let coreR = R * mix(1.0, 0.26, dev);
+      plateH = coreR * 0.8660254 - hexD;
+      let tArm = clamp(s / max(R, 1e-3), 0.0, 1.0);
+      let wArm = R * mix(0.085, 0.025, tArm);
+      var armH = min((R - s) * 0.5 - p * 0.8660254, wArm - p);
+      if (dev > 0.15 && s > coreR * 0.55 && s < R) {
+        let u0 = s - 0.5773503 * p;
+        let t = p * 1.1547005;
+        let sp2 = max(0.032, 0.24 * R);
+        let j = round(u0 / sp2);
+        if (j >= 1.0 && j * sp2 < R * 0.82) {
+          let bl = max(0.0, (R - j * sp2) * 0.46) * (0.65 + 0.35 * hash12(vec2f(j, cell.x * 3.1 + cell.y * 7.3)));
+          let bx = abs(u0 - j * sp2) * 0.8660254;
+          let bH = min((bl - t) * 0.5 - bx * 0.8660254, wArm * 0.78 - bx);
+          let kb = 0.008 * R;
+          let hb = clamp(0.5 + 0.5 * (bH - armH) / kb, 0.0, 1.0);
+          armH = mix(armH, bH, hb) + kb * hb * (1.0 - hb);
+        }
+      }
+      let ks = 0.012 * R;
+      let hm = clamp(0.5 + 0.5 * (armH - plateH) / ks, 0.0, 1.0);
+      H = mix(plateH, armH, hm) + ks * hm * (1.0 - hm);
+      // Delicate slender central midrib along each stellar arm
+      innerDetail = exp(-sqr(p / max(0.0018, 0.72 * px))) * smoothstep(0.0, 0.006, armH) * 0.22 * dev;
+    }
   }
-  let H = max(plateH, hArm * starness - (1.0 - starness) * 1.0);
-  let ew = max(0.0018, 0.75 * px);
-  let eEnergy = min(1.0, 0.007 / ew + 0.40);
+
+  let ew = max(0.0018, 0.78 * px);
+  let eEnergy = min(1.0, 0.0075 / ew + 0.38);
   let inside = smoothstep(-0.7 * px, 0.7 * px, H);
   let rim = exp(-sqr(H / ew)) * eEnergy;
-  let innerHex = exp(-sqr((plateH - 0.38 * plateR) / max(0.0022, 0.75 * px))) * eEnergy * 0.30 * step(0.0, plateH);
-  let facetN = vec2f(cos(ang0 + ak), sin(ang0 + ak));
-  let lit = 0.38 + 0.92 * smoothstep(-0.35, 0.85, dot(facetN, LAMP_L));
-  let body = vec3f(0.0028, 0.0042, 0.0062) * inside * (0.6 + 0.6 * lit);
-  let edgeCol = vec3f(0.072, 0.086, 0.106) * (rim + innerHex) * lit;
-  return (body + edgeCol) * lod;
-}
-fn frazil(wp: vec2f, amt: f32, ppu: f32) -> vec3f {
-  if (ppu * iceRes < 12.0 || amt < 0.02) { return vec3f(0.0); }
-  let N = tileN(3.2);
-  let sp = post.world / N;
-  let c0 = floor(wp / sp - 0.5);
-  var o = vec3f(0.0);
-  for (var j = 0; j < 2; j++) {
-    for (var i = 0; i < 2; i++) { o = max(o, frazilStar(wp, c0 + vec2f(f32(i), f32(j)), N, sp, amt, ppu)); }
-  }
-  return o;
+  // Subtle single nested hexagonal basal growth step inside plate crystals
+  let terrace = exp(-sqr((plateH - 0.34 * R * 0.8660254) / max(0.0020, 0.78 * px))) * eEnergy * 0.16 * step(0.0, plateH) * smoothstep(0.08, 0.15, R);
+  // Smooth oblique darkfield condenser illumination wrapping cleanly around the crystal without sector seams
+  let nDir = dirz(d);
+  let lit = 0.36 + 0.92 * smoothstep(-0.35, 0.85, dot(nDir, LAMP_L));
+  // Faint chromatic rim dispersion at close zoom (matches main ice front & cells)
+  let prism = smoothstep(140.0, 480.0, ppu * iceRes) * 0.15;
+  let outerC = exp(-sqr((H + 0.65 * ew) / ew)) * eEnergy * prism;
+  let innerC = exp(-sqr((H - 0.95 * ew) / ew)) * eEnergy * prism;
+  // Translucent dark-glass crystal body + subtle silvery-blue diffraction rim
+  let body = vec3f(0.0024, 0.0039, 0.0060) * inside * (0.55 + 0.65 * lit);
+  let edgeCol = (vec3f(0.80, 0.91, 1.0) * (rim + terrace + innerDetail) + vec3f(0.20, 0.68, 1.0) * outerC + vec3f(1.0, 0.86, 0.68) * innerC) * 0.066 * lit;
+  // Smooth fade-in as crystal nucleates so tiny crystals appear gently without popping
+  let fade = lod * smoothstep(0.032, 0.072, R);
+  return (body + edgeCol) * fade;
 }
 // A bubble as a microscope shows one (the water's, bubbles; the air the ice traps, iceLook), never a drawn circle. It is
 // a lens of air in water: light reaching its edge at a glancing angle is reflected whole, so a band inside its outline
