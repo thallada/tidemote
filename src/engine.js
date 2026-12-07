@@ -742,6 +742,8 @@ class Engine {
       line: rpLive(this.drawModule, 'vsLine', 'fsLine', 'line-list', trail, false),
       bridge: defer(rpLiveDesc(this.drawModule, 'vsBridge', 'fsBridge', 'triangle-strip', trail, false), false, (p) => { this.main.bridge = p; }, true),
       reproj: rpLive(this.postModule, 'vsFull', 'fsReproj', 'triangle-list', undefined, false),
+      // (and carried by the change in the water's bend since, so the trails stay burnt in where they showed: fsReprojFilm)
+      reprojFilm: rpLive(this.postModule, 'vsFull', 'fsReprojFilm', 'triangle-list', undefined, false),
       tube: defer(rpLiveDesc(this.drawModule, 'vsTube', 'fsTubeLive', 'triangle-strip', trail, true, { SHAPE_ATLAS: 0 }), false, (p) => { this.main.tube = p; }),
       // a jelly envelope's rim, over the tiles of the view its field reaches (vsJellyTile, fsJellyRim, _jellyField)
       jelly: defer(rpLiveDesc(this.drawModule, 'vsJellyTile', 'fsJellyRim', 'triangle-strip', trail, true), false, (p) => { this.main.jelly = p; }, true),
@@ -1257,8 +1259,12 @@ class Engine {
       { binding: 21, resource: this.seaFieldTex[0].createView() }, { binding: 22, resource: this.seaFieldTex[1].createView() }] });
     // the composite's smooth fields (fsField)
     this.fieldTex?.forEach((t) => t.destroy());
-    this.fieldTex = [0, 1, 2].map(() => d.createTexture({ size: [Math.ceil(w / FIELD_STEP), Math.ceil(h / FIELD_STEP)], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }));
+    this.fieldTex = [0, 1, 2].map(() => d.createTexture({ size: [Math.ceil(w / FIELD_STEP), Math.ceil(h / FIELD_STEP)], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC }));
     this.fieldViews = this.fieldTex.map((t) => t.createView());
+    // (the last frame's field A, for the trails' carry: fsReprojFilm; none yet at this size)
+    this.fieldWas?.destroy();
+    this.fieldWas = d.createTexture({ size: [Math.ceil(w / FIELD_STEP), Math.ceil(h / FIELD_STEP)], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this._fieldDrawn = this._fieldWasOK = false;
     this._iceTarget(w, h);
     this.fieldBG = d.createBindGroup({ layout: this.pField.getBindGroupLayout(0), entries: [
       { binding: 0, resource: this.sampler }, { binding: 2, resource: { buffer: this.b.post } }, { binding: 11, resource: { buffer: this.b.thermal } },
@@ -1297,6 +1303,9 @@ class Engine {
     this.compBGOf = compBG;
     this.reprojBG = this.accumViews.map((v) => d.createBindGroup({ layout: this.main.reproj.getBindGroupLayout(0), entries: [
       { binding: 0, resource: this.sampler }, { binding: 1, resource: v }, { binding: 5, resource: { buffer: this.b.reprojU } }] }));
+    this.reprojFilmBG = this.accumViews.map((v) => d.createBindGroup({ layout: this.main.reprojFilm.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: this.sampler }, { binding: 1, resource: v }, { binding: 2, resource: { buffer: this.b.post } },
+      { binding: 5, resource: { buffer: this.b.reprojU } }, { binding: 18, resource: this.fieldViews[0] }, { binding: 31, resource: this.fieldWas.createView() }] }));
     this._holdTarget(w, h);
     this.clearAccum = !this.carry;
     this.b.splat?.destroy();
@@ -3503,6 +3512,24 @@ class Engine {
         this._shiftPending = { slot, cam: { x: cam.x, y: cam.y, ppu: cam.ppu, w: W, h: H }, at: performance.now(), gen: this.worldGeneration };
       }
     } else if (!(pd[94] > 0)) this.seaShifts.length = 0;
+    // The composite's smooth fields (fsField: the water's surface, its heat and haze, the scene's light), drawn this
+    // early for the trails' carry (fsReprojFilm), which reads their bend this frame against the last frame's (fieldWas,
+    // field A as it was, copied out before it is drawn over; with trails only)
+    this._fieldWasOK = false;
+    if (this._fieldDrawn && this.settings.trails > 0) {
+      enc.copyTextureToTexture({ texture: this.fieldTex[0] }, { texture: this.fieldWas }, [this.fieldWas.width, this.fieldWas.height]);
+      this._fieldWasOK = true;
+    }
+    if (this._seaField) {
+      const cp = enc.beginComputePass();
+      cp.setPipeline(this.cpSeaField); cp.setBindGroup(0, this.seaFieldBG);
+      cp.dispatchWorkgroups(Math.ceil(this.seaFieldTex[0].width / 8), Math.ceil(this.seaFieldTex[0].height / 8)); cp.end();
+    }
+    {
+      const pass = enc.beginRenderPass({ colorAttachments: this.fieldViews.map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })), timestampWrites: tsBegin() });
+      pass.setPipeline(this.pField); pass.setBindGroup(0, this.fieldBG); pass.draw(3); pass.end();
+      this._fieldDrawn = true;
+    }
 
     // Cells fuse with their incoming bond partners, and flatten against the cells they press on, only
     // once outlines resolve (vsPoint: detailLOD(pointSize) > 0), so gather both only then, and only
@@ -3619,9 +3646,12 @@ class Engine {
         if (!carry && (sx !== 1 || sy !== 1 || wx || wy)) { const s = Math.min(1, Math.max(0, (ps - 2) / 3)); keep *= s * s * (3 - 2 * s); }
         gain = (1 - keep) / (1 - t);
         if (keep > 0) {
-          d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, (wx * lc.ppu) / lc.w, (wy * lc.ppu) / lc.h, keep, 0, 0, 0]));
-          pass.setPipeline(this.main.reproj);
-          pass.setBindGroup(0, carry ? carry.bg : this.reprojBG[srcI]);
+          d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, (wx * lc.ppu) / lc.w, (wy * lc.ppu) / lc.h, keep, lc.ppu, lc.w, lc.h]));
+          // (burnt in where the water showed them, by the change in its bend since the last frame: fsReprojFilm; after a
+          // resize, with no field of the last frame's size, as before)
+          const film = !carry && this._fieldWasOK;
+          pass.setPipeline(film ? this.main.reprojFilm : this.main.reproj);
+          pass.setBindGroup(0, carry ? carry.bg : (film ? this.reprojFilmBG : this.reprojBG)[srcI]);
           pass.draw(3);
         }
       }
@@ -3734,16 +3764,7 @@ class Engine {
       cp.setPipeline(this.cpOptics); cp.setBindGroup(0, this.opticsBG);
       cp.dispatchWorkgroups(Math.ceil(this.opticsTex.width / 8), Math.ceil(this.opticsTex.height / 8)); cp.end();
     }
-    if (this._seaField) {
-      const cp = enc.beginComputePass();
-      cp.setPipeline(this.cpSeaField); cp.setBindGroup(0, this.seaFieldBG);
-      cp.dispatchWorkgroups(Math.ceil(this.seaFieldTex[0].width / 8), Math.ceil(this.seaFieldTex[0].height / 8)); cp.end();
-    }
-    // the composite's smooth fields (fsField: the water's surface, its heat and haze, the scene's light)
-    {
-      const pass = enc.beginRenderPass({ colorAttachments: this.fieldViews.map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })), timestampWrites: tsBegin() });
-      pass.setPipeline(this.pField); pass.setBindGroup(0, this.fieldBG); pass.draw(3); pass.end();
-    }
+    // (the composite's smooth fields: drawn ahead of the trails, which carry the history by their bend)
 
     // The lean composite where nothing it leaves out is there: the pool full, no duckweed, no instrument in the
     // water, no map (as fsComposite tests them: post.pond.x, post.duck.w, post.toolB.x; mapsOver's post.tideVis,
