@@ -105,7 +105,7 @@ The first ten minutes, in the order the opening, the guide and the dock lead a v
 8. Settings: sound, look, performance; save the world.
 9. Back out of anything.
 
-There's no telemetry to rank these by. The order follows how the page itself introduces them, and the check is the
+There's no usage telemetry to rank these by (the page sends only error reports, README "Error reports"). The order follows how the page itself introduces them, and the check is the
 first-time-player test in *How we'll know it works*. The tiers below follow it.
 
 | Tier | Where it goes | Actions |

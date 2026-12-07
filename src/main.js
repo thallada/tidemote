@@ -55,8 +55,11 @@ import { controlsTable } from './input/controls.js';
 import { createRose } from './rose.js';
 import { storeLinks } from './stores.js';
 import { createPwa, openedAt, appleTouch } from './pwa.js';
+import { canReport, reporting, setReporting, startReports, describeGpu, describeWorld, crumb, reportFailure, reportGpuError } from './reports.js';
 
 const $ = (id) => document.getElementById(id);
+// error reports, unless turned off (src/reports.js): from the first moment, so the GPU's start is covered too
+startReports();
 const canvas = $('stage');
 const overlay = $('overlay');
 const octx = overlay.getContext('2d');
@@ -138,12 +141,23 @@ function flipFullscreen() {
 const gpuNote = (on) => { $('intro-gpu').hidden = !on; $('intro-note').hidden = !on && !!globalThis.tidemoteDesktop; };
 if (!globalThis.tidemoteDesktop) $('intro-stores').innerHTML = storeLinks();
 gpuNote(throttles);
+// the opening screen's error-report choice, the one Settings → Performance → Error reports holds (src/reports.js); a
+// click hands focus back, so the keys that begin still do
+{
+  const box = $('intro-reports-on');
+  $('intro-reports').hidden = !canReport;
+  box.checked = reporting();
+  box.addEventListener('change', () => { setReporting(box.checked); box.blur(); });
+}
 
 // The screen for a world that cannot go on: why, then what can be done. With actions (buttons, each
 // { label, run(button) }) it covers the page and leaves it as it was, for a way back; without, it is a
-// browser that cannot run Tidemote at all, and says what Tidemote is instead.
+// browser that cannot run Tidemote at all, and says what Tidemote is instead. With report ({ id, error, extra }: what
+// failed, by its message's id, and the error behind it) it goes into an error report (src/reports.js); a browser
+// without WebGPU is no error to report.
 const RELOAD = { label: tr('err.reload', 'Reload the page'), run: () => location.reload() };
-function fail(title, detail, actions = []) {
+function fail(title, detail, actions = [], report = null) {
+  if (report) reportFailure(report.id, detail, report.error, report.extra);
   $('nogpu-title').textContent = title;
   $('nogpu-detail').textContent = detail;
   const act = $('nogpu-act');
@@ -205,6 +219,8 @@ async function boot(tries = 4) {
   if (!adapter) { fail(tr('err.no-adapter', 'No GPU adapter available'), tr('err.no-adapter.detail', 'WebGPU is present but no graphics adapter was offered. Hardware acceleration may be turned off in your browser settings.')); return; }
   const hasTS = adapter.features.has('timestamp-query');
   const lim = adapter.limits;
+  // (each error report names the GPU: its vendor and architecture, as the browser tells them)
+  describeGpu(adapter.info, { timestamps: hasTS, fallback: !!adapter.info?.isFallbackAdapter, maxBuffer: lim.maxBufferSize, maxStorageBinding: lim.maxStorageBufferBindingSize, tries: 5 - tries });
   const device = await adapter.requestDevice({
     requiredFeatures: hasTS ? ['timestamp-query'] : [],
     requiredLimits: {
@@ -219,8 +235,9 @@ async function boot(tries = 4) {
   let started = false;
   device.lost.then((info) => { if (started) fail(tr('err.device-lost', 'The GPU device was lost'),
     // i18n: {why} is the driver's own words (English, from the browser) or err.device-lost.reset
-    tr('err.device-lost.detail', '{why} The world running on the device was lost; reload the page to start a new one.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') }), [RELOAD]); });
-  device.addEventListener('uncapturederror', (e) => console.error('[tidemote]', e.error.message));
+    tr('err.device-lost.detail', '{why} The world running on the device was lost; reload the page to start a new one.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') }), [RELOAD],
+    { id: 'err.device-lost', extra: { reason: info.reason, message: info.message } }); });
+  device.addEventListener('uncapturederror', (e) => { console.error('[tidemote]', e.error.message); reportGpuError(e.error); });
 
   // the display: HDR and wide color as the screen can show them and the viewer asks (src/hdr.js, docs/hdr.md); the
   // canvas a float one where HDR is shown, else the 8-bit one the browser prefers
@@ -253,11 +270,12 @@ async function boot(tries = 4) {
       await new Promise((r) => setTimeout(r, 600));
       return boot(tries - 1);
     }
-    fail(tr('err.compile', 'The simulation failed to compile'), msg);
+    fail(tr('err.compile', 'The simulation failed to compile'), msg, [], { id: 'err.compile', error: e, extra: { format, K } });
     return;
   }
   started = true;
   bootTimes.engine = Math.round(performance.now());
+  crumb('boot', 'engine compiled', { ms: bootTimes.engine - bootTimes.device, format }); // i18n-ignore (a report's breadcrumb)
   run(eng, device, ctx, specCtx, hasTS, { caps, preferred });
 }
 
@@ -1040,7 +1058,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (another count: the last world's adaptation is no guide to this one's)
     freshAdapt(true);
     flash(n === 'auto' ? tr('flash.measuring', 'Measuring the GPU') : tr('flash.particles', '{n, plural, other {# particles}}', { n }));
-    try { await calibrate(); } catch (e) { fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD]); return; }
+    try { await calibrate(); } catch (e) { fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e, extra: { particles: n } }); return; }
     state.phase = 'running';
     renderWorld();
     view.render();
@@ -1190,7 +1208,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // the world being replaced may be half overwritten: a new one, or a reload
       fail(tr('err.load', 'Could not load the world'), String(e.message || e), [
         { label: tr('err.new-world', 'Start a new world'), run: () => { $('nogpu').hidden = true; seedWorld(eng.count); state.busy = false; state.phase = 'running'; sound.overture(); } },
-        RELOAD]);
+        RELOAD], { id: 'err.load', error: e });
       return false;
     }
     state.busy = false;
@@ -3005,7 +3023,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         // i18n: Settings → Performance → World: the particles this world has ({n}), and the link to the menu's New world
         + group('world', tr('settings.perf.world', 'World'), `<div class="opt"><span class="lbl">${term('particles', tr('settings.perf.particles', 'Particles'))}</span><div class="row set-n"><b>${fmt(eng.count)}</b><button type="button" class="link" data-o="new-world" data-v="0">${tr('settings.perf.new-world', 'New world')}</button></div></div>`
         + choice('scan', NAMES.neighbors, '', [['auto', AUTO], ...scanChoices().map((n) => [n, String(n)])], P.scan ?? 'auto', 'neighbors')
-        + (hasTS ? `<div class="opt"><span class="lbl">${term('profile', tr('settings.perf.profile', 'Profile'))}</span><div class="row segs"><button type="button" class="chip" data-o="profile" data-v="1">${tr('settings.perf.copy-profile', 'Copy profile')}</button></div></div>` : ''));
+        + (hasTS ? `<div class="opt"><span class="lbl">${term('profile', tr('settings.perf.profile', 'Profile'))}</span><div class="row segs"><button type="button" class="chip" data-o="profile" data-v="1">${tr('settings.perf.copy-profile', 'Copy profile')}</button></div></div>` : ''))
+        // (error reports, src/reports.js: the opening screen's checkbox holds the same choice; a reset leaves it be)
+        // i18n: Settings → Performance → Privacy: whether the page sends a report when something goes wrong
+        + (canReport ? group('privacy', tr('settings.perf.privacy', 'Privacy'), onoff('reports', tr('settings.perf.reports', 'Error reports'), '', reporting(), 'reports')) : '');
     }
     // the keyboard note, and this tab's reset (which asks first)
     const keysNote = `<button type="button" class="link keys-note" data-open="help">${tr('settings.keys-note', 'Controls')}</button>`;
@@ -3170,6 +3191,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       else if (KNOB_OF[id]) { P[id] = v === 'auto' ? 'auto' : +v; if (v === 'auto') { const k = tune[KNOB_OF[id]]; k.level = KNOBS[KNOB_OF[id]].levels.length - 1; k.hold = 0; } }
       else if (id === 'split') P.split = v;
       else if (id === 'profile') { copyProfile(); return; }
+      else if (id === 'reports') { setReporting(!!+v); render(); return; }
       else if (id === 'new-world') { toggle(false); gameMenu.open('new'); return; }
       else if (id === 'sound') { if (!!+v !== sound.on) toggleSound(); return; }
       else if (id === 'reset' || id === 'reset-no') { confirming = id === 'reset'; render(); return; }
@@ -3446,7 +3468,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     function about_() {
       const link = (href) => (c) => ext(href, c.join(''));
       // i18n: {app}: desktop in the desktop app (saves are files there, in Steam Cloud when it is on), other in a browser
-      const privacy = tr('settings.about.privacy', '{app, select,desktop {Everything runs on this computer: there is no account and no analytics. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account and no analytics. Saved worlds stay in this browser unless you download them.}}', { app: globalThis.tidemoteDesktop ? 'desktop' : 'web' });
+      const privacy = tr('settings.about.privacy', '{app, select,desktop {Everything runs on this computer: there is no account, and no analytics or tracking. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account, and no analytics or tracking. Saved worlds stay in this browser unless you download them.}}', { app: globalThis.tidemoteDesktop ? 'desktop' : 'web' })
+        // (error reports, src/reports.js, where the build can send them)
+        // i18n: Settings → About: what error reports send and how to turn them off; {state} on or off, as the viewer has them now
+        + (canReport ? ` ${tr('settings.about.reports', 'The one exception is error reports: when something goes wrong, Tidemote sends the error, the browser, the graphics card, and the world’s settings to its developer through Sentry so it can be fixed, never your saved worlds or anything about you. They are optional and on by default. {state, select, on {Turn them off with Settings → Performance → Error reports or the checkbox on the opening screen.} other {They are off now; Settings → Performance → Error reports turns them back on.}}', { state: reporting() ? 'on' : 'off' })}` : '');
       return group('intro', '', `<div class="about"><p>${tr('settings.about.p1', "A sealed biosphere of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view.")}</p>
 <p>${tr('settings.about.p2', "No hand steers any of this: every ecological rule is local. The complex interacting colonies emerge from simple rules acting on the mutating genome each cell carries. The Field Lab's <guide>Guide</guide> explains how it works.", { guide: (c) => `<button type="button" class="link" data-o="guide" data-v="0">${c.join('')}</button>` })}</p></div>`)
         // i18n: the credits: <a1> a link to the developer's site, <a2> to Claude Code's page, <a4> to Codex's, <a3> to SuperCollider's
@@ -7114,7 +7139,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       } },
       { label: tr('err.new-world', 'Start a new world'), run: () => { seedWorld(eng.count); sound.overture(); go(); } },
       { label: tr('err.copy', 'Copy details'), run: (b) => navigator.clipboard.writeText(report()).then(() => { b.textContent = tr('err.copied', 'Copied'); }, () => { b.textContent = tr('err.copy-failed', 'Could not copy'); }) },
-    ]);
+    ], { id: 'err.stopped', error: e, extra: { again } });
   }
 
   resetLife();
@@ -7172,9 +7197,17 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       loupeAt: () => { const L = loupeGeom(); return L ? [L.sx, L.sy] : null; },
       held: () => ({ grab: input.grab?.id || (input.grab ? input.grab.tagName : null), focus: toolFocus, dispensing: pipDispensing(), tip: !$('tip').hidden }) } };
 
+  // what an error report says of the world and its settings (src/reports.js), asked as one is made
+  describeWorld(() => ({
+    particles: eng.count, simTime: Math.round(eng.simTime), speed: String(state.speed), fast: fastMode, paused: !!state.paused, phase: state.phase,
+    fps: +perf.fps.toFixed(1), renderScale: +renderScale.toFixed(2), format: eng.format, hdr: dsp.hdr, wide: dsp.wide,
+    look: state.look, water: state.water, map: state.map, perf: { ...state.perf }, held: heldNow().map(([id, l]) => `${id}:${l}`).join(' '),
+    view: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, throttles, save: SAVE_VERSION, boot: bootTimes,
+  }));
   calibrate().then(async () => {
     state.phase = 'running';
     bootTimes.running = Math.round(performance.now());
+    crumb('boot', 'world running', { particles: eng.count }); // i18n-ignore (a report's breadcrumb)
     renderWorld();
     updateHud(performance.now() + 1000);
     // (the world held still behind the intro meanwhile, as on Begin)
@@ -7185,7 +7218,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     bootTimes.ready = Math.round(performance.now());
     $('intro').classList.add('ready');
     menu.ready();
-  }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD]));
+  }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e }));
 }
 
 // A card's link opened (a phone's camera on a card's QR code): the card first, drawn without the GPU, its sigil for
@@ -7267,4 +7300,4 @@ async function start() {
   }
   await boot();
 }
-start().catch((e) => fail(tr('err.boot', 'Something went wrong starting the GPU'), String((e && e.message) || e)));
+start().catch((e) => fail(tr('err.boot', 'Something went wrong starting the GPU'), String((e && e.message) || e), [], { id: 'err.boot', error: e }));

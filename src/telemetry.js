@@ -1,0 +1,80 @@
+// Error reports' pure half (README, Error reports): the viewer's choice, kept in storage of its own, and what a report
+// may carry, its page addresses bare (a #c= card or #k= tunables in the hash, a query) and its stack frames moved
+// from the page's inline script onto the bundle its source map was made for. src/reports.js runs the client.
+
+// The choice outlives the page in a key of its own, never in the view's preferences (main.js PREFS_KEY), which a
+// new PREFS_V drops for the defaults: a viewer who turned reports off is never turned back on by an update.
+export const REPORTS_KEY = 'tidemote.reports';
+// on unless turned off ('0'); storage missing or refusing counts as the default
+export function reportsOn(store) {
+  try { return store?.getItem(REPORTS_KEY) !== '0'; } catch { return true; }
+}
+export function keepReports(store, on) {
+  try { store?.setItem(REPORTS_KEY, on ? '1' : '0'); } catch { /* storage unavailable: this page only */ }
+}
+
+// an address without its query or hash: https://tidemote.com/#c=... -> https://tidemote.com/
+export const bareUrl = (u) => String(u ?? '').replace(/[?#].*$/s, '');
+// text with any card or tunables payload cut out (an address inside an error's message)
+export const scrubText = (s) => String(s).replace(/([#&?](?:c|k)=)\S+/g, '$1…');
+
+// The bundle as Sentry knows it: frames of the page's inline script are renamed to it and their lines counted from
+// the script's first (build.mjs: `line`, the page's line the bundle starts on), so its uploaded source map reads them.
+export const BUNDLE_FILE = 'app:///tidemote.js';
+function mapFrame(f, page, line) {
+  if (!f?.filename || bareUrl(f.filename) !== page) return f;
+  f.filename = f.abs_path = BUNDLE_FILE;
+  if (line > 1 && f.lineno >= line) f.lineno -= line - 1;
+  return f;
+}
+
+/** A breadcrumb with its addresses bare and payloads cut (fetches, navigations, console lines). */
+export function scrubBreadcrumb(b) {
+  if (!b) return b;
+  if (b.message) b.message = scrubText(b.message);
+  const d = b.data;
+  if (d) for (const k of ['url', 'from', 'to']) if (typeof d[k] === 'string') d[k] = bareUrl(d[k]);
+  if (d?.arguments) d.arguments = d.arguments.map((a) => (typeof a === 'string' ? scrubText(a) : a));
+  return b;
+}
+
+/** An event made safe to send, in place: no user, cookies or query; addresses bare; the page's frames on the bundle
+ *  (page: the page's bare address; line: its script's first line; debugId: the bundle's, build.mjs). */
+export function scrubEvent(event, { page, line = 1, debugId = '' } = {}) {
+  delete event.user;
+  if (event.request) {
+    event.request.url = bareUrl(event.request.url);
+    delete event.request.query_string; delete event.request.cookies; delete event.request.data;
+  }
+  if (event.message) event.message = scrubText(event.message);
+  if (event.logentry?.message) event.logentry.message = scrubText(event.logentry.message);
+  for (const ex of event.exception?.values ?? []) {
+    if (ex.value) ex.value = scrubText(ex.value);
+    for (const f of ex.stacktrace?.frames ?? []) mapFrame(f, page, line);
+  }
+  for (const t of event.threads?.values ?? []) for (const f of t.stacktrace?.frames ?? []) mapFrame(f, page, line);
+  if (Array.isArray(event.breadcrumbs)) event.breadcrumbs = event.breadcrumbs.map(scrubBreadcrumb);
+  if (debugId) event.debug_meta = { images: [{ type: 'sourcemap', code_file: BUNDLE_FILE, debug_id: debugId }] };
+  return event;
+}
+
+// The error screen's reports group by what failed (fail's id) and the first line of why, its numbers left out
+// (addresses, sizes, line numbers), so one driver's message is one issue however its numbers vary.
+export const failFingerprint = (id, detail) => ['fail', String(id), String(detail ?? '').split('\n')[0].replace(/\d+/g, '0').slice(0, 120)];
+
+/** A gate on how much one page sends (a frame's error repeating sends it once): ok(key) is true for a key's first
+ *  sighting while fewer than `max` have passed. */
+export function createLimiter(max) {
+  const seen = new Set();
+  return (key) => {
+    if (seen.has(key) || seen.size >= max) return false;
+    seen.add(key);
+    return true;
+  };
+}
+
+/** Sentry's gpu context from a WebGPU adapter's GPUAdapterInfo (and what the page made of it). */
+export function gpuContext(info = {}, extra = {}) {
+  const name = info.description || [info.vendor, info.architecture, info.device].filter(Boolean).join(' ') || 'unknown';
+  return { name, vendor_name: info.vendor || undefined, api_type: 'WebGPU', architecture: info.architecture || undefined, device: info.device || undefined, ...extra };
+}

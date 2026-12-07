@@ -1,6 +1,8 @@
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { catalogFor, SOURCE } from './tools/i18n/locale.mjs';
@@ -9,10 +11,38 @@ import { mark } from './src/i18n.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
-/** The page as one HTML file (a string): src bundled, its worklet and styles inlined; in `locale`'s words
- *  (locales/L.json; en-XA the pseudo-locale), each message marked with its id when `marked` (the text
- *  editor's page, tools/i18n/textlab.mjs). docs/i18n.md */
-export async function buildPage({ locale = SOURCE, marked = false } = {}) {
+// Error reports (src/reports.js; README, Error reports) as the environment sets them: SENTRY_DSN the project they go
+// to (unset or empty: Tidemote's own, SENTRY_DSN_DEFAULT; `off`: none, the page has no client at all), SENTRY_RELEASE
+// names the release (else tidemote@VERSION+COMMIT, VERSION the desktop app's), SENTRY_ENVIRONMENT its environment
+// (else production, or preview on a Cloudflare preview branch). A browser's DSN is public by design: it only lets
+// events in, and the viewer's choice still gates every one.
+export const SENTRY_DSN_DEFAULT = 'https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816';
+export const SENTRY_ORG_DEFAULT = 'hallada', SENTRY_PROJECT_DEFAULT = 'tidemote';
+export function sentryConfig(env = process.env) {
+  const dsn = (env.SENTRY_DSN || '').trim() || SENTRY_DSN_DEFAULT;
+  if (/^(off|none|0|false)$/i.test(dsn)) return null;
+  let commit = '';
+  try { commit = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { commit = (env.WORKERS_CI_COMMIT_SHA || env.GITHUB_SHA || '').slice(0, 12); }
+  const version = JSON.parse(readFileSync(new URL('desktop/package.json', import.meta.url), 'utf8')).version;
+  const branch = env.WORKERS_CI_BRANCH;
+  return {
+    dsn,
+    release: env.SENTRY_RELEASE || `tidemote@${version}${commit ? `+${commit}` : ''}`,
+    environment: env.SENTRY_ENVIRONMENT || (branch && branch !== 'main' ? 'preview' : 'production'),
+  };
+}
+// the bundle's debug id while it is built, then its own (the same length, so the source map still lines up)
+const DEBUG_ID_STANDIN = '00000000-0000-0000-0000-000000000000';
+const debugIdOf = (text) => {
+  const h = createHash('sha256').update(text).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+
+/** The page and, with `sentry` (sentryConfig()), its bundle's source map: { html, js, map, debugId }, js and map
+ *  null without. The error-report client (src/sentry-client.js) is bundled minified on its own, its source map
+ *  carried into the page's, and left out without `sentry`. */
+export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry = null } = {}) {
   const { catalog } = catalogFor(locale);
   // The soundtrack's AudioWorklet runs in its own global scope: bundle it on its own and
   // inline it as a string, loaded at runtime from a Blob URL (works from file:// too).
@@ -29,6 +59,32 @@ export async function buildPage({ locale = SOURCE, marked = false } = {}) {
   // what the page's WGSL is made from: when it changes, the page clears Chrome's shader cache once (main.js)
   const shaders = createHash('sha256');
   for (const f of ['src/shaders.js', 'src/engine.js']) shaders.update(await readFile(new URL(f, import.meta.url)));
+  let template = await readFile(new URL('src/page.html', import.meta.url), 'utf8');
+  // the page's own words in the locale (the source's are already there, unless marked)
+  if (locale !== SOURCE || marked) {
+    const items = scanHtml(template);
+    template = bakeHtml(template, items, (id) => catalog[id], marked ? mark : undefined)
+      .replace('<html lang="en">', `<html lang="${locale}">`);
+  }
+  const style = await readFile(new URL('src/page.css', import.meta.url), 'utf8');
+  const page = template.replace('/*__STYLE__*/', () => style);
+  // the page's line the bundle starts on (its placeholder begins a line): a report's frames are counted from it
+  const line = page.slice(0, page.indexOf('/*__SCRIPT__*/')).split('\n').length;
+  // (the client minified into a file of its own, whose inline source map the page's bundle carries into its own: esbuild
+  // reads one from a file on disk, not from a plugin's contents)
+  const reportsPlugin = {
+    name: 'reports',
+    setup(b) {
+      b.onResolve({ filter: /\/sentry-client\.js$/ }, async () => {
+        if (!sentry) return { path: 'off', namespace: 'sentry-client' };
+        const file = fileURLToPath(new URL('node_modules/.cache/tidemote/sentry-client.min.js', import.meta.url));
+        await build({ absWorkingDir: root, entryPoints: ['./src/sentry-client.js'], outfile: file, bundle: true, minify: true, sourcemap: 'inline', target: 'es2022', format: 'esm', charset: 'utf8', legalComments: 'none', define: { __SENTRY_DEBUG__: 'false', __SENTRY_TRACING__: 'false' } });
+        return { path: file };
+      });
+      b.onLoad({ filter: /.*/, namespace: 'sentry-client' }, () => ({ contents: 'export const createClient = null;\n', loader: 'js' }));
+    },
+  };
+  const cfg = sentry && { ...sentry, line, debugId: DEBUG_ID_STANDIN };
   const result = await build({
     absWorkingDir: root,
     entryPoints: ['src/main.js'],
@@ -38,25 +94,62 @@ export async function buildPage({ locale = SOURCE, marked = false } = {}) {
     target: 'es2022',
     format: 'iife',
     charset: 'utf8',
-    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)) },
+    plugins: [reportsPlugin],
+    // (the map only where reports are on; outfile names it, nothing is written)
+    ...(sentry ? { sourcemap: 'external', outfile: 'dist/sentry/tidemote.js' } : {}),
+    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
   });
-  let template = await readFile(new URL('src/page.html', import.meta.url), 'utf8');
-  // the page's own words in the locale (the source's are already there, unless marked)
-  if (locale !== SOURCE || marked) {
-    const items = scanHtml(template);
-    template = bakeHtml(template, items, (id) => catalog[id], marked ? mark : undefined)
-      .replace('<html lang="en">', `<html lang="${locale}">`);
+  let js = result.outputFiles.find((f) => !f.path.endsWith('.map')).text, map = null, debugId = '';
+  if (sentry) {
+    debugId = debugIdOf(js);
+    js = js.replaceAll(DEBUG_ID_STANDIN, debugId);
+    const m = JSON.parse(result.outputFiles.find((f) => f.path.endsWith('.map')).text);
+    // (sources named from the repository's root, not from dist/sentry/)
+    m.sources = m.sources.map((s) => s.replace(/^(\.\.\/)+/, ''));
+    m.debug_id = m.debugId = debugId;
+    map = JSON.stringify(m);
   }
-  const style = await readFile(new URL('src/page.css', import.meta.url), 'utf8');
-  return template.replace('/*__STYLE__*/', () => style).replace('/*__SCRIPT__*/', () => result.outputFiles[0].text);
+  const html = page.replace('/*__SCRIPT__*/', () => js);
+  return { html, js, map, debugId };
+}
+
+/** The page as one HTML file (a string): src bundled, its worklet and styles inlined; in `locale`'s words
+ *  (locales/L.json; en-XA the pseudo-locale), each message marked with its id when `marked` (the text
+ *  editor's page, tools/i18n/textlab.mjs). docs/i18n.md */
+export async function buildPage(opts) { return (await buildPageWithMap(opts)).html; }
+
+// The bundle and its source map uploaded to Sentry for the release, where SENTRY_AUTH_TOKEN is set or `--upload` asks
+// (the sentry CLI's own login then; else nothing): Sentry reads a report's frames through it. SENTRY_ORG and
+// SENTRY_PROJECT name the project (else Tidemote's). A failed upload is said, and the build goes on.
+function uploadMaps(dir, release, asked, env = process.env) {
+  if (!env.SENTRY_AUTH_TOKEN && !asked) return;
+  const cli = fileURLToPath(new URL('node_modules/@sentry/cli/dist/bin.cjs', import.meta.url));
+  const where = { SENTRY_ORG: env.SENTRY_ORG || SENTRY_ORG_DEFAULT, SENTRY_PROJECT: env.SENTRY_PROJECT || SENTRY_PROJECT_DEFAULT };
+  try {
+    execFileSync(process.execPath, [cli, 'sourcemap', 'upload', dir, '--release', release, '--no-rewrite'], { cwd: root, stdio: 'inherit', env: { ...env, ...where } });
+    console.log(`uploaded the source map for ${release}`);
+  } catch (e) { console.warn(`[build] the source map was not uploaded to Sentry: ${e.message}`); }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  // --locale L builds the page in locales/L.json's words to dist/tidemote.L.html; --mark marks every message
-  const { values: opt } = parseArgs({ options: { locale: { type: 'string', default: process.env.TIDEMOTE_LOCALE || SOURCE }, mark: { type: 'boolean' }, out: { type: 'string' } } });
-  const html = await buildPage({ locale: opt.locale, marked: !!opt.mark });
+  // --locale L builds the page in locales/L.json's words to dist/tidemote.L.html; --mark marks every message; --upload
+  // uploads the source map to Sentry with the sentry CLI's own login (uploadMaps)
+  const { values: opt } = parseArgs({ options: { locale: { type: 'string', default: process.env.TIDEMOTE_LOCALE || SOURCE }, mark: { type: 'boolean' }, out: { type: 'string' }, upload: { type: 'boolean' } } });
+  const sentry = sentryConfig();
+  const { html, js, map } = await buildPageWithMap({ locale: opt.locale, marked: !!opt.mark, sentry });
   await mkdir(new URL('dist/', import.meta.url), { recursive: true });
   const out = opt.out || (opt.locale === SOURCE && !opt.mark ? 'dist/tidemote.html' : `dist/tidemote.${opt.mark ? 'marked.' : ''}${opt.locale}.html`);
   await writeFile(new URL(out, import.meta.url), html);
   console.log(`wrote ${out} (${Buffer.byteLength(html).toLocaleString('en-US')} bytes)`);
+  // The map stays beside the build, never in the page or site/ (it holds the whole source): dist/sentry/, the bundle
+  // as the page holds it, its debug id at the end as Sentry reads it, and its map.
+  const dir = fileURLToPath(new URL('dist/sentry/', import.meta.url));
+  await rm(dir, { recursive: true, force: true });
+  if (sentry) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(`${dir}tidemote.js`, `${js}\n//# debugId=${JSON.parse(map).debug_id}\n`);
+    await writeFile(`${dir}tidemote.js.map`, map);
+    console.log(`error reports on: ${sentry.release} (${sentry.environment}), source map in dist/sentry/`);
+    uploadMaps(dir, sentry.release, !!opt.upload);
+  }
 }
