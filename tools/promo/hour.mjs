@@ -8,6 +8,7 @@
 // rendered afterwards as master.mjs does.
 //   tools/gpu-node.sh tools/promo/hour.mjs --out /mnt/d/tidemote-promo/hour1 --n 1048576 --minutes 60 [--hevc 1]
 //   --stills 0.5,8,240   seconds of film to save as PNGs (stills/), the film still made up to the last
+//   --quality 96         the JPEG quality frames travel to ffmpeg at
 //   --corners 0          without the annotations' corner brackets
 //   --shadow 0           the corner title bare as film.js draws it (by default here a soft dark backing and a shadow, so it
 //                        reads over bright scenes)
@@ -16,7 +17,7 @@
 import fs from 'node:fs';
 import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
 
-const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, mature: 0, ...cliArgs() };
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, mature: 0, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
 const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true } });
@@ -104,22 +105,37 @@ const closeSeg = async () => {
   try { fs.writeFileSync(winPath(`${out}/${name}.snd.json`), JSON.stringify(await T(() => globalThis.__snd.splice(0)))); }
   finally { p.stdin.end(); closing.push(done.then((code) => log(`${name}.mp4 closed${code ? ` (ffmpeg exit ${code})` : ''}`))); }
 };
+// where each frame's time goes (ms a frame, averaged over the last 600 frames): the sim time asked, the step (clock,
+// frame, gpu: olab), the title, the screenshot, the write to ffmpeg (waiting when its pipe is full: the encoder behind)
+const tm = { sim: 0, title: 0, shot: 0, write: 0, bytes: 0 };
+const lap = (k, t) => { const n = performance.now(); tm[k] += n - t; return n; };
 for (let f = 0; f < total; f++) {
+  let t = performance.now();
   const sim = await P.simTime();
   if (speedFor(sim) !== speed) { speed = speedFor(sim); await P.setSpeed(speed); log(`speed ×${speed} at sim ${sim.toFixed(1)} s`); }
+  t = lap('sim', t);
   await P.step();
+  t = performance.now();
   await T(() => window.__drawTitle());
+  t = lap('title', t);
   if (stills.includes(f)) await snap(`f${String(f).padStart(6, '0')}`);
   if (+v.preview) continue;
   if (f % segN === 0) {
     if (!(await samePage())) { log(`stopping at frame ${f}: ${lost || 'the page is not the one filmed'}; ${segI} segments kept`); break; }
     await closeSeg(); seg = enc(segI++);
   }
-  const s = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 96, optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale: 2 } });
-  if (!seg.p.stdin.write(Buffer.from(s.data, 'base64'))) await new Promise((r) => seg.p.stdin.once('drain', r));
+  t = performance.now();
+  const s = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: +v.quality, optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale: 2 } });
+  t = lap('shot', t);
+  const buf = Buffer.from(s.data, 'base64'); tm.bytes += buf.length;
+  if (!seg.p.stdin.write(buf)) await new Promise((r) => seg.p.stdin.once('drain', r));
+  lap('write', t);
   if (f % 600 === 599) {
     const el = (Date.now() - t0) / 1000;
     log(`${((f + 1) / 60 / 60).toFixed(2)} min filmed, sim ${sim.toFixed(0)} s, ${(el / (f + 1) * 1000).toFixed(0)} ms/frame, ~${((total - f) * el / (f + 1) / 3600).toFixed(1)} h left`);
+    const a = (x) => (x / 600).toFixed(1), pr = P.prof;
+    log(`  per frame: sim ${a(tm.sim)} · clock ${a(pr.clock)} · frame ${a(pr.frame)} · gpu ${a(pr.gpu)} · title ${a(tm.title)} · screenshot ${a(tm.shot)} · write ${a(tm.write)} ms · ${(tm.bytes / 600 / 1e6).toFixed(2)} MB`);
+    for (const k of Object.keys(tm)) tm[k] = 0; for (const k of Object.keys(pr)) pr[k] = 0;
   }
 }
 await closeSeg().catch((e) => log(`last segment's sound not read: ${e.message}`));
