@@ -2,6 +2,7 @@
   "id": "/",
   "name": "Tidemote",
   "short_name": "Tidemote",
+  "description": "An artificial-life ecology of up to millions of particles on your GPU. Cells hunt and evolve into multicellular bodies, each species singing its own song.",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
