@@ -14257,6 +14257,32 @@ fn loupeScene(r: vec2f) -> vec3f {
   return textureSampleLevel(src, samp, u, 0.0) * rp.k;
 }
 
+// The trails are burnt into the film: each frame's cells show through the water as it bent the view that frame (the
+// sea's surface, the raindrops' rings, the heat's haze: field A, which the composite reads), and once in the history
+// they stay where they showed. The history lies in the scene unbent and the composite bends the whole scene by this
+// frame's field, so carried as fsReproj carries it the trails waved with every wave that passed after they were laid
+// down. Carried here instead by the change in the bend since the last frame (fieldWas, that frame's field A; rp.p0
+// its ppu, rp.p1 and rp.p2 its size): what the composite showed at a pixel last frame it shows there again. The
+// bubbles' and the glass's bends (fsComposite's bub.bend, toolBend) are left out: small, local and costly to work out.
+@group(0) @binding(31) var fieldWas: texture_2d<f32>;
+// fsComposite's bend at a view's uv, in uv, from a field A of a view res pixels across at ppu pixels a unit
+fn viewBend(f: texture_2d<f32>, uv: vec2f, res: vec2f, ppu: f32) -> vec2f {
+  let fa = fieldAt(f, uv);
+  let pos = uv * res;
+  return (fa.zw + keepInFrame(fa.xy * ppu, pos, res - pos, 0.1 * res.y)) / res;
+}
+@fragment fn fsReprojFilm(i: VO) -> @location(0) vec4f {
+  // (the view's pixel that shows the scene at i.uv this frame, near enough: only where the change is read)
+  let x = i.uv - viewBend(fieldA, i.uv, post.res, post.ppu);
+  let was = (x - 0.5) * rp.scale + 0.5 + rp.shift;
+  // (the scene's own place carried with the camera, then this frame's bend there taken off and last frame's put back,
+  // so a bend that stayed the same carries the history exactly as fsReproj does)
+  let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift + viewBend(fieldWas, was, vec2f(rp.p1, rp.p2), rp.p0)
+    - viewBend(fieldA, x, post.res, post.ppu) * rp.scale;
+  if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) { return vec4f(0.0); }
+  return textureSampleLevel(src, samp, u, 0.0) * rp.k;
+}
+
 // The close-up (the specimen viewer, and the cards' portraits it takes), in the look as the main view has it (no
 // maps over it, so the grade is never held back). Live (microView.lit), in the world's light as the main view shows
 // it, its bloom its own (bloomTex: the close-up's own blur); a card's portrait unlit and unbloomed, so a species
