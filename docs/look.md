@@ -785,6 +785,7 @@ smooth, but everything still was low-passed again every frame, and far out, wher
 view turned blurrier and up to twice as bright about a second after it came to rest (the composite divides light by
 coverage, and spread coverage divides less).
 The history is carried unspread again, one tap.
+Under a moving camera, sprites under 5 px take that tap whole (`reprojTap`: the one texel, not filtered between four), and the history moves by whole pixels as the camera pans, the rest kept for the next frame (`Engine._snapRes`), since a filtered tap there spreads light and coverage into neighbors the living no longer hide (the view brightened about 3% far out as it moved). From 2026-11-18 to 2026-12-06 those trails were dropped instead while the camera moved, and on every zoom far out the trails vanished and grew back.
 The trails are burnt into the film: each frame's cells show through the water as it bent the view that frame, and once
 in the history they stay where they showed. The history lies in the scene unbent and the composite bends the whole scene
 by this frame's surface (field A: the sea, the raindrops' rings, the heat's haze), so until 2026-12-06, carried with the
