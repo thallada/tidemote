@@ -3,7 +3,9 @@
 // bundle's source map, uploaded at release), the browser, the GPU and the world's settings, so it can be fixed. Only
 // errors: no usage, no sessions, nothing about the viewer. On by default, off with Settings → Performance → Error
 // reports or the opening screen's checkbox; off, the client never starts (or closes) and nothing is sent. A build
-// without SENTRY_DSN (build.mjs) has no client at all and none of this shows.
+// without SENTRY_DSN (build.mjs) has no client at all and none of this shows. In the desktop app the choice is also
+// told to its main process (desktop/errors.js), which reports its own errors and native crashes (a renderer or GPU
+// process gone) by it from its next launch's first moment, and which says what both share (the storefront).
 import { createClient } from './sentry-client.js';
 import { reportsOn, keepReports, scrubEvent, scrubBreadcrumb, bareUrl, failFingerprint, createLimiter, gpuContext } from './telemetry.js';
 import { LOCALE } from './i18n.js';
@@ -15,8 +17,13 @@ const CFG = typeof __TIDEMOTE_SENTRY__ === 'object' ? __TIDEMOTE_SENTRY__ : null
 export const canReport = !!(CFG && createClient);
 const MAX_EVENTS = 25; // reports one page sends at most
 const store = () => { try { return localStorage; } catch { return null; } };
+// the desktop shell's side (desktop/preload.cjs reports; absent on the web and in older shells)
+const desk = globalThis.tidemoteDesktop || null;
+const shellCall = (fn, ...a) => { try { return Promise.resolve(desk?.reports?.[fn]?.(...a)).catch(() => null); } catch { return Promise.resolve(null); } };
 
-let api = null, sent = 0, worldOf = null, gpu = null;
+let api = null, sent = 0, worldOf = null, gpu = null, told = false;
+// what the desktop shell says of this copy ({ store: steam|itch|direct, environment }), once asked
+let shell = null;
 // a GPU error nothing caught repeats every frame: each message is sent once, a dozen kinds at most
 const gpuOnce = createLimiter(12);
 
@@ -25,12 +32,15 @@ export const reporting = () => canReport && reportsOn(store());
 /** Turns reports on or off, kept for later visits, and starts or closes the client now. */
 export function setReporting(on) {
   keepReports(store(), on);
+  shellCall('set', !!on);
   if (on) startReports(); else stopReports();
 }
 
 /** Starts the client where reports are on (the page's start, and turning them on). Never in an automated browser
  *  (the headless tools, the checks): their errors are the tools'. */
 export function startReports() {
+  // (the shell hears the kept choice as the page starts, so its file follows a choice made before it kept one)
+  if (!told) { told = true; shellCall('set', reportsOn(store())); }
   if (api || !reporting() || navigator.webdriver) return;
   const page = () => bareUrl(location.href);
   // (a page opened on localhost or from a file is a developer's: its reports go apart from the public site's)
@@ -41,6 +51,10 @@ export function startReports() {
       beforeSend(event) {
         if (!reporting() || ++sent > MAX_EVENTS) return null;
         scrubEvent(event, { page: page(), line: CFG.line, debugId: CFG.debugId });
+        // where this copy came from, as the desktop shell's own reports say it: `web`, or the shell's storefront
+        const dist = desk ? shell?.store : 'web';
+        if (dist) { event.dist = dist; event.tags = { ...event.tags, store: dist }; }
+        if (shell?.environment) event.environment = shell.environment;
         event.request = { url: page(), headers: { 'User-Agent': navigator.userAgent } };
         try { if (worldOf) event.contexts = { ...event.contexts, world: worldOf() }; } catch { /* the page's own state broken: sent without it */ }
         return event;
@@ -48,7 +62,8 @@ export function startReports() {
       beforeBreadcrumb: (b) => scrubBreadcrumb(b),
     });
   } catch (e) { console.warn('[tidemote] error reports did not start:', e); api = null; return; }
-  api.scope.setTags({ app: globalThis.tidemoteDesktop ? 'desktop' : 'web', locale: LOCALE });
+  api.scope.setTags({ app: desk ? 'desktop' : 'web', locale: LOCALE, ...(desk ? { process: 'renderer' } : {}) });
+  if (desk && !shell) shellCall('info').then((i) => { if (i) shell = i; });
   if (gpu) describeGpuNow();
 }
 function stopReports() {

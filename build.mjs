@@ -118,23 +118,44 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
  *  editor's page, tools/i18n/textlab.mjs). docs/i18n.md */
 export async function buildPage(opts) { return (await buildPageWithMap(opts)).html; }
 
-// The bundle and its source map uploaded to Sentry for the release, where SENTRY_AUTH_TOKEN is set or `--upload` asks
-// (the sentry CLI's own login then; else nothing): Sentry reads a report's frames through it. SENTRY_ORG and
-// SENTRY_PROJECT name the project (else Tidemote's). A failed upload is said, and the build goes on.
-function uploadMaps(dir, release, asked, env = process.env) {
+/** The release as Sentry is told it (sentry CLI 4 commands, each { what, args }): created in the project, its commits
+ *  associated (--auto: through the organization's GitHub integration, which gives issues their suspect commits;
+ *  without one the CLI falls back to the local history), the bundle and its source map uploaded (matched by debug id,
+ *  so the events' `dist` never matters to it), finalized, and, with `deploy`, a deploy of it to its environment. */
+export function releaseSteps({ dir, release, environment, org = SENTRY_ORG_DEFAULT, project = SENTRY_PROJECT_DEFAULT, deploy = false }) {
+  const ref = `${org}/${release}`;
+  return [
+    { what: 'create the release', args: ['release', 'create', ref, '--project', project] },
+    { what: 'associate its commits', args: ['release', 'set-commits', ref, '--auto'] },
+    { what: 'upload the source map', args: ['sourcemap', 'upload', dir, '--release', release, '--no-rewrite'] },
+    { what: 'finalize the release', args: ['release', 'finalize', ref] },
+    ...(deploy && environment ? [{ what: `record a deploy to ${environment}`, args: ['release', 'deploy', ref, environment] }] : []),
+  ];
+}
+
+// The release sent to Sentry (releaseSteps) where SENTRY_AUTH_TOKEN is set or `--upload` asks (the sentry CLI's own
+// login then; else nothing): Sentry reads a report's frames through the map, and names the commits that may have
+// caused an issue. SENTRY_ORG and SENTRY_PROJECT name the project (else Tidemote's). A deploy is recorded on CI only
+// (CI, set by GitHub Actions; WORKERS_CI, by Cloudflare's Workers Builds), where the build is the one that ships, or
+// with `--deploy`. Each step that fails is said, and the rest go on, and so does the build: Sentry never stops one.
+function sendRelease(dir, sentry, { asked = false, deploy = false } = {}, env = process.env) {
   if (!env.SENTRY_AUTH_TOKEN && !asked) return;
   const cli = fileURLToPath(new URL('node_modules/@sentry/cli/dist/bin.cjs', import.meta.url));
   const where = { SENTRY_ORG: env.SENTRY_ORG || SENTRY_ORG_DEFAULT, SENTRY_PROJECT: env.SENTRY_PROJECT || SENTRY_PROJECT_DEFAULT };
-  try {
-    execFileSync(process.execPath, [cli, 'sourcemap', 'upload', dir, '--release', release, '--no-rewrite'], { cwd: root, stdio: 'inherit', env: { ...env, ...where } });
-    console.log(`uploaded the source map for ${release}`);
-  } catch (e) { console.warn(`[build] the source map was not uploaded to Sentry: ${e.message}`); }
+  const steps = releaseSteps({ dir, release: sentry.release, environment: sentry.environment, org: where.SENTRY_ORG, project: where.SENTRY_PROJECT, deploy: deploy || !!(env.CI || env.WORKERS_CI) });
+  let failed = 0;
+  for (const { what, args } of steps) {
+    try { execFileSync(process.execPath, [cli, ...args], { cwd: root, stdio: 'inherit', env: { ...env, ...where }, timeout: 600000 }); }
+    catch (e) { failed++; console.warn(`[build] Sentry: could not ${what}: ${e.message.split('\n')[0]}`); }
+  }
+  console.log(`Sentry: ${sentry.release} sent${failed ? `, ${failed} of ${steps.length} steps failed (above)` : ''}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // --locale L builds the page in locales/L.json's words to dist/tidemote.L.html; --mark marks every message; --upload
-  // uploads the source map to Sentry with the sentry CLI's own login (uploadMaps)
-  const { values: opt } = parseArgs({ options: { locale: { type: 'string', default: process.env.TIDEMOTE_LOCALE || SOURCE }, mark: { type: 'boolean' }, out: { type: 'string' }, upload: { type: 'boolean' } } });
+  // sends the release and its source map to Sentry with the sentry CLI's own login, --deploy records a deploy too
+  // (sendRelease)
+  const { values: opt } = parseArgs({ options: { locale: { type: 'string', default: process.env.TIDEMOTE_LOCALE || SOURCE }, mark: { type: 'boolean' }, out: { type: 'string' }, upload: { type: 'boolean' }, deploy: { type: 'boolean' } } });
   const sentry = sentryConfig();
   const { html, js, map } = await buildPageWithMap({ locale: opt.locale, marked: !!opt.mark, sentry });
   await mkdir(new URL('dist/', import.meta.url), { recursive: true });
@@ -150,6 +171,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await writeFile(`${dir}tidemote.js`, `${js}\n//# debugId=${JSON.parse(map).debug_id}\n`);
     await writeFile(`${dir}tidemote.js.map`, map);
     console.log(`error reports on: ${sentry.release} (${sentry.environment}), source map in dist/sentry/`);
-    uploadMaps(dir, sentry.release, !!opt.upload);
+    sendRelease(dir, sentry, { asked: !!opt.upload, deploy: !!opt.deploy });
   }
 }

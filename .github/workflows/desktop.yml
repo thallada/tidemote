@@ -105,8 +105,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts
         working-directory: desktop
-      # Error reports (README, Error reports): the page's build has Tidemote's DSN (build.mjs), named for this release;
-      # its source map is uploaded once, from the Linux job, where the SENTRY_AUTH_TOKEN secret exists (else skipped)
+      # Error reports (README, Error reports): the page's build has Tidemote's DSN (build.mjs), named for this release,
+      # and stage.mjs hands the same to the main process (page/sentry.json, desktop/errors.js); the release (its
+      # commits, source map, finalized, a deploy to the environment) is sent once, from the Linux job, where the
+      # SENTRY_AUTH_TOKEN secret exists (else skipped; a Sentry failure never fails the job)
       - name: Package
         working-directory: desktop
         env:

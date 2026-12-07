@@ -18,6 +18,8 @@ process, which passes Steam's on to the Steam helper, below) and is otherwise th
   `patch`, `close` → its path, `abort`), as `NAME.part` until it is closed (docs/film.md).
 - `fullscreen`: `toggle()`, `get()`, `on(fn)` and `forced()` (true under gamescope, where the page hides its
   full-screen button).
+- `reports`: `set(on)`, the viewer's error-report choice for the main process, and `info()` →
+  `{ store, environment, main }` for the page's own reports (Error reports, below).
 
 The window opens full screen, and windowed (1600×900) only when the player last left it windowed
 (F11, F or the top bar's button); `main.js` keeps that in `userData/window.json`. `--windowed` opens a
@@ -275,6 +277,41 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
 The desktop app was measured with `runs/perf/cpu/boot-read.mjs`, also a one-off outside the repo (it reads
 `__tidemote.boot` from an app started with `--remote-debugging-port`, attaching after it started:
 Playwright's own launch attaches DevTools early and changes the cache's keys).
+
+## Error reports
+
+The page reports its own errors to Sentry as on the web (README, Error reports); `errors.js` reports the rest from
+the main process with `@sentry/electron`'s main-process SDK (`dependencies` in `desktop/package.json`): uncaught
+exceptions and rejections there, and native crashes through Electron's `crashReporter` (a renderer, the GPU process
+or a utility process gone, each with its minidump; a crash of the main process is found and sent at the next launch,
+with what was known then). It starts first thing in `main.js`, before any child process.
+
+- Only the SDK's main half, with its integrations chosen in `errors.js` (minidumps, uncaught errors, child-process
+  exits, Electron's breadcrumbs and context, `normalizePaths`): nothing is injected into the page (no preload, and
+  `IPCMode.Classic`, so no custom protocol beside `app://`), so a page error is reported once, by the page's own
+  `@sentry/browser`. No sessions, screenshots, local variables or IP; `reporting.js` writes the home folder `~` and
+  cuts the page's `#k=`/`#c=` from every string.
+- The same DSN, release and environment as the page: `scripts/stage.mjs` writes the page build's
+  (`sentryConfig` in `build.mjs`, from `SENTRY_RELEASE` and `SENTRY_ENVIRONMENT` in CI) as `page/sentry.json`;
+  without it (or `null`, `SENTRY_DSN=off`) the main process reports nothing. An unpackaged app (`npm start`)
+  reports as `development`.
+- Tags: `app: desktop`, `process: main|renderer|gpu|utility` (the page's own: `renderer`), and the storefront as
+  `dist` and `store`: `steam` (Steam's `SteamAppId`/`SteamGameId`, or installed under `steamapps/`), `itch` (the
+  itch app's `itch/apps/`), else `direct`. One archive serves every store, so it is told at run time
+  (`storeOf` in `reporting.js`); the page asks `reports.info()` for it.
+- The choice: the page calls `reports.set(on)` as it starts and whenever the viewer changes it; `errors.js` keeps
+  it in `userData/reports.json` (`{ "on": false }` off; missing means on, as the page's default). At launch, off
+  means the SDK and the crash reporter never start (no minidump is written); turned off while running, the client
+  is disabled and `beforeSend` drops everything (minidumps found are deleted unsent); turned on while running, the
+  SDK starts then, and crashes of processes started before it are caught from the next launch.
+- An app driven by a script or debugger (`--remote-debugging-port`, `--inspect`: Playwright's launch,
+  `launch-check.mjs`, `smoke.mjs`) never reports, as an automated browser's page never does.
+- `@sentry/node` depends on Sentry's bundler plugins, their CLI and a parser with a native addon per OS, which the
+  app never loads: `scripts/package.mjs` leaves them out (a universal Mac build could not merge the addon), along
+  with every package's source maps and type declarations. If `@sentry/electron` is missing altogether, `errors.js`
+  says so on the console and the app runs as before.
+- Electron's own frames in a minidump symbolicate from Sentry's built-in Electron symbol server (docs/release.md,
+  Setting up Sentry); Tidemote ships no native code of its own.
 
 ## Switches
 
