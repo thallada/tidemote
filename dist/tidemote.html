@@ -2124,7 +2124,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+e79869eb9850", environment: "production", line: 2122, debugId: "66f8e8fa-798a-44ec-94a0-ed8a8275fdf8" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+0f11cc272e02", environment: "production", line: 2122, debugId: "ca814de2-f31a-45f0-b6ed-7c0c808986ea" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -22940,6 +22940,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var MUD_DEPTH = [0.93, 0.85, 0.76];
   var HDR = "rgba16float";
   var BLOOM_LEVELS = 6;
+  var REPROJ_BYTES = 48;
   var SUB_TICKS = 16;
   var STONE_MARGIN = 1.2;
   var STONE_ZOOM = 1.06;
@@ -23518,7 +23519,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.setDownStage = d.createBuffer({ size: (1 + PIPE_SP + PIPE_MAX) * 4, usage: U.COPY_DST | U.MAP_READ });
       this.setDownJob = null;
       this.trackStage = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ buf: d.createBuffer({ size: 56, usage: U.COPY_DST | U.MAP_READ }), busy: false }));
-      b.reprojU = d.createBuffer({ size: 48, usage: U.UNIFORM | U.COPY_DST });
+      b.reprojU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
       const rpLiveDesc = (mod, vs, fs, topology, blend, live, constants = {}) => ({
         layout: "auto",
         vertex: { module: mod, entryPoint: vs, constants },
@@ -23582,7 +23583,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       });
       this.cpShapeDirty = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "shapeDirty" }, label: "shapeDirty" });
       this.cpShapeBake = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "shapeBake" }, label: "shapeBake" });
-      b.holdU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
+      b.holdU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
       const holdDesc = (fmt2 = format) => rpDesc(this.postModule, "vsFull", "fsReproj", "triangle-list", void 0, fmt2);
       this.pHold = rPipe(holdDesc());
       const glassMod = shader({ code: GLASS_WGSL, label: "glass" });
@@ -25905,7 +25906,7 @@ ${e.message}` : String(e?.message || e));
         const [W4, H4] = this.size, lc = this.holdCam;
         const dx = cam.x - lc.x, dy = cam.y - lc.y, gx = this.grid[0], gy = this.grid[1];
         const wx = dx - gx * Math.round(dx / gx), wy = dy - gy * Math.round(dy / gy), ratio = lc.ppu / cam.ppu;
-        d.queue.writeBuffer(b.holdU, 0, new Float32Array([ratio, ratio, wx * lc.ppu / W4, wy * lc.ppu / H4, 1, 0, 0, 0]));
+        d.queue.writeBuffer(b.holdU, 0, new Float32Array([ratio, ratio, wx * lc.ppu / W4, wy * lc.ppu / H4, 1, 0, 0, 0, 0, 0, 0, 0]));
         const begin = tsBegin();
         const tw = drew ? void 0 : begin || tsEndAt1 ? { ...begin || {}, ...tsEndAt1 || {} } : void 0;
         const pass = enc.beginRenderPass({ colorAttachments: [{ view: target2, loadOp: "clear", clearValue: [0, 0, 0, 1], storeOp: "store" }], timestampWrites: tw });
@@ -47704,9 +47705,9 @@ Reason: ${_}`));
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "e6564db92d49392d") return;
+      if (localStorage.getItem(key) === "f977bc9ddd55610b") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "e6564db92d49392d");
+      if (res) localStorage.setItem(key, "f977bc9ddd55610b");
     } catch {
     }
   }
