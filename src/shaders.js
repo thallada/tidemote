@@ -12596,7 +12596,8 @@ fn iceSeen(wp: vec2f) -> IceSeen {
   o.share = f.x;
   o.rg = gl / max(g, 1e-4);
   o.grad = f.yz / gl;
-  let q = wp + f.yz / max(g, 1e-4) * 2.5 - 0.5;
+  // Softly normalize gradient when small so merging saddles never swing the reach sample abruptly
+  let q = wp + f.yz / max(g, 0.08) * 2.5 - 0.5;
   let i = vec2i(floor(q));
   let t = q - floor(q);
   let behind = mix(mix(gridPost(${ICE_SHOWN}u, i.x, i.y), gridPost(${ICE_SHOWN}u, i.x + 1, i.y), t.x),
@@ -12777,7 +12778,8 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
 
   if (inFront && reach > 0.002) {
     let effPpu = ppu * iceRes;
-    let farMode = effPpu < 75.0;
+    // Only simplify branch midpoints at whole-world fit zoom where junctions are sub-pixel (no zoom-crossing pops!)
+    let farMode = effPpu < 42.0;
     let microLod = smoothstep(120.0, 340.0, effPpu) * (1.0 - melt);
     // Deep organic fallback closure (fronds bridge and seal brine pockets before coreVal ever activates!)
     let corePert = (vnoiseT(wp, 1.6, vec2f(3.1, 7.9)) - 0.5) * 0.22;
@@ -12805,7 +12807,7 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
       let nucleated = smoothstep(0.02, 0.42, ctrShare);
       let wD = nucleated * reach * radEnv;
       let maxHi = maxLead * wD - sd;
-      if (maxHi < -0.09 || (anyDend && maxHi <= h1 && coreVal <= h1)) { continue; }
+      if (maxHi < -0.09 || (anyDend && maxHi < h1 - 0.05 && coreVal < h1 - 0.05)) { continue; }
       let id = hash12(cell + 0.37);
       let aa = id * 6.2832 + floor(axPack) * 1.0472;
       let ax = vec2f(cos(aa), sin(aa));
@@ -12817,8 +12819,16 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
       let envW = smoothstep(0.0, 0.16, radEnv);
       let hi = mix(coreVal, full.x, envW);
       let ghi = mix(core.yz, full.yz, envW);
-      if (hi > h1 || !anyDend) {
-        h1 = hi; gh1 = ghi; spine1 = dend.w * radEnv; anyDend = true;
+      let spI = dend.w * radEnv;
+      if (!anyDend) {
+        h1 = hi; gh1 = ghi; spine1 = spI; anyDend = true;
+      } else if (hi > h1 - 0.036) {
+        // C1-smooth crystal union between neighboring grains so emerging fronds blend gradually without popping creases
+        let kGrain = 0.022;
+        let bh = clamp(0.5 + 0.5 * (hi - h1) / kGrain, 0.0, 1.0);
+        h1 = mix(h1, hi, bh) + kGrain * bh * (1.0 - bh);
+        gh1 = mix(gh1, ghi, bh);
+        spine1 = mix(spine1, spI, bh);
       }
     }
   }
@@ -14651,7 +14661,6 @@ struct IceShow { k: f32, cells: u32, w: u32, h: u32 };
 // (deep in the ice, out in the water) the grain keeps what it had, as a grown crystal keeps its orientation; where no
 // ice is drawn about it, and in a world just made or loaded (k 1), it takes the slope's at once, or its own.
 const ICE_GS = ${f(ICE_GRAIN)};
-const ICE_TURN = 0.2;
 fn shownAt(x: i32, y: i32) -> f32 {
   let g = vec2i(i32(u.w), i32(u.h));
   let w = (vec2i(x, y) % g + g) % g;
@@ -14670,31 +14679,43 @@ fn hashI(p: vec2f) -> f32 {
   let cell = vec2f(f32(gid.x % u32(N.x)), f32(gid.x / u32(N.x)));
   let th = hashI(cell + 0.37) * 6.2832;
   let ctr = (cell + vec2f(hashI(cell + 31.0), hashI(cell + 48.3)) * 0.64 + 0.18) * (world / N);
-  // (bilinear, between the cells about its center: the grain needs both which way and how frozen its center is)
+  // (bilinear share at ctr for nucleation; wider 3x3 stencil for the approaching front's gradient so the crystal's
+  // hexagonal axis aligns BEFORE it becomes visible and then LOCKS permanently while frozen — never abruptly flipping!)
   let uc = ctr - 0.5;
   let ic = vec2i(floor(uc));
   let tc = uc - floor(uc);
   let s00 = shownAt(ic.x, ic.y); let s10 = shownAt(ic.x + 1, ic.y);
   let s01 = shownAt(ic.x, ic.y + 1); let s11 = shownAt(ic.x + 1, ic.y + 1);
   let ctrShare = clamp(mix(mix(s00, s10, tc.x), mix(s01, s11, tc.x), tc.y), 0.0, 0.99);
-  let gr = -vec2f(mix(s10 - s00, s11 - s01, tc.y), mix(s01 - s00, s11 - s10, tc.x));
   let at = ${ICE_AXES}u + gid.x;
-  var m = floor(bitcast<f32>(atomicLoad(&heat[at])));
-  let fresh = u.k >= 1.0 || s00 + s10 + s01 + s11 == 0.0;
-  if (fresh) { m = 0.0; }
-  let gl = length(gr);
-  if (gl > 1e-3) {
-    // (the axis nearest the slope's way by dot products, not its angle: Metal's fast atan2 turned a slope straight
-    // along a row or column, x exactly 0, half round in some frames, and the stems swung back and forth)
-    var best = 0.0;
-    var bd = -1e9;
-    for (var k = 0; k < 6; k++) {
-      let a = th + f32(k) * 1.0472;
-      let dk = dot(gr, vec2f(cos(a), sin(a)));
-      if (dk > bd) { bd = dk; best = f32(k); }
+  let prev = bitcast<f32>(atomicLoad(&heat[at]));
+  var m = floor(prev);
+  let prevShare = fract(prev) * 2.0;
+  // Unlock axis only on a fresh world load or when the grain has completely melted back to zero (iceShowMain zeroes
+  // below 0.002, well below iceLook's 0.02 visibility threshold). Once nucleated, a crystal keeps its lattice
+  // orientation locked until it melts away completely — preventing any abrupt 60° configuration snaps!
+  let unlocked = u.k >= 1.0 || prevShare < 0.002;
+  if (unlocked) {
+    if (u.k >= 1.0) { m = 0.0; }
+    // Smooth 3x3 Sobel gradient centered near ctr so an approaching front aligns the axis well before nucleation
+    let cx = i32(round(uc.x));
+    let cy = i32(round(uc.y));
+    let tl = shownAt(cx - 1, cy - 1); let tc0 = shownAt(cx, cy - 1); let tr = shownAt(cx + 1, cy - 1);
+    let ml = shownAt(cx - 1, cy);                                    let mr = shownAt(cx + 1, cy);
+    let bl = shownAt(cx - 1, cy + 1); let bc0 = shownAt(cx, cy + 1); let br = shownAt(cx + 1, cy + 1);
+    let gr = -vec2f((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl), (bl + 2.0 * bc0 + br) - (tl + 2.0 * tc0 + tr));
+    let gl = length(gr);
+    if (gl > 1e-4) {
+      // (dot products against the six hexagonal axes, avoiding Metal's fast atan2 issues)
+      var best = 0.0;
+      var bd = -1e9;
+      for (var k = 0; k < 6; k++) {
+        let a = th + f32(k) * 1.0472;
+        let dk = dot(gr, vec2f(cos(a), sin(a)));
+        if (dk > bd) { bd = dk; best = f32(k); }
+      }
+      m = best;
     }
-    let ak = th + m * 1.0472;
-    if (fresh || dot(gr, vec2f(cos(ak), sin(ak))) < gl * cos((0.5 + ICE_TURN) * 1.0472)) { m = best; }
   }
   atomicStore(&heat[at], bitcast<u32>(m + ctrShare * 0.5));
 }
