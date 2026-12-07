@@ -9,6 +9,10 @@
 //   tools/gpu-node.sh tools/promo/hour.mjs --out /mnt/d/tidemote-promo/hour1 --n 1048576 --minutes 60 [--hevc 1]
 //   --stills 0.5,8,240   seconds of film to save as PNGs (stills/), the film still made up to the last
 //   --quality 96         the JPEG quality frames travel to ffmpeg at
+//   --capture encode     each frame composed in the page as its films are (film.js filmComposer: the world's canvas, the
+//                        marks, the caption, the title) and encoded there by the browser's own hardware encoder
+//                        (WebCodecs, --mbps Mb/s), only the encoded bytes sent out: no 4K screenshot a frame (which took
+//                        ~145 of ~175 ms a frame, 2026-12-07); the default, screenshot, films the page as it is drawn
 //   --corners 0          without the annotations' corner brackets
 //   --shadow 0           the corner title bare as film.js draws it (by default here a soft dark backing and a shadow, so it
 //                        reads over bright scenes)
@@ -17,7 +21,7 @@
 import fs from 'node:fs';
 import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
 
-const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, mature: 0, ...cliArgs() };
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, mature: 0, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
 const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true }, sndAll: true });
@@ -76,7 +80,8 @@ const total = +v.preview ? Math.max(...stills, S(1)) + 1 : S(+v.minutes * 60), s
 const cdp = await P.ctx.newCDPSession(page);
 const enc = (i) => {
   const name = `seg_${String(i).padStart(3, '0')}`;
-  const args = ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-',
+  const args = codec ? ['-loglevel', 'error', '-y', '-f', codec === 'hevc' ? 'hevc' : 'h264', '-r', '60', '-i', '-', '-c:v', 'copy', ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', `${out}/${name}.mp4`] : ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-',
     ...(+v.hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '16', '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(v.crf)]),
     '-g', '120', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', `${out}/${name}.mp4`];
   // (no +faststart on a segment: rewriting a 10 GB file to move its index took ffmpeg minutes on /mnt/d, the page left
@@ -92,6 +97,52 @@ await P.freeze();
 const t0Page = await T(() => performance.now());
 await T(() => { const T = globalThis.__tidemote, c = T.climate(); globalThis.__snd.length = 0; T.sound.reset(c.music, c.name); });
 fs.writeFileSync(winPath(`${out}/film.json`), JSON.stringify({ t0: t0Page, fps: 60, w: W * 2, h: H * 2, seg: +v.seg, music: await T(() => globalThis.__tidemote.climate().music), climate: await T(() => globalThis.__tidemote.climate().name) }));
+// --capture encode: the page composes and encodes each frame itself; ffmpeg only wraps the stream
+let codec = null;
+if (v.capture === 'encode') {
+  codec = await T(async ([mbps, segN]) => {
+    const T = globalThis.__tidemote, W = innerWidth * devicePixelRatio, H = innerHeight * devicePixelRatio;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { alpha: false });
+    const title = document.getElementById('__title');
+    // (the caption fades at the page's films' pace, 30 fps there, 60 here)
+    const comp = T.filmComposer({ ease: 0.04 });
+    const tries = [['hevc', 'hvc1.1.6.L156.B0', { hevc: { format: 'annexb' } }], ['h264', 'avc1.640034', { avc: { format: 'annexb' } }]];
+    let pick = null;
+    for (const [name, c, extra] of tries) {
+      const cfg = { codec: c, width: W, height: H, framerate: 60, bitrate: mbps * 1e6, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware', ...extra };
+      const r = await VideoEncoder.isConfigSupported(cfg).catch(() => null);
+      if (r && r.supported) { pick = [name, r.config]; break; }
+    }
+    if (!pick) return null;
+    const S = window.__cap = { out: [], err: null, drawn: -1, n: 0, dup: 0 };
+    S.enc = new VideoEncoder({
+      output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); S.out.push([Math.round(chunk.timestamp * 60 / 1e6), b]); },
+      error: (e) => { S.err = String(e && e.message || e); },
+    });
+    S.enc.configure(pick[1]);
+    const encode = (k) => {
+      const vf = new VideoFrame(cv, { timestamp: Math.round(k * 1e6 / 60), duration: Math.round(1e6 / 60) });
+      S.enc.encode(vf, { keyFrame: k % segN === 0 || k % 120 === 0 }); vf.close(); S.n++;
+    };
+    // frame k: composed while the world's canvas is current (a display tap runs in the frame that draws it)
+    window.__capArm = (k) => {
+      T.display.onFrame(() => { window.__drawTitle(); comp.draw(ctx, W, H, { title: (c) => c.drawImage(title, 0, 0, W, H) }); S.drawn = k; encode(k); });
+    };
+    // after the step: a frame the page did not draw is the last one again (counted); then what is encoded, base64
+    const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+    window.__capTake = async (k, flush) => {
+      if (k != null && S.drawn !== k) { S.dup++; S.drawn = k; encode(k); }
+      while (S.enc.encodeQueueSize > 3) await new Promise((r) => setTimeout(r, 1));
+      if (flush) await S.enc.flush();
+      if (S.err) throw new Error('encoder: ' + S.err);
+      return S.out.splice(0).map(([f, b]) => [f, b64(b)]);
+    };
+    return pick[0];
+  }, [+v.mbps, segN]);
+  if (!codec) throw new Error('this browser offers no hardware encoder for 4K60 HEVC or H.264 (try --capture screenshot)');
+  log(`capture: composed and encoded in the page (${codec}, ${v.mbps} Mb/s)`);
+}
 let seg = null, segI = 0, t0 = Date.now();
 // the page must stay the one the world was grown in: a reload or a crash starts a new world, so the take stops, saying so
 // (the first long take lost its page at a segment boundary, 2026-12-06, the cause unknown: logged here when it comes)
@@ -114,26 +165,39 @@ const closeSeg = async () => {
 // frame, gpu: olab), the title, the screenshot, the write to ffmpeg (waiting when its pipe is full: the encoder behind)
 const tm = { sim: 0, title: 0, shot: 0, write: 0, bytes: 0 };
 const lap = (k, t) => { const n = performance.now(); tm[k] += n - t; return n; };
+const writeChunks = async (got) => {
+  for (const [j, d] of got) {
+    if (j % segN === 0 && !(seg && seg.first === j)) { await closeSeg(); seg = enc(segI++); seg.first = j; }
+    const buf = Buffer.from(d, 'base64'); tm.bytes += buf.length;
+    if (!seg.p.stdin.write(buf)) await new Promise((r) => seg.p.stdin.once('drain', r));
+  }
+};
 for (let f = 0; f < total; f++) {
   let t = performance.now();
   const sim = await P.simTime();
   if (speedFor(sim) !== speed) { speed = speedFor(sim); await P.setSpeed(speed); log(`speed ×${speed} at sim ${sim.toFixed(1)} s`); }
   t = lap('sim', t);
+  if (codec) await T((k) => window.__capArm(k), f);
   await P.step();
   t = performance.now();
-  await T(() => window.__drawTitle());
+  if (!codec) await T(() => window.__drawTitle());
   t = lap('title', t);
   if (stills.includes(f)) await snap(`f${String(f).padStart(6, '0')}`);
   if (+v.preview) continue;
-  if (f % segN === 0) {
-    if (!(await samePage())) { log(`stopping at frame ${f}: ${lost || 'the page is not the one filmed'}; ${segI} segments kept`); break; }
-    await closeSeg(); seg = enc(segI++);
-  }
+  if (f % segN === 0 && !(await samePage())) { log(`stopping at frame ${f}: ${lost || 'the page is not the one filmed'}; ${segI} segments kept`); break; }
   t = performance.now();
-  const s = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: +v.quality, optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale: 2 } });
-  t = lap('shot', t);
-  const buf = Buffer.from(s.data, 'base64'); tm.bytes += buf.length;
-  if (!seg.p.stdin.write(buf)) await new Promise((r) => seg.p.stdin.once('drain', r));
+  if (codec) {
+    // the encoded frames so far, each into the segment its frame falls in (a segment opens on its first frame, a keyframe)
+    const got = await T((k) => window.__capTake(k, false), f);
+    t = lap('shot', t);
+    await writeChunks(got);
+  } else {
+    if (f % segN === 0) { await closeSeg(); seg = enc(segI++); }
+    const s = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: +v.quality, optimizeForSpeed: true, clip: { x: 0, y: 0, width: W, height: H, scale: 2 } });
+    t = lap('shot', t);
+    const buf = Buffer.from(s.data, 'base64'); tm.bytes += buf.length;
+    if (!seg.p.stdin.write(buf)) await new Promise((r) => seg.p.stdin.once('drain', r));
+  }
   lap('write', t);
   if (f % 600 === 599) {
     const el = (Date.now() - t0) / 1000;
@@ -143,6 +207,7 @@ for (let f = 0; f < total; f++) {
     for (const k of Object.keys(tm)) tm[k] = 0; for (const k of Object.keys(pr)) pr[k] = 0;
   }
 }
+if (codec && !+v.preview) { await writeChunks(await T(() => window.__capTake(null, true))); log(`encoded ${await T(() => window.__cap.n)} frames, ${await T(() => window.__cap.dup)} of them repeats of an undrawn frame`); }
 await closeSeg().catch((e) => log(`last segment's sound not read: ${e.message}`));
 await Promise.all(closing);
 

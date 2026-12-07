@@ -30,7 +30,7 @@ import { NoteCanvas } from './gpunotes.js';
 import { createChronicler, watchMap, durWords } from './chronicler.js';
 import { earned, reached, worthy, worldFacts, createPacer, PACE, EVENT_BITS } from './achievements.js';
 import { createCards, strangerCard, PORTRAIT_BOX, PORTRAIT_SHOWN, CARD_SCALE, CARD_W, CARD_H } from './card.js';
-import { createFilm, clearFilms } from './film.js';
+import { createFilm, clearFilms, filmComposer } from './film.js';
 import { parseMind, interpretMind, settleMind } from './mind.js';
 import { createHand, REACH, reachStep, toolOf, TOOLS, works, INSTRUMENTS } from './hand.js';
 import { createBench } from './bench.js';
@@ -7157,7 +7157,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     sound.away(document.hidden);
   });
   // a handle for tools/perf, which profiles the page in a real browser
-  globalThis.__tidemote = { state, cam, perf, eng, notes, noteView, sound, lab, life: () => life, climate: () => climate, renderScale: () => renderScale, maxZoom, setSpeed, findMember, deselect,
+  globalThis.__tidemote = {
+    // a film's frame (the world's canvas, its marks, the caption) for a tool to draw while the canvas is current (in a
+    // display.onFrame tap): tools/promo/hour.mjs encodes it frame by frame
+    filmComposer: (o = {}) => filmComposer({ canvas, overlay, caption: capEl, ...o }),
+    state, cam, perf, eng, notes, noteView, sound, lab, life: () => life, climate: () => climate, renderScale: () => renderScale, maxZoom, setSpeed, findMember, deselect,
     chron, cards, film, filmAct, openSpecies, director, saveWorld, worlds: worldStore, boot: bootTimes, pruned,
     setScale(v) { state.perf.scale = v; if (v !== 'auto') renderScale = v; resetAdapt(); fit(); },
     // the tuner's knobs' levels; setEffects('low' | 'high' | 'auto') pins the dressing's knobs (not the neighbors,
