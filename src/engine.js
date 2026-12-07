@@ -32,6 +32,8 @@ const MUD_DEPTH = [0.93, 0.85, 0.76];
 
 export const HDR = 'rgba16float';
 const BLOOM_LEVELS = 6;
+// the bytes of fsReproj's uniforms (shaders.js, struct Reproj), which the trails' carry and the held image both bind
+const REPROJ_BYTES = 48;
 // the longest step bodyTick has substep slots for (the page takes at most 6 ticks; tools may ask more)
 const SUB_TICKS = 16;
 // the stone cache (_stoneStale): how much larger than the view on each axis, how far the view may zoom from where it
@@ -718,7 +720,9 @@ class Engine {
     this.setDownStage = d.createBuffer({ size: (1 + PIPE_SP + PIPE_MAX) * 4, usage: U.COPY_DST | U.MAP_READ });
     this.setDownJob = null; // one at a time (set, then sent, until read back)
     this.trackStage = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ buf: d.createBuffer({ size: 56, usage: U.COPY_DST | U.MAP_READ }), busy: false }));
-    b.reprojU = d.createBuffer({ size: 48, usage: U.UNIFORM | U.COPY_DST });
+    // (the trails' carry and the held image both read fsReproj's Reproj: REPROJ_BYTES each, or a bind group of one is invalid
+    // and every frame that draws with it is dropped whole, its steps with it)
+    b.reprojU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
     // Every view's scene pass (the main view's, the loupe's, the close-up's) also gathers the living alone in a
     // second target (fsPointLive), which the scene lays over matter and stone (overCells); its other draws leave
     // that target be. One set of pipelines for the three: the loupe and the close-up draw at a blend constant of 1.
@@ -774,7 +778,7 @@ class Engine {
     this.cpShapeDirty = cPipe({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'shapeDirty' }, label: 'shapeDirty' });
     this.cpShapeBake = cPipe({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'shapeBake' }, label: 'shapeBake' });
     // Max and coarse speeds: the last drawn world, carried with the camera onto the display frames between draws
-    b.holdU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
+    b.holdU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
     const holdDesc = (fmt = format) => rpDesc(this.postModule, 'vsFull', 'fsReproj', 'triangle-list', undefined, fmt);
     this.pHold = rPipe(holdDesc());
     // the panels' frosted glass (setGlass): blurred across into glassTex[1], then down into the view, faded as its panel
@@ -2745,7 +2749,7 @@ class Engine {
       const [W, H] = this.size, lc = this.holdCam;
       const dx = cam.x - lc.x, dy = cam.y - lc.y, gx = this.grid[0], gy = this.grid[1];
       const wx = dx - gx * Math.round(dx / gx), wy = dy - gy * Math.round(dy / gy), ratio = lc.ppu / cam.ppu;
-      d.queue.writeBuffer(b.holdU, 0, new Float32Array([ratio, ratio, (wx * lc.ppu) / W, (wy * lc.ppu) / H, 1, 0, 0, 0]));
+      d.queue.writeBuffer(b.holdU, 0, new Float32Array([ratio, ratio, (wx * lc.ppu) / W, (wy * lc.ppu) / H, 1, 0, 0, 0, 0, 0, 0, 0]));
       const begin = tsBegin();
       const tw = drew ? undefined : begin || tsEndAt1 ? { ...(begin || {}), ...(tsEndAt1 || {}) } : undefined;
       const pass = enc.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }], timestampWrites: tw });
