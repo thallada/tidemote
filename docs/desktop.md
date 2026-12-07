@@ -305,10 +305,13 @@ Playwright's own launch attaches DevTools early and changes the cache's keys).
   rates, GPU time, the step and every pass, in both the 1M and 4M worlds. The desktop app neither gains
   nor loses anything over the browser. One load in three of the 4M world, in either, runs a step half
   as slow again (`matterMain` 1.8 → 6.8 ms, `lifeMain` 6 → 7.7), whatever the climate: not yet traced.
-- The icon (2026-11-12): the page's favicon, two waves on the dark tile, drawn as an app icon in
-  `desktop/icon/icon.svg`. `npm run icon` in `desktop/` renders `icon.png` (512, the window's on
-  Linux), `icon.ico` (16 to 256, the executable's and the window's on Windows) and `icon.icns` (16 to
-  1024, the Mac bundle's) from it; all four are committed, so builds need no renderer. The packager
+- The icon (2026-12-06, after the two waves of 2026-11-12): the Genome Dial, a darkfield cell in a
+  hairline reticle whose 60 ticks are its genome as a radial barcode, two mutated in orange, in
+  `desktop/icon/icon.svg`, and `icon-small.svg` (20 heavier ticks) for 32 px and under, also the page's
+  favicon. `npm run icon` in `desktop/` renders `icon.png` (512, the window's on Linux), `icon.ico`
+  (16 to 256, the executable's and the window's on Windows), `icon.icns` (16 to 1024, the Mac bundle's)
+  and the web app's `site/icon-*.png` and `apple-touch-icon.png` (full-bleed) from them; all are
+  committed, so builds need no renderer. The packager
   embeds the `.ico`/`.icns` (`icon` in `scripts/package.mjs`), `main.js` hands the window its own.
   Steam's library and client art is still to make (Releasing on Steam below, with everything else
   open).

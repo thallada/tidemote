@@ -1,17 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- The page's favicon (src/page.html) as an app icon: the same dark tile and two waves, inset on the
-       canvas as app icons are, the strokes a little heavier to read at 16 px. scripts/icon.mjs renders
-       icon.png, icon.ico and icon.icns from it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The Genome Dial: one darkfield cell, lit at its rim, at the centre of a hairline reticle whose 60 ticks are its
+       genome read out as a radial barcode (four allele lengths), two of them mutated in the annotations' hot orange.
+       The tile is the three <rect>s before <g id="art">; scripts/icon.mjs renders every size above 32 px from this
+       file (icon-small.svg below that) and the full-bleed maskable and apple-touch icons by rewriting the tile. -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0c1416"/>
       <stop offset="1" stop-color="#06090a"/>
     </linearGradient>
+    <radialGradient id="lamp" cx=".42" cy=".38" r=".7">
+      <stop offset="0" stop-color="#7fd6df" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#7fd6df" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cellIn" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#7fd6df" stop-opacity=".07"/>
+      <stop offset=".72" stop-color="#7fd6df" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#7fd6df" stop-opacity=".55"/>
+    </radialGradient>
+    <radialGradient id="halo" cx=".5" cy=".5" r=".5">
+      <stop offset=".45" stop-color="#7fd6df" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#7fd6df" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect x="80" y="80" width="864" height="864" rx="192" fill="url(#tile)"/>
-  <rect x="86" y="86" width="852" height="852" rx="186" fill="none" stroke="#7fd6df" stroke-opacity=".16" stroke-width="12"/>
-  <g transform="translate(80 71) scale(36)" fill="none" stroke="#7fd6df" stroke-width="2.4" stroke-linecap="round">
-    <path d="M4 15c2.67-5 5.33-5 8 0s5.33 5 8 0"/>
-    <path d="M4 9.5c2.67-5 5.33-5 8 0s5.33 5 8 0" opacity=".45"/>
+  <rect x="40" y="40" width="432" height="432" rx="96" fill="url(#tile)"/>
+  <rect x="40" y="40" width="432" height="432" rx="96" fill="url(#lamp)"/>
+  <rect x="43" y="43" width="426" height="426" rx="93" fill="none" stroke="#7fd6df" stroke-opacity=".16" stroke-width="6"/>
+  <g id="art">
+    <circle cx="256" cy="256" r="178" fill="none" stroke="#7fd6df" stroke-opacity=".4" stroke-width="3"/>
+    <path d="M256 78L256 62M434 256L450 256M256 434L256 450M78 256L62 256" stroke="#e2f1f0" stroke-opacity="1" stroke-width="5" fill="none"/>
+    <circle cx="256" cy="256" r="110" fill="none" stroke="#7fd6df" stroke-opacity=".35" stroke-width="3"/>
+    <g id="genome">
+    <path d="M256 132L256 114M268.96 132.68L270.84 114.78M281.78 134.71L285.52 117.1M294.32 138.07L306.06 101.93M306.44 142.72L313.76 126.28M318 148.61L332 124.36M328.89 155.68L333.59 149.21M338.97 163.85L357.71 143.04M356.32 183.11L378.97 166.66M363.39 194L378.98 185M369.28 205.56L376.59 202.31M373.93 217.68L400.56 209.03M377.29 230.22L394.9 226.48M379.32 243.04L397.22 241.16M380 256L408 256M379.32 268.96L417.11 272.93M377.29 281.78L394.9 285.52M373.93 294.32L381.54 296.79M369.28 306.44L385.72 313.76M363.39 318L396.3 337M356.32 328.89L370.88 339.47M348.15 338.97L376.39 364.4M338.97 348.15L344.33 354.1M328.89 356.32L333.59 362.79M318 363.39L332 387.64M306.44 369.28L313.76 385.72M294.32 373.93L302.97 400.56M281.78 377.29L285.52 394.9M268.96 379.32L272.93 417.11M256 380L256 408M243.04 379.32L239.07 417.11M230.22 377.29L224.4 404.68M217.68 373.93L205.94 410.07M205.56 369.28L198.24 385.72M194 363.39L175 396.3M183.11 356.32L166.66 378.97M163.85 338.97L157.9 344.33M155.68 328.89L133.03 345.34M148.61 318L124.36 332M142.72 306.44L135.41 309.69M138.07 294.32L111.44 302.97M134.71 281.78L97.54 289.68M132.68 268.96L104.83 271.89M132 256L94 256M132.68 243.04L124.72 242.2M134.71 230.22L117.1 226.48M138.07 217.68L130.46 215.21M142.72 205.56L117.14 194.18M148.61 194L133.02 185M155.68 183.11L133.03 166.66M163.85 173.03L135.61 147.6M173.03 163.85L147.6 135.61M183.11 155.68L172.53 141.12M194 148.61L180 124.36M205.56 142.72L202.31 135.41M217.68 138.07L209.03 111.44M230.22 134.71L222.32 97.54M243.04 132.68L241.16 114.78" stroke="#7fd6df" stroke-width="6" fill="none"/>
+    <path d="M348.15 173.03L368.96 154.29M173.03 348.15L154.29 368.96" stroke="#ff5f3a" stroke-width="6" fill="none"/>
+    </g>
+    <g id="cell"><circle cx="256" cy="256" r="123.2" fill="url(#halo)"/><path d="M328.75 256L328.82 262.37L328.59 268.8L327.98 275.29L326.92 281.81L325.29 288.31L323.02 294.69L320.06 300.86L316.41 306.69L312.09 312.09L307.16 316.97L301.72 321.29L295.85 325.02L289.65 328.16L283.19 330.71L276.55 332.68L269.76 334.05L262.9 334.83L256 334.98L249.14 334.46L242.37 333.28L235.79 331.42L229.46 328.92L223.44 325.82L217.78 322.2L212.49 318.14L207.56 313.73L202.97 309.03L198.7 304.08L194.74 298.9L191.08 293.48L187.78 287.81L184.89 281.88L182.5 275.7L180.69 269.28L179.56 262.69L179.14 256L179.47 249.3L180.52 242.69L182.22 236.23L184.51 229.98L187.29 223.96L190.49 218.18L194.05 212.62L197.95 207.29L202.19 202.19L206.78 197.35L211.76 192.82L217.14 188.69L222.91 185.04L229.06 181.97L235.52 179.56L242.22 177.85L249.08 176.86L256 176.58L262.91 176.98L269.75 178.03L276.45 179.68L282.97 181.9L289.26 184.67L295.26 187.99L300.92 191.85L306.14 196.25L310.86 201.14L315.02 206.48L318.56 212.19L321.48 218.19L323.8 224.38L325.58 230.68L326.89 237.01L327.81 243.34L328.41 249.66Z" fill="#06090a"/><path d="M328.75 256L328.82 262.37L328.59 268.8L327.98 275.29L326.92 281.81L325.29 288.31L323.02 294.69L320.06 300.86L316.41 306.69L312.09 312.09L307.16 316.97L301.72 321.29L295.85 325.02L289.65 328.16L283.19 330.71L276.55 332.68L269.76 334.05L262.9 334.83L256 334.98L249.14 334.46L242.37 333.28L235.79 331.42L229.46 328.92L223.44 325.82L217.78 322.2L212.49 318.14L207.56 313.73L202.97 309.03L198.7 304.08L194.74 298.9L191.08 293.48L187.78 287.81L184.89 281.88L182.5 275.7L180.69 269.28L179.56 262.69L179.14 256L179.47 249.3L180.52 242.69L182.22 236.23L184.51 229.98L187.29 223.96L190.49 218.18L194.05 212.62L197.95 207.29L202.19 202.19L206.78 197.35L211.76 192.82L217.14 188.69L222.91 185.04L229.06 181.97L235.52 179.56L242.22 177.85L249.08 176.86L256 176.58L262.91 176.98L269.75 178.03L276.45 179.68L282.97 181.9L289.26 184.67L295.26 187.99L300.92 191.85L306.14 196.25L310.86 201.14L315.02 206.48L318.56 212.19L321.48 218.19L323.8 224.38L325.58 230.68L326.89 237.01L327.81 243.34L328.41 249.66Z" fill="url(#cellIn)" stroke="#e2f1f0" stroke-width="16" stroke-linejoin="round"/><circle cx="271.4" cy="243.68" r="18.48" fill="#7fd6df" fill-opacity=".85"/><circle cx="229.82" cy="279.1" r="6.16" fill="#7fd6df" fill-opacity=".6"/><circle cx="248.3" cy="291.42" r="3.85" fill="#7fd6df" fill-opacity=".45"/></g>
   </g>
 </svg>

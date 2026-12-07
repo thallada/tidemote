@@ -1,5 +1,7 @@
-// Renders the app icon (icon/icon.svg) into the files the packager and the window use, all committed:
-// icon.png (512, Linux's window), icon.ico (Windows' executable and window) and icon.icns (macOS).
+// Renders the app icon, the Genome Dial (icon/icon.svg, and icon/icon-small.svg for 32 px and under, whose heavier
+// ticks still read there), into the files the packager, the window and the web app use, all committed: icon.png (512,
+// Linux's window), icon.ico (Windows' executable and window), icon.icns (macOS), and site/'s icon-192.png,
+// icon-512.png, icon-maskable-512.png and apple-touch-icon.png. The page's favicon (src/page.html) is icon-small.svg.
 //   node scripts/icon.mjs
 // Each size is rendered from the SVG itself, not scaled from a large one, so the small ones stay sharp.
 // ICO and ICNS both hold PNGs here (Windows since Vista, macOS since 10.7).
@@ -8,19 +10,24 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('../icon/', import.meta.url);
 const svg = readFileSync(new URL('icon.svg', dir));
-const png = (size) => new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render().asPng();
+const small = readFileSync(new URL('icon-small.svg', dir));
+const render = (src, size) => new Resvg(src, { fitTo: { mode: 'width', value: size } }).render().asPng();
+const png = (size) => render(size <= 32 ? small : svg, size);
 
 writeFileSync(new URL('icon.png', dir), png(512));
 
 // The web app's icons (site/manifest.webmanifest): the same icon at 192 and 512, and a maskable one with the tile to
-// the edges (a launcher cuts its own shape) and the waves within the central circle every shape keeps (80% across)
+// the edges (a launcher cuts its own shape) and the dial within the central circle every shape keeps (80% across);
+// the iPhone's home-screen icon (apple-touch-icon, 180) is full-bleed too, since iOS rounds its corners itself
 const site = new URL('../../site/', import.meta.url);
 for (const s of [192, 512]) writeFileSync(new URL(`icon-${s}.png`, site), png(s));
 const bleed = String(svg)
-  .replace(/<rect x="80"[^>]*\/>\s*<rect x="86"[^>]*\/>/, '<rect width="1024" height="1024" fill="url(#tile)"/>')
-  .replace('<g transform="translate(80 71) scale(36)"', '<g transform="translate(512 512) scale(.82) translate(-512 -512) translate(80 71) scale(36)"');
-if (!bleed.includes('width="1024" height="1024"') || !bleed.includes('scale(.82)')) throw new Error('icon.svg changed: update the maskable icon\'s rewrite');
-writeFileSync(new URL('icon-maskable-512.png', site), new Resvg(bleed, { fitTo: { mode: 'width', value: 512 } }).render().asPng());
+  .replace(/<rect x="40"[^>]*\/>\s*<rect x="40"[^>]*fill="url\(#lamp\)"\/>\s*<rect x="43"[^>]*\/>/,
+    '<rect width="512" height="512" fill="url(#tile)"/><rect width="512" height="512" fill="url(#lamp)"/>')
+  .replace('<g id="art">', '<g id="art" transform="translate(256 256) scale(.86) translate(-256 -256)">');
+if (!bleed.includes('width="512" height="512" fill="url(#lamp)"') || !bleed.includes('scale(.86)')) throw new Error('icon.svg changed: update the maskable icon\'s rewrite');
+writeFileSync(new URL('icon-maskable-512.png', site), render(bleed, 512));
+writeFileSync(new URL('apple-touch-icon.png', site), render(bleed, 180));
 
 // ICO: a 6-byte header, a 16-byte entry per image (256 written as 0), then the images
 const icoSizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
