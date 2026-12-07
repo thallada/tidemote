@@ -39,7 +39,7 @@ function buildOf(html) {
   return main === 'main' ? `main ${sha}` : `unmerged ${sha || '?'}`;
 }
 
-export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = '{}', n = 0, mature = 300, out = MEDIA + '/o1', ui = false, scale = 2, crf = 10, vw = 1920, vh = 1080, track = [], hevc = false, world = {} }) {
+export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = '{}', n = 0, mature = 300, out = MEDIA + '/o1', ui = false, scale = 2, crf = 10, vw = 1920, vh = 1080, track = [], hevc = false, world = {}, sndAll = false }) {
   fs.mkdirSync(winPath(out), { recursive: true });
   const file = path.resolve(html);
   const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); fs.createReadStream(file).pipe(res); });
@@ -90,6 +90,7 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     };
     window.__release = () => { window.__own = false; for (const cb of q.splice(0)) orig(cb); for (const a of document.getAnimations()) if (a.__vt0 != null) { a.__vt0 = null; a.play(); } };
   });
+  if (sndAll) await page.addInitScript(() => { globalThis.__sndAll = true; });
   await page.addInitScript((view) => {
     if (!sessionStorage.getItem('tm-init')) {
       sessionStorage.setItem('tm-init', '1');
@@ -99,11 +100,13 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     globalThis.__snd = [];
     const post = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function (m, tr) {
-      if (m && (m.type === 'listen' || m.type === 'slots' || m.type === 'world')) {
+      // (sndAll: every message the soundtrack's audio thread is sent (reset, era, warm, hand...), to render it whole offline:
+      // tools/promo/hour-sound.mjs)
+      if (m && typeof m.type === 'string' && (globalThis.__sndAll || m.type === 'listen' || m.type === 'slots' || m.type === 'world')) {
         const c = { ...m }; if (c.ev) c.ev = Array.from(c.ev, (x) => Math.round(x * 1e4) / 1e4);
         if (c.slots) c.slots = c.slots.map((s) => ({ ...s }));
         globalThis.__snd.push({ wall: performance.now(), sim: globalThis.__tidemote?.eng.simTime ?? 0, msg: c });
-        if (globalThis.__snd.length > 20000) globalThis.__snd.splice(0, 10000);
+        if (!globalThis.__sndAll && globalThis.__snd.length > 20000) globalThis.__snd.splice(0, 10000);
       }
       return post.call(this, m, tr);
     };
