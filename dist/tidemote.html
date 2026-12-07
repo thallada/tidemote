@@ -14935,9 +14935,11 @@ fn iceSeen(wp: vec2f) -> IceSeen {
   o.share = f.x;
   o.rg = gl / max(g, 1e-4);
   o.grad = f.yz / gl;
-  // Softly normalize gradient when small so merging saddles never swing the reach sample abruptly; sample 1.4 units
-  // inward so small cold-probe blobs (radius ~1.5-2.0) also reach full crystalline maturity while tiny nuclei stay 0
-  let q = wp + f.yz / max(g, 0.08) * 1.4 - 0.5;
+  // Softly normalize gradient when small so merging saddles never swing the reach sample abruptly; step to ~1.1 units
+  // inside the macro edge (clamped to [0.4, 3.2]) so both small cold-probe blobs (radius ~1.5-2.0) and outer dendrite
+  // tips (sd up to ~1.8) read the solid interior cleanly without overshooting small blobs or dropping reach prematurely.
+  let stepIn = clamp(o.sd + 1.1, 0.4, 3.2);
+  let q = wp + f.yz / max(g, 0.08) * stepIn - 0.5;
   let i = vec2i(floor(q));
   let t = q - floor(q);
   let behind = mix(mix(gridPost(${ICE_SHOWN}u, i.x, i.y), gridPost(${ICE_SHOWN}u, i.x + 1, i.y), t.x),
@@ -16109,27 +16111,29 @@ fn poolAt(wpIn: vec2f) -> PoolAt {
   if (!LEAN && iceShownAny()) { o.ic = iceSeen(wp); }
   return o;
 }
-// How far a point lies into open water (units), from its poolAt: to the nearer of the pool's edge and the ice's, by
-// each field's slope; 0 or less on the dry floor or under ice, and 1e4 with neither. The ice is as drawn (iceSeen,
-// its dendrites' reach ahead of its edge, so a patch just starting is ice too).
+// How far a point lies into open water from the dry shore (units), from its poolAt; 1e4 when the pool is full.
+// Ice calms the water's surface separately through iceWet (from the C2 cubic B-spline share, with bounded slope)
+// rather than dividing by the ice gradient near zero, which previously created a steep refraction seam ahead of ice.
 fn waterRoom(pool: PoolAt) -> f32 {
   var room = 1e4;
   if (!LEAN && post.pond.x < 1.0) {
     let pd = pool.pd;
     room = min(room, pd.x / max(length(pd.yz), 1e-4));
   }
-  if (!LEAN && iceShownAny()) {
-    let ic = pool.ic;
-    room = min(room, ic.sd - (ICE_LEAD + ICE_OWN) * ic.reach);
-  }
   return room;
 }
-// A shift of the view (d) kept within room of where it starts (how far that is from the image's edge): beyond the edge
-// the image repeats its last row of pixels, which a shift there would smear into streaks. Eased, not cut: a shift
-// shrinks smoothly to nothing at the edge.
+// How open (unfrozen) the water surface is over ice (1 in open water, 0 on solid ice), easing C1-smoothly across the
+// cubic B-spline ice margin (max |∇share| <= 0.5) so wave refraction never folds or slices cells passing near ice.
+fn iceWet(pool: PoolAt) -> f32 {
+  if (!LEAN && iceShownAny()) { return 1.0 - smoothstep(0.0, 0.92, pool.ic.share); }
+  return 1.0;
+}
+// A shift of the view (d) kept smoothly within room of a dry shoreline: C1-smooth at both ends with bounded stretch
+// (<= 0.25) and |shift| <= 0.19 * room, so it never smears dry floor and never creates a refractive crease or fold.
 fn keepInside(d: vec2f, room: f32) -> vec2f {
-  let lim = 0.6 * max(room, 0.0);
-  return d * (lim / max(lim, length(d) + 1e-6));
+  let l = length(d);
+  let span = max(0.8, 6.0 * l);
+  return d * smoothstep(0.0, span, max(room, 0.0));
 }
 // The same at the frame's edge, for a point lo from its low edges and hi from its high ones (per axis): only the part
 // of d that reaches toward an edge eases, in across band or KEEP_REACH times its own length if longer, so a bend
@@ -16156,22 +16160,21 @@ fn viewSpan() -> f32 { return max(post.res.x, post.res.y) / post.ppu; }
 // The water's surface at wp, seen at ppu pixels a unit in a view span world units across: the sea, gently swaying in calm
 // water and heaving in a storm, and the rings raindrops send across it (on open water only: dry mud and ice have no
 // surface to wave; room: waterRoom there).
-fn surfaceAt(wp: vec2f, ppu: f32, span: f32, room: f32) -> Surface {
+fn surfaceAt(wp: vec2f, ppu: f32, span: f32, room: f32, iw: f32) -> Surface {
   var o: Surface;
   o.light = 1.0;
-  let wet = smoothstep(0.0, 0.4, room);
+  let wet = smoothstep(0.0, 0.4, room) * iw;
   if (wet <= 0.0) { return o; }
   if (post.seaHead.z > 0.0) { o = seaSurface(wp, ppu, span, false); }
-  return surfaceNear(o, wp, room);
+  return surfaceNear(o, wp, room, iw);
 }
-// The sea's surface (sea) with the raindrops' rings and the water's edge at wp, room: waterRoom there
-fn surfaceNear(sea: Surface, wp: vec2f, room: f32) -> Surface {
+// The sea's surface (sea) with the raindrops' rings and the water's edge at wp, room: waterRoom there, iw: iceWet
+fn surfaceNear(sea: Surface, wp: vec2f, room: f32, iw: f32) -> Surface {
   var o = sea;
-  let wet = smoothstep(0.0, 0.4, room);
+  let wet = smoothstep(0.0, 0.4, room) * iw;
   let r = ripples(wp);
-  // the bending eases out toward the water's edge within the room there (keepInside): faded over a fixed width
-  // instead, a storm's bending (as long as that width or more) smeared what lies by the shore into bands
-  o.shift = keepInside(o.shift + r * 1.2, room);
+  // the bending eases out smoothly toward the dry shore (keepInside) and calms continuously across the ice margin (iw)
+  o.shift = keepInside(o.shift + r * 1.2, room) * iw;
   o.slope = (o.slope + r) * wet;
   o.light = mix(1.0, o.light, wet);
   return o;
@@ -16215,7 +16218,8 @@ fn seaFieldAt(pos: vec2f) -> Surface {
   if (g.x >= ${SHIFT_W}u || g.y >= ${SHIFT_H}u) { return; }
   let px = (vec2f(g.xy) + 0.5) / vec2f(${SHIFT_W}.0, ${SHIFT_H}.0) * post.res;
   let wp = post.cam + (px - post.res * 0.5) / post.ppu;
-  let surf = surfaceAt(wp, post.ppu, viewSpan(), waterRoom(poolAt(wp)));
+  let pool = poolAt(wp);
+  let surf = surfaceAt(wp, post.ppu, viewSpan(), waterRoom(pool), iceWet(pool));
   shiftMap[g.y * ${SHIFT_W}u + g.x] = keepInView(surf.shift * post.ppu, px);
 }
 // Schlieren bend the view along the slope of the water's refractive index: one field, so the bend never swirls and
@@ -16686,13 +16690,15 @@ struct FieldOut { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: 
   let wp = post.cam + (pos - post.res * 0.5) / post.ppu;
   // the water's surface (the sea, raindrops' rings) bends the view and focuses the light
   var surf: Surface;
-  let room = waterRoom(poolAt(wp));
+  let pool = poolAt(wp);
+  let room = waterRoom(pool);
+  let iw = iceWet(pool);
   // how far the waves move the focal plane here from where the view is in focus (lensScene's dh), none over dry ground
   var dh = 0.0;
   if (post.seaLook.w > 0.5) {
     // (the sea from its field: surfaceAt's otherwise)
     surf.light = 1.0;
-    let wet = smoothstep(0.0, 0.4, room);
+    let wet = smoothstep(0.0, 0.4, room) * iw;
     if (wet > 0.0) {
       var sea: Surface;
       sea.light = 1.0;
@@ -16700,9 +16706,9 @@ struct FieldOut { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: 
         sea = seaFieldAt(pos);
         dh = (sea.height - seaFieldHeight(post.focus.xy * post.res)) * wet;
       }
-      surf = surfaceNear(sea, wp, room);
+      surf = surfaceNear(sea, wp, room, iw);
     }
-  } else { surf = surfaceAt(wp, post.ppu, viewSpan(), room); }
+  } else { surf = surfaceAt(wp, post.ppu, viewSpan(), room, iw); }
   var water = vec3f(post.heat.x, 0.0, 0.0);
   var roil = vec2f(0.0);
   if (post.heatVis >= 0.0) {
@@ -16858,7 +16864,7 @@ fn loupeScene(r: vec2f) -> vec3f {
   let wp = microView.cam + r0 / toR;
   var pool = poolAt(wp);
   if (iceShownAny()) { pool.ice = iceOver(wp - post.world * floor(wp / post.world), pool.ic, loupe.ppu); }
-  let surf = surfaceAt(wp, loupe.ppu, max(microView.res.x, microView.res.y) / microView.ppu, waterRoom(pool));
+  let surf = surfaceAt(wp, loupe.ppu, max(microView.res.x, microView.res.y) / microView.ppu, waterRoom(pool), iceWet(pool));
   var bend = surf.shift;
   var water = vec3f(post.heat.x, 0.0, 0.0);
   var bub = Bubbles(vec2f(0.0), 1.0, vec3f(0.0));
@@ -45216,9 +45222,9 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "35d694fdbfbcb712") return;
+      if (localStorage.getItem(key) === "10e6cf2684b49855") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "35d694fdbfbcb712");
+      if (res) localStorage.setItem(key, "10e6cf2684b49855");
     } catch {
     }
   }
