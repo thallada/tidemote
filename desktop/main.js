@@ -3,6 +3,7 @@
 // for localStorage (settings), kept in Electron's userData directory. Saved worlds are files there
 // (worlds.js), which Steam Cloud syncs; Steam adds achievements and the Workshop, through a helper process of its own
 // (steam.js starts steam-helper/, which alone loads the Steamworks SDK). The page reaches both through preload.cjs.
+// Error reports from this process and native crashes (errors.js) start first, where the viewer has not turned them off.
 //
 // The shell's few words stay in English (each marked i18n-ignore): this main process is packaged from desktop/ alone
 // (scripts/package.mjs), without ../src/i18n.js or intl-messageformat, and the page shows its own words.
@@ -15,6 +16,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_ID, startSteam, stopSteam, status, achieve, onDeck, keyboard } from './steam.js';
 import { worlds, workshop } from './worlds.js';
 import { gamescope, list as listFiles, read as readFile_ } from './files.js';
+import { startErrors, setReportsChoice, reportsInfo } from './errors.js';
+
+// (before anything else can fail, and before child processes start, so their crashes are caught)
+startErrors();
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PAGE_DIR = join(HERE, 'page');
@@ -144,6 +149,9 @@ handle('files:own', gamescope);
 handle('files:list', listFiles);
 handle('files:read', readFile_);
 handle('app:quit', () => { quitting = true; app.quit(); });
+// error reports (errors.js): the page's choice, kept for the next launch and applied now; what its reports share
+handle('reports:set', setReportsChoice);
+handle('reports:info', reportsInfo);
 handle('worlds:list', worlds.list);
 handle('worlds:put', worlds.put);
 handle('worlds:get', worlds.get);

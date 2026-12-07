@@ -16,6 +16,12 @@ const platform = arg('platform', process.platform);
 // (Windows' DLLs have no place in a Mac bundle, where every Mach-O file must be signed).
 const steamDir = { win32: 'win64', linux: 'linux64', darwin: 'osx' }[platform];
 const otherSteam = new RegExp(`^/node_modules/steamworks\\.js/dist/(?!${steamDir}(/|$))`);
+// @sentry/electron (errors.js) depends on @sentry/node, which depends on Sentry's bundler plugins, their CLI and a
+// parser with a native addon per OS (which a universal Mac build could not merge): build tools the app never loads
+// (only @sentry/node's bundler-plugin entry points do), left out. So are every package's source maps and type
+// declarations, three quarters of Sentry's size.
+const buildOnly = /^\/node_modules\/(@sentry\/bundler-plugins|sentry|oxc-parser|@oxc-parser|@oxc-project|magic-string|dotenv|@jridgewell)(\/|$)/;
+const notRun = /^\/node_modules\/.+\.(map|d\.[cm]?ts)$/;
 const paths = await packager({
   dir: fileURLToPath(new URL('..', import.meta.url)),
   out: fileURLToPath(new URL('../out', import.meta.url)),
@@ -35,7 +41,7 @@ const paths = await packager({
   // Steam API library stay real files in resources/app.asar.unpacked, beside the GPL app's archive rather than in it:
   // the helper runs from there as plain Node and needs nothing from app.asar.
   asar: { unpack: '{**/steam-helper/**,**/node_modules/steamworks.js/**}' },
-  ignore: [/^\/out($|\/)/, /^\/scripts($|\/)/, /^\/\.gitignore$/, otherSteam],
+  ignore: [/^\/out($|\/)/, /^\/scripts($|\/)/, /^\/\.gitignore$/, otherSteam, buildOnly, notRun],
   appCopyright: 'Copyright Tyler Hallada. GPL-3.0-or-later.',
   // a universal Mac app merges an x64 and an arm64 build; steamworks.js's addons for both arches and its
   // already-universal dylib are the same files in each, which the merge must keep rather than lipo (the helper's

@@ -114,16 +114,34 @@ build and version.
 ## Setting up Sentry (error reports)
 
 The project is `hallada/tidemote` (US region); its DSN is built into every page by default (`build.mjs`
-`SENTRY_DSN_DEFAULT`), so every build reports. Only the source maps' upload needs setting up:
+`SENTRY_DSN_DEFAULT`), and `desktop/scripts/stage.mjs` hands the same DSN, release and environment to the desktop
+app's main process (`page/sentry.json`), so every build reports. What needs setting up:
 
 1. In Sentry, make an organization auth token (Settings → Auth Tokens). Under Project → Settings → Security &
    Privacy, Allowed Domains must allow `*` or list both `tidemote.com` and `app://tidemote` (the desktop app's
-   page); turning on Prevent Storing of IP Addresses there too costs nothing (the page already asks for none).
+   page); turning on Prevent Storing of IP Addresses there too costs nothing (neither half asks for one).
 2. GitHub: the repository secret `SENTRY_AUTH_TOKEN`. Desktop builds are named `tidemote@VERSION` (environment
-   `desktop` for tags, `desktop-dev` for main) and the Linux job uploads the source map.
+   `desktop` for tags, `desktop-dev` for main) and the Linux job sends the release.
 3. Cloudflare (tidemote.com): `SENTRY_AUTH_TOKEN` as a Workers Builds secret; each deploy's build
-   (`tidemote@VERSION+COMMIT`, `production`, or `preview` off main) uploads its map.
-4. By hand: `npm run build:release` builds and uploads with the `sentry` CLI's own login.
+   (`tidemote@VERSION+COMMIT`, `production`, or `preview` off main) sends its release.
+4. Suspect commits: Sentry → Settings → Integrations → GitHub, installed with access to `thallada/tidemote`
+   (Settings → Repositories then lists it). With it, each
+   release's `set-commits --auto` finds the commits since the previous release from the build's commit (the
+   checkout's `GITHUB_SHA` or Cloudflare's), and issues name the commit that likely caused them; without it the
+   CLI warns and falls back to the checkout's own history (one commit in CI's shallow clone), and the build goes on.
+5. Native crashes (the desktop app's minidumps) symbolicate Electron's own frames from Sentry's Electron symbol
+   server: Project → Settings → Debug Files → Built-in Repositories, add Electron if it is not listed. Tidemote
+   ships no native code of its own (the Steam helper is a separate plain-Node process), so nothing else needs
+   uploading; for the addon's frames, `npx @sentry/cli debug-files upload` the steamworks.js `.node` files and
+   Valve's libraries from a packaged build.
+6. By hand: `npm run build:release` builds and sends the release with the `sentry` CLI's own login
+   (`sentry auth login`); `node build.mjs --upload --deploy` records a deploy as well.
+
+Each build that sends sends it in steps (`releaseSteps` in `build.mjs`): create the release, set its commits,
+upload the source map, finalize it, and on CI (`CI` on GitHub Actions, `WORKERS_CI` on Cloudflare) record a deploy
+to its environment. Any step that fails is printed as a warning and the build carries on; Sentry never fails a
+build. On Cloudflare the deploy is recorded as the page is built, just before `wrangler deploy`, and on GitHub as
+the Linux job packages, before the stores have it.
 
 README, Error reports, says what a report holds and how the choice works.
 

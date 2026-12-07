@@ -2117,7 +2117,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1ffcf73161c8", environment: "production", line: 2115, debugId: "f81f925c-016c-43dc-81ad-1509ce6b23c7" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+9b83139ad784", environment: "production", line: 2115, debugId: "cf5f3a8f-f317-4c6b-8a4b-93a2e25923ef" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -41234,14 +41234,14 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         "{tool, select, lamp {A light fell on {place}{how, select, long { for {dur}} other {}}} shade {A shadow lay over {place}{how, select, long { for {dur}} other {}}} warm {Warmth was laid on {place}{how, select, long { for {dur}} other {}}} cold {A chill was laid on {place}{how, select, long { for {dur}} other {}}} touch {Something stirred {place}{how, select, drops { with {count} {n, plural, one {drop} other {drops}}} long { for {dur}} other {}}} needle {A needle went through {place}, and {count} {n, plural, one {cell} other {cells}} burst} ride {A cell was steered to {place}{how, select, long { for {dur}} other {}}} pipette {Something drew up {count} {n, plural, one {cell} other {cells}} from {place}{how, select, long { for {dur}} other {}}} other {{countStart} {n, plural, one {cell from elsewhere was} other {cells from elsewhere were}} set down in {place}{how, select, long { for {dur}} other {}}}}",
         { tool, place, how, dur: durWords(dur), count: numWord(a.n), n: a.n, countStart: numWordStart(a.n) }
       );
-      const told = tr("chron.hand.told", "{act}{some, select, yes {; {after}} other {}}.", { act, some: bits2.length ? "yes" : "no", after: andList(bits2) });
+      const told2 = tr("chron.hand.told", "{act}{some, select, yes {; {after}} other {}}.", { act, some: bits2.length ? "yes" : "no", after: andList(bits2) });
       const sameAgain = wry ? tr("chron.hand.again", "Someone has been at {tool, select, lamp {the lamp} shade {the shade} warm {the stage} cold {the cold probe} touch {the water} needle {the needle} ride {the reins} other {the pipette}} again.", { tool }) : null;
       return {
         kind: "hand",
         score: 0.48 + 0.14 * bits2.length + (pricks ? 0.14 : 0),
         col: 4288734193,
         subjects: [up?.[0], down?.[0]].filter(Boolean),
-        html: sameAgain ? sentences([sameAgain, told]) : told,
+        html: sameAgain ? sentences([sameAgain, told2]) : told2,
         onTold: () => {
           if (wry) S2.wry = t;
           S2.handTold.push([t, a.tool, wry]);
@@ -41458,8 +41458,8 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
     { id: "STRANGER", tier: "viewer", name: tr("ach.stranger.name", "Stowaway"), desc: tr("ach.stranger.desc", "Carry a species from one world into another.") },
     { id: "SHARED", tier: "viewer", name: tr("ach.shared.name", "Show and Tell"), desc: tr("ach.shared.desc", "Share a world on the Steam Workshop.") }
   ];
-  function earned(story, told = 0) {
-    return ACHIEVEMENTS.filter((a) => a.story ? a.story(story) : a.stories ? told >= a.stories : false).map((a) => a.id);
+  function earned(story, told2 = 0) {
+    return ACHIEVEMENTS.filter((a) => a.story ? a.story(story) : a.stories ? told2 >= a.stories : false).map((a) => a.id);
   }
   function reached(w2) {
     return ACHIEVEMENTS.filter((a) => a.world?.(w2)).map((a) => a.id);
@@ -42816,15 +42816,15 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
     return Math.max(0, Math.min(FILM_CAP.disk, free / 2));
   }
   var smallDevice = () => navigator.deviceMemory != null && navigator.deviceMemory <= 4 || !!globalThis.matchMedia?.("(pointer: coarse)").matches;
-  async function desktopSink(desk, name) {
-    const f3 = await desk.open(name);
+  async function desktopSink(desk2, name) {
+    const f3 = await desk2.open(name);
     return {
       kind: "desktop",
       cap: filmLimit("disk", f3.free ?? Infinity),
-      write: (b) => desk.write(f3.id, b),
-      patch: (at2, b) => desk.patch(f3.id, at2, b),
-      finish: async () => ({ path: await desk.close(f3.id) }),
-      abort: () => desk.abort(f3.id)
+      write: (b) => desk2.write(f3.id, b),
+      patch: (at2, b) => desk2.patch(f3.id, at2, b),
+      finish: async () => ({ path: await desk2.close(f3.id) }),
+      abort: () => desk2.abort(f3.id)
     };
   }
   var opfsOk = () => !!(navigator.storage?.getDirectory && globalThis.FileSystemFileHandle?.prototype.createWritable);
@@ -47440,18 +47440,33 @@ Reason: ${_}`));
       return null;
     }
   };
+  var desk = globalThis.tidemoteDesktop || null;
+  var shellCall = (fn, ...a) => {
+    try {
+      return Promise.resolve(desk?.reports?.[fn]?.(...a)).catch(() => null);
+    } catch {
+      return Promise.resolve(null);
+    }
+  };
   var api = null;
   var sent = 0;
   var worldOf = null;
   var gpu = null;
+  var told = false;
+  var shell = null;
   var gpuOnce = createLimiter(12);
   var reporting = () => canReport && reportsOn(store());
   function setReporting(on2) {
     keepReports(store(), on2);
+    shellCall("set", !!on2);
     if (on2) startReports();
     else stopReports();
   }
   function startReports() {
+    if (!told) {
+      told = true;
+      shellCall("set", reportsOn(store()));
+    }
     if (api || !reporting() || navigator.webdriver) return;
     const page = () => bareUrl(location.href);
     const local = location.protocol === "file:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
@@ -47463,6 +47478,12 @@ Reason: ${_}`));
         beforeSend(event) {
           if (!reporting() || ++sent > MAX_EVENTS) return null;
           scrubEvent(event, { page: page(), line: CFG.line, debugId: CFG.debugId });
+          const dist = desk ? shell?.store : "web";
+          if (dist) {
+            event.dist = dist;
+            event.tags = { ...event.tags, store: dist };
+          }
+          if (shell?.environment) event.environment = shell.environment;
           event.request = { url: page(), headers: { "User-Agent": navigator.userAgent } };
           try {
             if (worldOf) event.contexts = { ...event.contexts, world: worldOf() };
@@ -47477,7 +47498,10 @@ Reason: ${_}`));
       api = null;
       return;
     }
-    api.scope.setTags({ app: globalThis.tidemoteDesktop ? "desktop" : "web", locale: LOCALE });
+    api.scope.setTags({ app: desk ? "desktop" : "web", locale: LOCALE, ...desk ? { process: "renderer" } : {} });
+    if (desk && !shell) shellCall("info").then((i) => {
+      if (i) shell = i;
+    });
     if (gpu) describeGpuNow();
   }
   function stopReports() {
@@ -48559,9 +48583,9 @@ Reason: ${_}`));
       sound.overture();
       flash(tr("flash.new-world", "A new world begins"));
     }
-    const desk = globalThis.tidemoteDesktop || null;
+    const desk2 = globalThis.tidemoteDesktop || null;
     let ownFiles = false;
-    desk?.files?.own?.().then((v) => {
+    desk2?.files?.own?.().then((v) => {
       ownFiles = !!v;
     }).catch(() => {
     });
@@ -48570,7 +48594,7 @@ Reason: ${_}`));
     const NO_FILES = () => tr("files.none", "No .tidemote files found in Downloads, Documents, the Desktop, the home folder or on a memory card. Copy one into one of those, or open it in Desktop Mode.");
     const fileRows = (files, attr, busyAt = -1) => files.map((f3, i) => `<button type="button" class="f-row" ${attr}="${i}"${busyAt >= 0 ? " disabled" : ""}><b>${esc2(f3.name)}</b><span>${busyAt === i ? tr("menu.opening", "Opening") : esc2(fileLine(f3))}</span></button>`).join("");
     let steamOn = { on: false };
-    desk?.steam().then((x2) => {
+    desk2?.steam().then((x2) => {
       steamOn = x2;
       gameMenu?.render();
     }).catch(() => {
@@ -48584,7 +48608,7 @@ Reason: ${_}`));
         return [];
       }
     })());
-    const achOn = () => !!desk || !!globalThis.__tidemote?.achLog;
+    const achOn = () => !!desk2 || !!globalThis.__tidemote?.achLog;
     const asked = new Set(achieved);
     const pacer = createPacer({ ...PACE, ...globalThis.__achPace });
     function unlock(ids) {
@@ -48599,7 +48623,7 @@ Reason: ${_}`));
           } catch {
           }
         };
-        if (desk) desk.achieve(id).then((ok) => {
+        if (desk2) desk2.achieve(id).then((ok) => {
           if (ok) keep();
         }).catch(() => {
         });
@@ -48638,7 +48662,7 @@ Reason: ${_}`));
       }
       return n;
     }
-    const worldStore = desk ? desk.worlds : createWorldStore();
+    const worldStore = desk2 ? desk2.worlds : createWorldStore();
     const unsaved = () => state.phase === "running" && !introUp() && (savedSim == null ? eng.simTime > 1 : Math.abs(eng.simTime - savedSim) > 1);
     const LAST_ID = "w-last";
     async function saveWorld(name, { last: last2 = false } = {}) {
@@ -48662,7 +48686,7 @@ Reason: ${_}`));
       };
       const st2 = await eng.readState();
       const bytes = await encodeWorld({ meta, cpu: st2.cpu, ...compactState(st2), page });
-      const preview = desk ? await takeView().then((px) => px && encodeBytes(px, "image/jpeg", 0.88)).catch(() => null) : null;
+      const preview = desk2 ? await takeView().then((px) => px && encodeBytes(px, "image/jpeg", 0.88)).catch(() => null) : null;
       await worldStore.put({ ...meta, bytes: bytes.byteLength }, bytes, preview || void 0);
       savedSim = meta.simTime;
     }
@@ -49255,7 +49279,7 @@ Reason: ${_}`));
     function tellStories(c) {
       if (c.spl) for (let s = FIRST_LIFE; s < MAXK; s++) slotSerial[s] = c.pop[s] ? genomeSerial(c.genomeU32, s) : 0;
       const x2 = climate.excursion, t = c.simTime;
-      const told = chron.observe({
+      const told2 = chron.observe({
         t,
         now: performance.now(),
         reg: life.reg,
@@ -49275,7 +49299,7 @@ Reason: ${_}`));
         excursion: x2 && t >= x2.t && t <= x2.t + x2.dur ? x2 : null,
         focus: viewedSerial()
       });
-      for (const s of told) {
+      for (const s of told2) {
         pushEvent(s.html, s.col, "story");
         globalThis.__tidemote?.chronTold?.push({ t: c.simTime, kind: s.kind, key: s.key, moment: s.moment, low: s.low, span: s.span });
         if (achOn()) unlock(earned(s, storiesRead()));
@@ -50993,7 +51017,7 @@ Reason: ${_}`));
         const can = m2.downloading != null ? "ok" : openable(m2.version);
         const line2 = a === "load" ? `<em>${tr("worlds.ask-load", "Discard this world?")}</em>` : can !== "ok" ? tr("worlds.cannot-open", "<em>{why, select, newer {Needs a newer Tidemote} other {From an older Tidemote}}</em> · {when}", { why: can, when: when(m2.savedAt) }) : a === "del" ? `<em>${ws2 ? tr("worlds.ask-unsubscribe", "Unsubscribe from it?") : tr("worlds.ask-delete", "Delete this save?")}</em>` : a === "share" ? `<em>${m2.workshop ? tr("worlds.ask-update", "Update it on the Steam Workshop?") : tr("worlds.ask-share", "Share it on the Steam Workshop for anyone to see?")}</em>` : m2.downloading != null ? tr("worlds.downloading", "Downloading · {pct}%", { pct: Math.round(m2.downloading * 100) }) : tr("worlds.row", "{age} · {count} · {species, plural, other {{species} species}} · {when}", { age: fmtDur(m2.simTime), count: kfmt(m2.count), species: +m2.thriving || 0, when: when(m2.savedAt) });
         const CANCEL = tr("worlds.cancel", "Cancel"), LOAD = tr("worlds.load", "Load"), UNSUB = tr("worlds.unsubscribe", "Unsubscribe"), DEL = tr("worlds.delete", "Delete");
-        const acts = a === "load" ? mini("w-no", m2.id, CANCEL) + mini("w-first", m2.id, tr("worlds.save-first", "Save first")) + mini("w-yes", m2.id, wBusy === "load" ? tr("worlds.loading", "Loading") : LOAD, " hot-btn") : a === "del" ? mini("w-no", m2.id, CANCEL) + mini("w-yes", m2.id, ws2 ? UNSUB : DEL, " hot-btn") : a === "share" ? mini("w-no", m2.id, CANCEL) + mini("w-yes", m2.id, wBusy === "share" ? tr("worlds.sharing", "Sharing") : m2.workshop ? tr("worlds.update", "Update") : tr("worlds.share", "Share"), " hot-btn") : ws2 ? (m2.downloading != null || can !== "ok" ? "" : mini("w-load", m2.id, LOAD)) + ghost("w-page", m2.id, "share", tr("worlds.on-steam", "On Steam"), tr("worlds.on-steam.hint", "Its page on the Steam Workshop")) + ghost("w-del", m2.id, "close", UNSUB, UNSUB) : (can !== "ok" ? "" : mini("w-load", m2.id, LOAD) + (steamOn.on ? ghost("w-share", m2.id, "share", tr("worlds.share", "Share"), m2.workshop ? tr("worlds.share.hint-update", "Update it on the Steam Workshop") : tr("worlds.share.hint", "Share on the Steam Workshop")) : "")) + ghost("w-dl", m2.id, "down", tr("worlds.download", "Download"), desk ? tr("worlds.download.hint-desktop", "Save a copy as a file") : tr("worlds.download.hint", "Download a file to open on another device")) + ghost("w-del", m2.id, "close", DEL, DEL);
+        const acts = a === "load" ? mini("w-no", m2.id, CANCEL) + mini("w-first", m2.id, tr("worlds.save-first", "Save first")) + mini("w-yes", m2.id, wBusy === "load" ? tr("worlds.loading", "Loading") : LOAD, " hot-btn") : a === "del" ? mini("w-no", m2.id, CANCEL) + mini("w-yes", m2.id, ws2 ? UNSUB : DEL, " hot-btn") : a === "share" ? mini("w-no", m2.id, CANCEL) + mini("w-yes", m2.id, wBusy === "share" ? tr("worlds.sharing", "Sharing") : m2.workshop ? tr("worlds.update", "Update") : tr("worlds.share", "Share"), " hot-btn") : ws2 ? (m2.downloading != null || can !== "ok" ? "" : mini("w-load", m2.id, LOAD)) + ghost("w-page", m2.id, "share", tr("worlds.on-steam", "On Steam"), tr("worlds.on-steam.hint", "Its page on the Steam Workshop")) + ghost("w-del", m2.id, "close", UNSUB, UNSUB) : (can !== "ok" ? "" : mini("w-load", m2.id, LOAD) + (steamOn.on ? ghost("w-share", m2.id, "share", tr("worlds.share", "Share"), m2.workshop ? tr("worlds.share.hint-update", "Update it on the Steam Workshop") : tr("worlds.share.hint", "Share on the Steam Workshop")) : "")) + ghost("w-dl", m2.id, "down", tr("worlds.download", "Download"), desk2 ? tr("worlds.download.hint-desktop", "Save a copy as a file") : tr("worlds.download.hint", "Download a file to open on another device")) + ghost("w-del", m2.id, "close", DEL, DEL);
         return `<div class="w-row"><span class="w-sw" aria-hidden="true">${sw}</span><div class="w-txt"><b>${esc2(m2.name)}</b><span>${line2}</span></div><div class="w-act">${acts}</div></div>`;
       }
       function worlds_() {
@@ -51051,16 +51075,16 @@ Reason: ${_}`));
           ask2 = null;
           if (!m2 || wBusy) return;
           await busy("share", async () => {
-            const r = await desk.workshop.share(v, { title: m2.name, description: wsDescription(m2) });
+            const r = await desk2.workshop.share(v, { title: m2.name, description: wsDescription(m2) });
             unlock(["SHARED"]);
             flash(r.agreement ? tr("flash.ws-agreement", "Accept the Workshop agreement on Steam to make it public") : m2.workshop ? tr("flash.ws-updated", "Updated on the Workshop") : tr("flash.ws-shared", "Shared on the Workshop"));
-            desk.workshop.open(r.id);
+            desk2.workshop.open(r.id);
             await refreshSaves();
           });
         } else if (id === "w-page") {
           const m2 = saves.find((x2) => x2.id === v);
-          if (m2) desk.workshop.open(m2.workshop);
-        } else if (id === "w-browse") desk?.workshop.browse();
+          if (m2) desk2.workshop.open(m2.workshop);
+        } else if (id === "w-browse") desk2?.workshop.browse();
         else if (id === "w-yes" && ask2?.kind === "del") {
           ask2 = null;
           await worldStore.remove(v).catch((e) => flash(String(e.message || e)));
@@ -51087,7 +51111,7 @@ Reason: ${_}`));
           if (!f3 || wBusy) return;
           fileAt = +v;
           render();
-          await keepFile(`${f3.name}.tidemote`, () => desk.files.read(f3.path), true);
+          await keepFile(`${f3.name}.tidemote`, () => desk2.files.read(f3.path), true);
           fileAt = -1;
         }
       }
@@ -51121,7 +51145,7 @@ Reason: ${_}`));
       }
       async function refreshFiles() {
         try {
-          files = await desk.files.list();
+          files = await desk2.files.list();
         } catch {
           files = [];
         }
@@ -51143,7 +51167,7 @@ Reason: ${_}`));
         return group("install", "", `<div class="about"><p>${tr("gamemenu.install-how", "Tap Share <share></share>, then Add to Home Screen. Tidemote then opens from its icon in full screen, even offline.", { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p><p>${tr("gamemenu.install-saves", "The installed app keeps its own saved worlds, apart from this browser's. To bring a world along, download it from Save and load, then open the file in the app.")}</p></div>`);
       }
       function worldsFoot() {
-        const kept = !desk ? tr("settings.worlds.kept-browser", "Kept in this browser.") : steamOn.cloud ? tr("settings.worlds.kept-cloud", "Kept on this computer and in Steam Cloud.") : tr("settings.worlds.kept-computer", "Kept on this computer.");
+        const kept = !desk2 ? tr("settings.worlds.kept-browser", "Kept in this browser.") : steamOn.cloud ? tr("settings.worlds.kept-cloud", "Kept on this computer and in Steam Cloud.") : tr("settings.worlds.kept-computer", "Kept on this computer.");
         return `<div class="set-foot"><span class="keys-note">${kept}</span><button type="button" class="link set-reset" data-o="w-open" data-v="0"${wBusy ? " disabled" : ""}>${tr("settings.worlds.open-file", "Open a file")}</button></div>`;
       }
       function new_() {
@@ -51182,7 +51206,7 @@ Reason: ${_}`));
       const item = (g2, text2, key = "", dis = false) => `<button type="button" class="gm-item" data-g="${g2}"${dis ? " disabled" : ""}><span>${text2}</span>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
       function root_() {
         const running = state.phase === "running";
-        return `<nav class="gm-list" aria-label="${tr("gamemenu.list", "Menu")}">` + item("world", tr("gamemenu.back", "Back to the world"), tr("key.esc", "Esc")) + item("save", tr("gamemenu.save", "Save this world"), "", !running) + item("load", tr("gamemenu.load", "Load a world")) + item("new", tr("gamemenu.new", "New world"), "", !running) + item("events", tr("gamemenu.events", "Pool events")) + "<hr>" + item("settings", tr("gamemenu.settings", "Settings"), "V") + item("controls", tr("gamemenu.controls", "Controls"), "?") + item("about", tr("gamemenu.about", "About Tidemote")) + (pwa.can() ? item("install", tr("gamemenu.install", "Install Tidemote")) : "") + (desk ? `<hr>${quitRow()}` : "") + "</nav>";
+        return `<nav class="gm-list" aria-label="${tr("gamemenu.list", "Menu")}">` + item("world", tr("gamemenu.back", "Back to the world"), tr("key.esc", "Esc")) + item("save", tr("gamemenu.save", "Save this world"), "", !running) + item("load", tr("gamemenu.load", "Load a world")) + item("new", tr("gamemenu.new", "New world"), "", !running) + item("events", tr("gamemenu.events", "Pool events")) + "<hr>" + item("settings", tr("gamemenu.settings", "Settings"), "V") + item("controls", tr("gamemenu.controls", "Controls"), "?") + item("about", tr("gamemenu.about", "About Tidemote")) + (pwa.can() ? item("install", tr("gamemenu.install", "Install Tidemote")) : "") + (desk2 ? `<hr>${quitRow()}` : "") + "</nav>";
       }
       const TITLE = () => ({ worlds: tr("gamemenu.worlds-title", "Save and load"), files: tr("gamemenu.files-title", "Open a file"), new: tr("gamemenu.new-title", "New world"), events: tr("gamemenu.events-title", "Pool events"), about: tr("gamemenu.about-title", "About Tidemote"), install: tr("gamemenu.install-title", "Install Tidemote") });
       function header() {
@@ -51295,7 +51319,7 @@ Reason: ${_}`));
         }
       }
       async function quit(save2, strict = true) {
-        if (quitting || !desk) return;
+        if (quitting || !desk2) return;
         quitting = save2 ? "save" : "now";
         quitAsk = false;
         render();
@@ -51312,9 +51336,9 @@ Reason: ${_}`));
             return;
           }
         }
-        desk.quit();
+        desk2.quit();
       }
-      desk?.onClosing(() => quit(unsaved(), false));
+      desk2?.onClosing(() => quit(unsaved(), false));
       head.addEventListener("click", (e) => {
         const b = e.target.closest("[data-g]");
         if (b) go2(b.dataset.g);
@@ -52200,7 +52224,7 @@ Reason: ${_}`));
     const rose = createRose($2("rose"));
     const FAMILY_NAME = () => ({ xbox: tr("prompts.xbox", "Xbox"), ps: tr("prompts.ps", "PlayStation"), switch: tr("prompts.switch", "Switch"), deck: tr("prompts.deck", "Steam") });
     let onDeck = false;
-    desk?.deck?.().then((v) => {
+    desk2?.deck?.().then((v) => {
       onDeck = !!v;
       if (onDeck) padDefault();
     }).catch(() => {
@@ -52212,9 +52236,9 @@ Reason: ${_}`));
     const isText = (t) => t.matches?.("input:not([type=range], [type=checkbox], [type=radio], [type=file], [type=button]), textarea");
     function typeInto(t) {
       t.focus();
-      if (!desk?.keyboard) return;
+      if (!desk2?.keyboard) return;
       const r = t.getBoundingClientRect(), d = devicePixelRatio || 1;
-      desk.keyboard({ x: r.left * d, y: r.top * d, w: r.width * d, h: r.height * d }).catch(() => {
+      desk2.keyboard({ x: r.left * d, y: r.top * d, w: r.width * d, h: r.height * d }).catch(() => {
       });
     }
     function applyMode() {
@@ -53098,7 +53122,7 @@ Reason: ${_}`));
       function wPanel() {
         const ws2 = listed();
         const list = saves == null ? `<p class="menu-note">${tr("worlds.reading", "Reading the saved worlds…")}</p>` : ws2.length ? `<div class="menu-list">${ws2.map(row).join("")}</div>` : `<p class="menu-note">${tr("menu.no-saves", "No saved worlds yet. Save one from the menu (Esc).")}</p>`;
-        return `<div class="menu-h"><span>${tr("menu.open-saved", "Open a saved world")}</span><b>${ws2.length || ""}</b></div>${list}` + (err ? `<p class="menu-note"><em>${esc2(err)}</em></p>` : "") + `<div class="menu-foot"><span class="lbl">${desk ? tr("menu.kept-computer", "On this computer") : tr("menu.kept-browser", "In this browser")}</span><button type="button" class="btn" data-m="file" data-hint="${tr("menu.file.hint", "Open a .tidemote file\nSaved from the menu")}"${busy ? " disabled" : ""}>${busy === "file" ? tr("menu.opening", "Opening") : tr("menu.file", "Open a file")}</button></div>`;
+        return `<div class="menu-h"><span>${tr("menu.open-saved", "Open a saved world")}</span><b>${ws2.length || ""}</b></div>${list}` + (err ? `<p class="menu-note"><em>${esc2(err)}</em></p>` : "") + `<div class="menu-foot"><span class="lbl">${desk2 ? tr("menu.kept-computer", "On this computer") : tr("menu.kept-browser", "In this browser")}</span><button type="button" class="btn" data-m="file" data-hint="${tr("menu.file.hint", "Open a .tidemote file\nSaved from the menu")}"${busy ? " disabled" : ""}>${busy === "file" ? tr("menu.opening", "Opening") : tr("menu.file", "Open a file")}</button></div>`;
       }
       function fPanel() {
         const list = files == null ? `<p class="menu-note">${tr("files.reading", "Looking for saved-world files…")}</p>` : files.length ? `<div class="menu-list f-list">${fileRows(files, "data-f", busy.startsWith("f:") ? +busy.slice(2) : busy ? -2 : -1)}</div>` : `<p class="menu-note">${NO_FILES()}</p>`;
@@ -53213,7 +53237,7 @@ Reason: ${_}`));
         render();
         panel.querySelector('[data-m="saves"]')?.focus({ preventScroll: true });
         try {
-          files = await desk.files.list();
+          files = await desk2.files.list();
         } catch {
           files = [];
         }
@@ -53226,7 +53250,7 @@ Reason: ${_}`));
         const f3 = files?.[i];
         if (!f3) return;
         take(`f:${i}`, async () => {
-          const got = await desk.files.read(f3.path), bytes = got.buffer.slice(got.byteOffset, got.byteOffset + got.byteLength);
+          const got = await desk2.files.read(f3.path), bytes = got.buffer.slice(got.byteOffset, got.byteOffset + got.byteLength);
           let w2;
           try {
             w2 = await openWorld(bytes);
@@ -54714,7 +54738,7 @@ Reason: ${_}`));
       // i18n: the film's title, burned in: the world's time (h:mm:ss) and its era
       title: () => tr("film.title", "TIDEMOTE · {time} · {era}", { time: fmtClock(eng.simTime), era: eraName(climate.name) }),
       name: () => `tidemote-${fmtClock(eng.simTime).replace(/:/g, "-")}`,
-      desktop: desk?.film || null,
+      desktop: desk2?.film || null,
       // (a film is made in SDR's sRGB: applyDisplay)
       onChange: (s) => {
         renderFilm(s);
