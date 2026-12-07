@@ -16,7 +16,15 @@ export { cliArgs } from './paths.mjs';
 // WSL paths for the ffmpeg run in WSL, Windows paths for this (Windows) Node
 /** ffmpeg as this machine runs it: in WSL from Windows Node, else here. */
 export const ffmpeg = (args, opts) => (process.platform === 'win32' ? spawn('wsl.exe', ['-e', 'ffmpeg', ...args], opts) : spawn('ffmpeg', args, opts));
-export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/mnt\/([a-z])\//, (_, d) => `${d.toUpperCase()}:/`) : p);
+// (a path on WSL's own disk, /home/..., through the distro's share: OLAB_WSL_DISTRO, Ubuntu by default; writing big films
+// to its own disk spares WSL's link to the Windows drives, where ffmpeg ran out of memory finishing large files)
+export const winPath = (p) => {
+  if (process.platform !== 'win32') return p;
+  const s = String(p);
+  if (/^\/mnt\/[a-z]\//.test(s)) return s.replace(/^\/mnt\/([a-z])\//, (_, d) => `${d.toUpperCase()}:/`);
+  if (s.startsWith('/')) return `\\\\wsl.localhost\\${process.env.OLAB_WSL_DISTRO || 'Ubuntu'}${s.replace(/\//g, '\\')}`;
+  return s;
+};
 export const MEDIA = LIB;
 export const S = (s) => Math.round(s * 60);
 export const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
