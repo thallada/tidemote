@@ -15,3 +15,4 @@ tools/ecomodel/meas/points_extra.json
 tools/ecomodel/meas/traits.json
 dist/tidemote.*.html
 locales/context.json
+dist/sentry/

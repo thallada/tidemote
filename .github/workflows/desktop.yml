@@ -105,8 +105,16 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm ci --ignore-scripts
         working-directory: desktop
+      # Error reports (README, Error reports): the page's build has Tidemote's DSN (build.mjs), named for this release;
+      # its source map is uploaded once, from the Linux job, where the SENTRY_AUTH_TOKEN secret exists (else skipped)
       - name: Package
         working-directory: desktop
+        env:
+          SENTRY_RELEASE: tidemote@${{ needs.version.outputs.version }}
+          SENTRY_ENVIRONMENT: ${{ needs.version.outputs.tag && 'desktop' || 'desktop-dev' }}
+          SENTRY_AUTH_TOKEN: ${{ matrix.platform == 'linux' && secrets.SENTRY_AUTH_TOKEN || '' }}
+          SENTRY_ORG: hallada
+          SENTRY_PROJECT: tidemote
         run: |
           node scripts/stage.mjs
           node scripts/package.mjs --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} \

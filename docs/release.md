@@ -111,6 +111,22 @@ difference from the channel's last build (wharf), and the itch app patches insta
 browser downloads get the whole archive itch makes. `butler status user/project` lists each channel's
 build and version.
 
+## Setting up Sentry (error reports)
+
+The project is `hallada/tidemote` (US region); its DSN is built into every page by default (`build.mjs`
+`SENTRY_DSN_DEFAULT`), so every build reports. Only the source maps' upload needs setting up:
+
+1. In Sentry, make an organization auth token (Settings → Auth Tokens). Under Project → Settings → Security &
+   Privacy, Allowed Domains must allow `*` or list both `tidemote.com` and `app://tidemote` (the desktop app's
+   page); turning on Prevent Storing of IP Addresses there too costs nothing (the page already asks for none).
+2. GitHub: the repository secret `SENTRY_AUTH_TOKEN`. Desktop builds are named `tidemote@VERSION` (environment
+   `desktop` for tags, `desktop-dev` for main) and the Linux job uploads the source map.
+3. Cloudflare (tidemote.com): `SENTRY_AUTH_TOKEN` as a Workers Builds secret; each deploy's build
+   (`tidemote@VERSION+COMMIT`, `production`, or `preview` off main) uploads its map.
+4. By hand: `npm run build:release` builds and uploads with the `sentry` CLI's own login.
+
+README, Error reports, says what a report holds and how the choice works.
+
 ## Signing (not yet)
 
 - **macOS**: today an ad-hoc signature, which Steam's installs run (Steam does not quarantine what it

@@ -20,15 +20,18 @@
     "text:extract": "node tools/i18n/extract.mjs",
     "text:review": "tools/capped.sh -m 600M node tools/i18n/review.mjs",
     "text:promote": "node tools/i18n/promote.mjs",
-    "gate:farm": "node tools/farm.mjs --runs 32 --minutes 30 --n 32768 --baseline balance/baseline-32k-30m.json"
+    "gate:farm": "node tools/farm.mjs --runs 32 --minutes 30 --n 32768 --baseline balance/baseline-32k-30m.json",
+    "build:release": "node build.mjs --upload"
   },
   "dependencies": {
+    "@sentry/browser": "^11.23.0",
     "intl-messageformat": "^10.7.18",
     "pngjs": "^7.0.0",
     "webgpu": "^0.6.1"
   },
   "devDependencies": {
     "@formatjs/icu-messageformat-parser": "^3.5.22",
+    "@sentry/cli": "^4.6.0",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "axe-core": "^4.14.0",
