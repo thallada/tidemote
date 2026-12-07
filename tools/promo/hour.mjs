@@ -107,35 +107,106 @@ if (v.capture === 'encode') {
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d', { alpha: false });
     const title = document.getElementById('__title');
-    // (the caption fades at the page's films' pace, 30 fps there, 60 here)
-    const comp = T.filmComposer({ ease: 0.04 });
+    // the caption is not redrawn (a film's picture of it lacks the page's blurred backing): the page's own pixels of it
+    // are laid over each frame from a screenshot of its rect (__capTake)
+    const comp = T.filmComposer({ caption: null });
     const tries = [['hevc', 'hvc1.1.6.L156.B0', { hevc: { format: 'annexb' } }], ['h264', 'avc1.640034', { avc: { format: 'annexb' } }]];
     let pick = null;
     for (const [name, c, extra] of tries) {
+      // (no frame rate: Chrome refuses a hardware 4K encoder past 30 fps when told one)
       const rate = qp > 0 ? { bitrateMode: 'quantizer' } : { bitrate: mbps * 1e6, bitrateMode: 'variable' };
       const cfg = { codec: c, width: W, height: H, ...rate, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware', ...extra };
       const r = await VideoEncoder.isConfigSupported(cfg).catch(() => null);
       if (r && r.supported) { pick = [name, r.config, name === 'hevc' ? 'hevc' : 'avc']; break; }
     }
     if (!pick) return null;
+    // BT.709, video range, made on the GPU from the composed frame and fed to the encoder as NV12 (a canvas's frame is
+    // encoded tagged full range with sRGB's curve, which players and YouTube may show differently)
+    const dev = await (await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })).requestDevice();
+    const tex = dev.createTexture({ size: [W, H], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+    const nvBytes = W * H * 3 / 2;
+    const nv = dev.createBuffer({ size: nvBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const rb = [0, 1].map(() => dev.createBuffer({ size: nvBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
+    const mod = dev.createShaderModule({ code: `
+      @group(0) @binding(0) var src: texture_2d<f32>;
+      @group(0) @binding(1) var<storage, read_write> o: array<u32>;
+      const W = ${W}u; const H = ${H}u;
+      fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+      fn b8(x: f32) -> u32 { return u32(clamp(round(x), 0.0, 255.0)); }
+      // 4 pixels across, 2 rows: two words of Y, one word of interleaved Cb Cr (two pairs)
+      @compute @workgroup_size(16, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+        let x0 = id.x * 4u; let y0 = id.y * 2u;
+        if (x0 >= W || y0 >= H) { return; }
+        var uv = 0u;
+        for (var r = 0u; r < 2u; r++) {
+          var yw = 0u;
+          for (var i = 0u; i < 4u; i++) {
+            let c = textureLoad(src, vec2u(x0 + i, y0 + r), 0).rgb;
+            yw |= b8(16.0 + 219.0 * luma(c)) << (8u * i);
+          }
+          o[((y0 + r) * W + x0) / 4u] = yw;
+        }
+        for (var j = 0u; j < 2u; j++) {
+          var c = vec3f(0.0);
+          for (var dy = 0u; dy < 2u; dy++) { for (var dx = 0u; dx < 2u; dx++) { c += textureLoad(src, vec2u(x0 + 2u * j + dx, y0 + dy), 0).rgb; } }
+          c *= 0.25;
+          let l = luma(c);
+          uv |= (b8(128.0 + 224.0 * (c.b - l) / 1.8556) | (b8(128.0 + 224.0 * (c.r - l) / 1.5748) << 8u)) << (16u * j);
+        }
+        o[(W * H + (y0 / 2u) * W + x0) / 4u] = uv;
+      }` });
+    const pipe = dev.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } });
+    const bind = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tex.createView() }, { binding: 1, resource: { buffer: nv } }] });
+    let ri = 0;
+    const toNV12 = async () => {
+      dev.queue.copyExternalImageToTexture({ source: cv }, { texture: tex }, [W, H]);
+      const e = dev.createCommandEncoder(), p = e.beginComputePass();
+      p.setPipeline(pipe); p.setBindGroup(0, bind); p.dispatchWorkgroups(Math.ceil(W / 4 / 16), Math.ceil(H / 2 / 8)); p.end();
+      const b = rb[ri]; ri ^= 1;
+      e.copyBufferToBuffer(nv, 0, b, 0, nvBytes);
+      dev.queue.submit([e.finish()]);
+      await b.mapAsync(GPUMapMode.READ);
+      return b;
+    };
     const S = window.__cap = { out: [], err: null, drawn: -1, n: 0, dup: 0 };
     S.enc = new VideoEncoder({
       output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); S.out.push([Math.round(chunk.timestamp * 60 / 1e6), b]); },
       error: (e) => { S.err = String(e && e.message || e); },
     });
     S.enc.configure(pick[1]);
-    const encode = (k) => {
-      const vf = new VideoFrame(cv, { timestamp: Math.round(k * 1e6 / 60), duration: Math.round(1e6 / 60) });
+    const encode = async (k) => {
+      const b = await toNV12(), px = new Uint8Array(b.getMappedRange());
+      const vf = new VideoFrame(px, { format: 'NV12', codedWidth: W, codedHeight: H, timestamp: Math.round(k * 1e6 / 60), duration: Math.round(1e6 / 60), colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } });
+      b.unmap();
       S.enc.encode(vf, { keyFrame: k % segN === 0 || k % 120 === 0, ...(qp > 0 ? { [pick[2]]: { quantizer: qp } } : {}) }); vf.close(); S.n++;
     };
     // frame k: composed while the world's canvas is current (a display tap runs in the frame that draws it)
     window.__capArm = (k) => {
-      T.display.onFrame(() => { window.__drawTitle(); comp.draw(ctx, W, H, { title: (c) => c.drawImage(title, 0, 0, W, H) }); S.drawn = k; encode(k); });
+      T.display.onFrame(() => { window.__drawTitle(); comp.draw(ctx, W, H, { title: (c) => c.drawImage(title, 0, 0, W, H) }); S.drawn = k; });
+    };
+    // the caption's rect on the page (CSS px, with a margin for its shadow), or null while it is not to be seen
+    const cap = document.getElementById('caption');
+    window.__capRect = () => {
+      const st = getComputedStyle(cap);
+      if (st.display === 'none' || st.visibility === 'hidden' || +st.opacity < 0.002 || !cap.textContent) return null;
+      const r = cap.getBoundingClientRect(), m = 32;
+      const x = Math.max(0, Math.floor(r.left - m)), y = Math.max(0, Math.floor(r.top - m));
+      const x1 = Math.min(innerWidth, Math.ceil(r.right + m)), y1 = Math.min(innerHeight, Math.ceil(r.bottom + m));
+      return x1 > x && y1 > y ? { x, y, width: x1 - x, height: y1 - y } : null;
     };
     // after the step: a frame the page did not draw is the last one again (counted); then what is encoded, base64
     const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
-    window.__capTake = async (k, flush) => {
-      if (k != null && S.drawn !== k) { S.dup++; S.drawn = k; encode(k); }
+    // frame k: the caption's pixels as the page shows them (a PNG of __capRect's rect, device pixels) laid over, then encoded
+    window.__capTake = async (k, flush, clip, rect) => {
+      if (k != null) {
+        if (S.drawn !== k) { S.dup++; S.drawn = k; }
+        if (clip) {
+          const img = await createImageBitmap(new Blob([Uint8Array.from(atob(clip), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+          const d = devicePixelRatio;
+          ctx.drawImage(img, Math.round(rect.x * d), Math.round(rect.y * d), img.width, img.height); img.close();
+        }
+        await encode(k);
+      }
       while (S.enc.encodeQueueSize > 3) await new Promise((r) => setTimeout(r, 1));
       if (flush) await S.enc.flush();
       if (S.err) throw new Error('encoder: ' + S.err);
@@ -191,7 +262,9 @@ for (let f = 0; f < total; f++) {
   t = performance.now();
   if (codec) {
     // the encoded frames so far, each into the segment its frame falls in (a segment opens on its first frame, a keyframe)
-    const got = await T((k) => window.__capTake(k, false), f);
+    const rect = await T(() => window.__capRect());
+    const clip = rect ? (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 2 } })).data : null;
+    const got = await T(([k, c, r]) => window.__capTake(k, false, c, r), [f, clip, rect]);
     t = lap('shot', t);
     await writeChunks(got);
   } else {
