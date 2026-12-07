@@ -65,7 +65,8 @@ await T(([corners, shadow]) => {
     c.fillText(words, x, y);
     c.shadowColor = 'transparent';
     // the annotations keep clear of it (css px)
-    globalThis.__noteAvoid = [{ l: (x - tw) / devicePixelRatio - 16, t: 0, r: innerWidth, b: (y + 12 * s) / devicePixelRatio }];
+    const k = cv.width / innerWidth;
+    globalThis.__noteAvoid = [{ l: (x - tw) / k - 16, t: 0, r: innerWidth, b: (y + 12 * s) / k }];
   };
   t.state.loupe = false; t.hand.set('none');
 }, [+v.corners, +v.shadow]);
@@ -107,6 +108,10 @@ let codec = null;
 if (v.capture === 'encode') {
   codec = await T(async ([mbps, segN, qp]) => {
     const T = globalThis.__tidemote, W = innerWidth * devicePixelRatio, H = innerHeight * devicePixelRatio;
+    // film pixels to the page's CSS pixel, fixed here (a screenshot by CDP's own Page.captureScreenshot with a clip leaves
+    // the page's devicePixelRatio at 1 until the next Playwright screenshot: the caption was laid at half its place,
+    // 2026-12-07; it is now taken by Playwright's, which keeps the page's scale)
+    const DPR = W / innerWidth;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d', { alpha: false });
     const title = document.getElementById('__title');
@@ -226,7 +231,7 @@ if (v.capture === 'encode') {
         C.t = Math.min(48, C.t + 1);
         C.p = C.from + ((C.on ? 1 : 0) - C.from) * ease(C.t / 48);
         if (C.bmp && C.p > 0.002) {
-          const d = devicePixelRatio;
+          const d = DPR;
           ctx.globalAlpha = C.p;
           ctx.drawImage(C.bmp, Math.round(C.rect.x * d), Math.round(C.rect.y * d + 6 * (1 - C.p) * d));
           ctx.globalAlpha = 1;
@@ -291,9 +296,8 @@ for (let f = 0; f < total; f++) {
     const rect = await T(() => window.__capPrep());
     let clip = null;
     if (rect) {
-      await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-      clip = (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 2 }, captureBeyondViewport: false })).data;
-      await cdp.send('Emulation.setDefaultBackgroundColorOverride', {});
+      // (Playwright's screenshot, see DPR: see-through where the page is, at the page's scale)
+      clip = (await page.screenshot({ type: 'png', clip: rect, scale: 'device', omitBackground: true })).toString('base64');
       log(`caption captured at frame ${f}: ${rect.width}×${rect.height}`);
     }
     const got = await T(([k, c, r]) => window.__capTake(k, false, c, r), [f, clip, rect]);
@@ -307,6 +311,15 @@ for (let f = 0; f < total; f++) {
     if (!seg.p.stdin.write(buf)) await new Promise((r) => seg.p.stdin.once('drain', r));
   }
   lap('write', t);
+  if (f % 60 === 0 && !+v.preview) {
+    // a line a second of what the film shows (for placing the interludes): the caption, the corner's time and era, the
+    // annotations' table; the world's readings and the species in view are in the segments' .snd.json at the same times
+    const row = await T(() => {
+      const cap = document.getElementById('caption'), txt = (id) => document.getElementById(id)?.textContent?.trim() || '';
+      return { cap: cap.classList.contains('on') ? cap.innerText.replace(/\s+/g, ' ').trim() : '', epoch: txt('epoch'), era: txt('era') };
+    }).catch(() => null);
+    if (row) fs.appendFileSync(winPath(`${out}/timeline.jsonl`), JSON.stringify({ t: f / 60, sim: +sim.toFixed(1), ...row }) + '\n');
+  }
   if (f % 600 === 599) {
     const el = (Date.now() - t0) / 1000;
     log(`${((f + 1) / 60 / 60).toFixed(2)} min filmed, sim ${sim.toFixed(0)} s, ${(el / (f + 1) * 1000).toFixed(0)} ms/frame, ~${((total - f) * el / (f + 1) / 3600).toFixed(1)} h left`);
