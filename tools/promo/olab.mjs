@@ -15,7 +15,11 @@ export { aim } from '../pagelab.mjs';
 export { cliArgs } from './paths.mjs';
 // WSL paths for the ffmpeg run in WSL, Windows paths for this (Windows) Node
 /** ffmpeg as this machine runs it: in WSL from Windows Node, else here. */
-export const ffmpeg = (args, opts) => (process.platform === 'win32' ? spawn('wsl.exe', ['-e', 'ffmpeg', ...args], opts) : spawn('ffmpeg', args, opts));
+// (on Windows, OLAB_FFMPEG names a Windows ffmpeg.exe to run instead of WSL's: it writes D: itself, where WSL's ffmpeg ran
+// out of memory on large files; absolute paths in its arguments are given as winPath has them)
+export const ffmpeg = (args, opts) => (process.platform !== 'win32' ? spawn('ffmpeg', args, opts)
+  : process.env.OLAB_FFMPEG ? spawn(process.env.OLAB_FFMPEG, args.map((a) => (typeof a === 'string' && a.startsWith('/') ? winPath(a) : a)), opts)
+  : spawn('wsl.exe', ['-e', 'ffmpeg', ...args], opts));
 // (a path on WSL's own disk, /home/..., through the distro's share: OLAB_WSL_DISTRO, Ubuntu by default; writing big films
 // to its own disk spares WSL's link to the Windows drives, where ffmpeg ran out of memory finishing large files)
 export const winPath = (p) => {
