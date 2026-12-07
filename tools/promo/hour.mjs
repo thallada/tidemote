@@ -34,6 +34,9 @@ const log = (...a) => console.log(`[hour ${new Date().toISOString().slice(11, 19
 await page.addStyleTag({ content: `
   body > *:not(#stage):not(#overlay):not(#hud):not(#__title){display:none!important}
   #hud > *:not(#caption){display:none!important}
+  html.__capshot, html.__capshot body{background:transparent!important}
+  html.__capshot #stage, html.__capshot #overlay, html.__capshot #__title{visibility:hidden!important}
+  html.__capshot #caption{transition:none!important;opacity:1!important;transform:translate(-50%,0)!important}
   #__title{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000}` });
 await T(([corners, shadow]) => {
   if (!corners) globalThis.__noteCorners = false;
@@ -184,26 +187,49 @@ if (v.capture === 'encode') {
     window.__capArm = (k) => {
       T.display.onFrame(() => { window.__drawTitle(); comp.draw(ctx, W, H, { title: (c) => c.drawImage(title, 0, 0, W, H) }); S.drawn = k; });
     };
-    // the caption's rect on the page (CSS px, with a margin for its shadow), or null while it is not to be seen
+    // The caption: its plate and words as Chrome draws them, captured alone (everything else hidden, the page see-through:
+    // a PNG with alpha) once each time its words or place change (__capPrep, then the screenshot, then __capTake), and laid
+    // over each frame with its fade and rise played in film time as page.css has them (.8 s ease; a screenshot of the
+    // live page caught them in real time, a few frames of film)
     const cap = document.getElementById('caption');
-    window.__capRect = () => {
-      const st = getComputedStyle(cap);
-      if (st.display === 'none' || st.visibility === 'hidden' || +st.opacity < 0.002 || !cap.textContent) return null;
-      const r = cap.getBoundingClientRect(), m = 32;
+    const C = { key: '', bmp: null, rect: null, on: false, p: 0, from: 0, t: 0 };
+    const ease = (x) => { // cubic-bezier(.25, .1, .25, 1), CSS's ease
+      let lo = 0, hi = 1, u = x;
+      for (let i = 0; i < 30; i++) { u = (lo + hi) / 2; const bx = 3 * 0.25 * u * (1 - u) ** 2 + 3 * 0.25 * u * u * (1 - u) + u ** 3; if (bx < x) lo = u; else hi = u; }
+      return 3 * 0.1 * u * (1 - u) ** 2 + 3 * u * u * (1 - u) + u ** 3;
+    };
+    const capKey = () => `${cap.innerHTML}|${cap.style.cssText}|${cap.className.replace(/\bon\b/, '')}|${innerWidth}x${innerHeight}`;
+    // the caption's resting rect (CSS px) to capture, with the page set to show it alone; null when the picture is current
+    window.__capPrep = () => {
+      const on = cap.classList.contains('on');
+      if (on !== C.on) { C.on = on; C.from = C.p; C.t = 0; }
+      if (!cap.textContent || capKey() === C.key) return null;
+      document.documentElement.classList.add('__capshot');
+      const r = cap.getBoundingClientRect(), m = 2;
       const x = Math.max(0, Math.floor(r.left - m)), y = Math.max(0, Math.floor(r.top - m));
       const x1 = Math.min(innerWidth, Math.ceil(r.right + m)), y1 = Math.min(innerHeight, Math.ceil(r.bottom + m));
-      return x1 > x && y1 > y ? { x, y, width: x1 - x, height: y1 - y } : null;
+      if (!(x1 > x && y1 > y)) { document.documentElement.classList.remove('__capshot'); return null; }
+      return { x, y, width: x1 - x, height: y1 - y };
     };
     // after the step: a frame the page did not draw is the last one again (counted); then what is encoded, base64
     const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
-    // frame k: the caption's pixels as the page shows them (a PNG of __capRect's rect, device pixels) laid over, then encoded
+    // frame k: the caption laid over (a new picture of it first, when __capPrep asked for one), then encoded
     window.__capTake = async (k, flush, clip, rect) => {
       if (k != null) {
         if (S.drawn !== k) { S.dup++; S.drawn = k; }
-        if (clip) {
-          const img = await createImageBitmap(new Blob([Uint8Array.from(atob(clip), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+        if (rect) {
+          document.documentElement.classList.remove('__capshot');
+          C.key = capKey(); if (C.bmp) C.bmp.close();
+          C.bmp = clip ? await createImageBitmap(new Blob([Uint8Array.from(atob(clip), (ch) => ch.charCodeAt(0))], { type: 'image/png' }), { premultiplyAlpha: 'premultiply' }) : null;
+          C.rect = rect;
+        }
+        C.t = Math.min(48, C.t + 1);
+        C.p = C.from + ((C.on ? 1 : 0) - C.from) * ease(C.t / 48);
+        if (C.bmp && C.p > 0.002) {
           const d = devicePixelRatio;
-          ctx.drawImage(img, Math.round(rect.x * d), Math.round(rect.y * d), img.width, img.height); img.close();
+          ctx.globalAlpha = C.p;
+          ctx.drawImage(C.bmp, Math.round(C.rect.x * d), Math.round(C.rect.y * d + 6 * (1 - C.p) * d));
+          ctx.globalAlpha = 1;
         }
         await encode(k);
       }
@@ -262,8 +288,14 @@ for (let f = 0; f < total; f++) {
   t = performance.now();
   if (codec) {
     // the encoded frames so far, each into the segment its frame falls in (a segment opens on its first frame, a keyframe)
-    const rect = await T(() => window.__capRect());
-    const clip = rect ? (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 2 } })).data : null;
+    const rect = await T(() => window.__capPrep());
+    let clip = null;
+    if (rect) {
+      await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+      clip = (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 2 }, captureBeyondViewport: false })).data;
+      await cdp.send('Emulation.setDefaultBackgroundColorOverride', {});
+      log(`caption captured at frame ${f}: ${rect.width}×${rect.height}`);
+    }
     const got = await T(([k, c, r]) => window.__capTake(k, false, c, r), [f, clip, rect]);
     t = lap('shot', t);
     await writeChunks(got);
