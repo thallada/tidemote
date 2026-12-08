@@ -8,7 +8,7 @@
 //   node tools/promo/hour-interludes.mjs clip DIR --interludes DIR2 --name first_light [--at SEC] [--gains 0,0.25,0.5]
 //     a clip a gain: from a minute before the interlude to a minute after it, the film's own frames (copied, cut at
 //     keyframes), the world's music (DIR/hour-sound.flac, hour-sound.mjs) lowered to the gain under the interlude
-//     (eased over its own fade in and out) and the interlude over it. --at defaults to the plan's place.
+//     (eased smoothly across its own fade in and out, DUCK_IN/DUCK_OUT) and the interlude over it. --at defaults to the plan's place.
 //     Writes DIR/clips/NAME-at-MMmSS-world-GG.mp4.
 //
 // The interludes are read as DIR2/NAME.flac (render.mjs --fmt flac), else DIR2/NAME.mp3, with DIR2/manifest.json for
@@ -22,6 +22,9 @@ const [cmd, DIR] = process.argv.slice(2);
 const v = { interludes: '', name: '', at: '', gains: '0,0.25,0.5', ...cliArgs() };
 if (!['plan', 'clip'].includes(cmd) || !DIR) { console.error('usage: hour-interludes.mjs plan|clip DIR --interludes DIR2 [...]'); process.exit(2); }
 const P = (...a) => winPath(path.posix.join(...a));
+// the world's music eases under an interlude over [seconds before, seconds after] its start, and back over [before, after]
+// its end: the interludes rise from and sink into silence over several seconds, so the two cross without a seam
+const DUCK_IN = [4, 6], DUCK_OUT = [10, 4];
 const film = JSON.parse(fs.readFileSync(P(DIR, 'film.json'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(P(v.interludes, 'manifest.json'), 'utf8'));
 const length = Object.fromEntries(manifest.map((m) => [m.name, m.total]));
@@ -138,8 +141,11 @@ if (cmd === 'clip') {
   fs.writeFileSync(winPath(listFile), list);
   for (const g of String(v.gains).split(',').map(Number)) {
     const out = path.posix.join(DIR, 'clips', `${name}-at-${mmss(start)}-world-${String(Math.round(g * 100)).padStart(2, '0')}.mp4`);
-    // the world's music: full outside the interlude, eased down to g over its fade-in (5 s) and back over its fade-out (8 s)
-    const vol = `if(lt(t,${a}),1,if(lt(t,${a + 5}),1-${1 - g}*(t-${a})/5,if(lt(t,${b - 8}),${g},if(lt(t,${b}),${g}+${1 - g}*(t-${b - 8})/8,1))))`;
+    // the world's music: full outside the interlude, eased (a cosine, no corners) down to g from a little before the
+    // interlude starts to well into its own fade-in, and back up from its fade-out to a little after it ends
+    const eased = (t0, d, from, to) => `${from}+(${to - from})*(0.5-0.5*cos(PI*(t-${t0})/${d}))`;
+    const i0 = Math.max(0, a - DUCK_IN[0]), o0 = b - DUCK_OUT[0], dOut = DUCK_OUT[0] + DUCK_OUT[1];
+    const vol = `if(lt(t,${i0}),1,if(lt(t,${a + DUCK_IN[1]}),${eased(i0, a + DUCK_IN[1] - i0, 1, g)},if(lt(t,${o0}),${g},if(lt(t,${o0 + dOut}),${eased(o0, dOut, g, 1)},1))))`;
     const args = ['-loglevel', 'error', '-y',
       '-f', 'concat', '-safe', '0', '-i', listFile,
       '-ss', String(c0), '-t', String(c1 - c0), '-i', path.posix.join(DIR, 'hour-sound.flac'),

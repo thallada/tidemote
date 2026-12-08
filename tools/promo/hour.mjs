@@ -3,8 +3,9 @@
 // corner (TIDEMOTE · h:mm:ss · era); nothing else of the interface. Filmed frame-exactly by olab.mjs at 3840×2160,
 // 60 fps (the 1920×1080 page at device scale 2), from the world's first moments: its warm-up (the page runs its first
 // WARM_UNTIL = 120 s at Fast; here a fixed ×--warm, so every frame moves alike), then real time.
-// Written in segments of --seg minutes (seg_000.mp4...), joined into hour.mp4 at the end (ffmpeg concat, no re-encode),
-// so a crash keeps what was filmed; each segment's sound messages go beside it (seg_000.snd.json) for a soundtrack
+// Written in segments of --seg minutes (seg_000.mp4...), and left as segments (a joined, silent copy of the hour is a
+// quarter of a terabyte nobody plays: the finished film is cut from the segments with its sound in one pass), so a crash
+// keeps what was filmed; each segment's sound messages go beside it (seg_000.snd.json) for a soundtrack
 // rendered afterwards as master.mjs does.
 //   tools/gpu-node.sh tools/promo/hour.mjs --out /mnt/d/tidemote-promo/hour1 --n 1048576 --minutes 60 [--hevc 1]
 //   --stills 0.5,8,240   seconds of film to save as PNGs (stills/), the film still made up to the last
@@ -91,7 +92,7 @@ const enc = (i) => {
     ...(+v.hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '16', '-tag:v', 'hvc1'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(v.crf)]),
     '-g', '120', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', `${out}/${name}.mp4`];
   // (no +faststart on a segment: rewriting a 10 GB file to move its index took ffmpeg minutes on /mnt/d, the page left
-  // waiting at the boundary; the joined hour.mp4 gets it)
+  // waiting at the boundary; the finished film gets it)
   const p = ffmpeg(args, { stdio: ['pipe', 'inherit', 'inherit'] });
   return { name, p, done: new Promise((r) => p.on('close', r)) };
 };
@@ -353,10 +354,7 @@ if (+v.preview) {
     await P.wait(20);
   }
 } else {
-  const segs = fs.readdirSync(winPath(out)).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
-  fs.writeFileSync(winPath(`${out}/segs.txt`), segs.map((s) => `file '${s}'`).join('\n') + '\n');
-  await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', `${out}/segs.txt`, '-c', 'copy', '-movflags', '+faststart', `${out}/hour.mp4`], { stdio: 'inherit' }).on('close', r));
-  log(`hour.mp4: ${segs.length} segments`);
+  log(`${fs.readdirSync(winPath(out)).filter((f) => /^seg_\d+\.mp4$/.test(f)).length} segments`);
 }
 await P.close();
 log('done');
