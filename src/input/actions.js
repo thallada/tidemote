@@ -103,21 +103,21 @@ export function helpRows() {
       { text: tr('help.k2', 'Pan · zoom'), keys: [drag, K('W A S D'), K('↑ ← ↓ →'), wheel, K('−'), K('=')], pad: [P('L'), P('LT'), P('RT')] },
       { text: tr('help.zoom-reset', 'Reset zoom'), keys: [K('Z')], pad: [P('R3')] },
       { text: tr('help.k5', 'Auto camera · go to next scene'), keys: [K('P'), K('X')], pad: [P('UP')] },
-      { text: tr('help.k9', 'Back: put the tool down, get off, close a panel, clear the highlight and map'), keys: [esc], pad: [P('E')] },
+      { text: tr('help.k9', 'Back: put away the active tool, stop riding, close a panel, or clear the highlight and map'), keys: [esc], pad: [P('E')] },
       { text: tr('help.menu', 'Menu: save, load, new world, pool events, settings, quit'), keys: [esc, nothingOpen], pad: [P('MENU')] },
     ] },
     { group: tr('help.group.time', 'Time'), rows: [
       { text: tr('help.k3', 'Pause · resume'), keys: [space], pad: [P('DOWN')] },
       { text: tr('help.k4', 'Slower · faster · real time · max'), keys: [K(','), K('.'), K('/'), K('>')], pad: [P('LEFT'), P('RIGHT')] },
     ] },
-    { group: tr('help.group.specimen', 'The specimen'), rows: [
+    { group: tr('help.group.specimen', 'Specimen'), rows: [
       { text: tr('help.k8', 'Ride the specimen: follow and control it · switch to newest kin'), keys: [enter, tab], pad: [P('W'), riding, P('S')] },
       { text: tr('help.k-steer', 'Riding: steer the specimen (gathers speed when held); tapping around the specimen also steers'), keys: [K('W A S D'), K('↑ ← ↓ →')], pad: [P('L')] },
-      { text: tr('help.panel', 'Into the side panel · scroll it'), keys: [tab, wheel], pad: [P('N'), P('R')] },
+      { text: tr('help.panel', 'Focus or scroll the side panel'), keys: [tab, wheel], pad: [P('N'), P('R')] },
     ] },
-    { group: tr('help.group.hand', 'The hand'), rows: [
-      { text: tr('help.k16', 'Swap tools: 1. loupe, 2. touch, 3. lamp, 4. shade, 5. warm, 6. cold, 7. needle, 8. pipette · 0. pan'), keys: [K('1–8'), K('0')], pad: [P('LB'), W(tr('pad.lb-tools', 'held: the tool rose · tapped: the last tool'))] },
-      { text: tr('help.tool-use', 'Use the tool in hand'), keys: [click], pad: [P('S')] },
+    { group: tr('help.group.hand', 'Tools'), rows: [
+      { text: tr('help.k16', 'Swap tools: 1. loupe, 2. touch, 3. lamp, 4. shade, 5. warm, 6. cold, 7. needle, 8. pipette · 0. pan'), keys: [K('1–8'), K('0')], pad: [P('LB'), W(tr('pad.lb-tools', 'hold: tool wheel · tap: last tool'))] },
+      { text: tr('help.tool-use', 'Use active tool'), keys: [click], pad: [P('S')] },
       { text: tr('help.pipette-mode', 'Pipette: switch between loading and dispensing'), keys: [K('⇧'), keyHeld], pad: [P('W')] },
       { text: tr('help.k18', 'Adjust tool effect radius (with the loupe: its magnification)'), keys: [K('['), K(']'), shiftWheel], pad: [P('R')] },
       { text: tr('help.k17', 'The bench · drop tool'), keys: [K('B'), esc], pad: [P('RB'), tap, P('E')] },
@@ -130,7 +130,7 @@ export function helpRows() {
       { text: tr('help.k10', 'Collapse or open the Field Lab'), keys: [K('K')], pad: [P('VIEW')] },
       { text: tr('help.k-lineage-back', 'In the Lab’s Lineage view: go back up a species in the lineage tree'), keys: [esc, K('⌫')], pad: [P('E')] },
       { text: tr('help.k11', 'Settings'), keys: [K('V')], pad: [P('MENU'), toSettings] },
-      { text: tr('help.list', 'This list of controls'), keys: [K('?')], pad: [P('MENU'), toControls] },
+      { text: tr('help.list', 'Show controls'), keys: [K('?')], pad: [P('MENU'), toControls] },
       { text: tr('help.k12', 'Sound on or off'), keys: [K('M')], pad: [inSettings] },
       { text: tr('help.k19', 'Full screen · hide readouts · hide everything'), keys: [K('F'), K('I'), K('U')], pad: [inSettings] },
       { text: tr('help.k20', 'Discard this world and start a new one'), keys: [K('⇧R ⇧R')], pad: [P('MENU'), toNew] },

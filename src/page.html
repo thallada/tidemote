@@ -209,7 +209,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
 
   <!-- the bench (src/bench.js): the tools, their reach, the pipette; on a phone, the held strip a tool in hand folds it to -->
   <section data-i18n="bench.panel" class="bench panel" id="bench" hidden aria-label="Bench"></section>
-  <div data-i18n="bench.held" class="held panel" id="held" hidden role="group" aria-label="The tool in hand"></div>
+  <div data-i18n="bench.held" class="held panel" id="held" hidden role="group" aria-label="Active tool"></div>
 
   <!-- filming (src/film.js): a red frame around the world, never in the film itself -->
   <div class="recframe" id="recframe" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -360,7 +360,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   </div>
   <!-- the desktop app's stores, and on a GPU short of a large world (a phone, or Auto's measure) what it gives up (main.js, stores.js) -->
   <div class="intro-note" id="intro-note" hidden>
-    <p data-i18n="intro.gpu-note" id="intro-gpu" hidden>Tidemote is best experienced on a computer with a dedicated graphics card. Phones and laptops can still run it, but with fewer particles and at a lower frame rate, and quality may degrade as they heat up and throttle.</p>
+    <p data-i18n="intro.gpu-note" id="intro-gpu" hidden>Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, and quality may degrade as the device warms up.</p>
     <div class="stores" id="intro-stores"></div>
   </div>
   <!-- error reports (src/reports.js), the same choice as Settings → Performance → Error reports; only in a build that can send them
@@ -389,7 +389,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
       <p data-i18n="nogpu.about.p1">Tidemote is a sealed biosphere of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view. Leave the simulation running and it keeps changing for hours.</p>
       <p data-i18n="nogpu.about.p2">No hand steers any of this: every ecological rule is local. The complex interacting colonies emerge from simple rules acting on the mutating genome each cell carries.</p>
       <ul>
-        <li data-i18n="nogpu.about.li1">Food webs of producers, grazers, hunters and scavengers, evolving as you watch</li>
+        <li data-i18n="nogpu.about.li1">Food webs of producers, grazers, predators, and scavengers, evolving as you watch</li>
         <li data-i18n="nogpu.about.li2">A Field Lab of census charts, lineages and a specimen view of any cell</li>
         <li data-i18n="nogpu.about.li3">Climate eras of light, heat waves, cold snaps and tides</li>
         <li data-i18n="nogpu.about.li4">An auto camera that films and annotates the world, and a soundtrack played by the species themselves</li>

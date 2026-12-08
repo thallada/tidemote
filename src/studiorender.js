@@ -25,9 +25,9 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
   step('gpu');
   // (noGpu: there is no GPU to draw on, rather than a failure drawing on it)
   const noGpu = (message) => Object.assign(new Error(message), { noGpu: true });
-  if (!navigator.gpu) throw noGpu(tr('linked.portrait.err.no-webgpu', 'This browser has no WebGPU.')); // i18n: shown in the hint of a card's portrait not drawn
+  if (!navigator.gpu) throw noGpu(tr('linked.portrait.err.no-webgpu', 'This browser does not support WebGPU.')); // i18n: shown in the hint of a card's portrait not drawn
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw noGpu(tr('linked.portrait.err.no-adapter', 'WebGPU offered no graphics adapter (hardware acceleration may be off).'));
+  if (!adapter) throw noGpu(tr('linked.portrait.err.no-adapter', 'No WebGPU graphics adapter found (hardware acceleration may be turned off).'));
   const d = await adapter.requestDevice();
   try {
     step('compile');

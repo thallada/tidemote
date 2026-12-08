@@ -218,7 +218,7 @@ async function boot(tries = 4) {
     return;
   }
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) { fail(tr('err.no-adapter', 'No GPU adapter available'), tr('err.no-adapter.detail', 'WebGPU is present but no graphics adapter was offered. Hardware acceleration may be turned off in your browser settings.')); return; }
+  if (!adapter) { fail(tr('err.no-adapter', 'No GPU adapter available'), tr('err.no-adapter.detail', 'WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings.')); return; }
   const hasTS = adapter.features.has('timestamp-query');
   const lim = adapter.limits;
   // (each error report names the GPU: its vendor and architecture, as the browser tells them)
@@ -237,7 +237,7 @@ async function boot(tries = 4) {
   let started = false;
   device.lost.then((info) => { if (started) fail(tr('err.device-lost', 'The GPU device was lost'),
     // i18n: {why} is the driver's own words (English, from the browser) or err.device-lost.reset
-    tr('err.device-lost.detail', '{why} The world running on the device was lost; reload the page to start a new one.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') }), [RELOAD],
+    tr('err.device-lost.detail', '{why} The running simulation was lost. Reload the page to start a new world.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') }), [RELOAD],
     { id: 'err.device-lost', extra: { reason: info.reason, message: info.message } }); });
   device.addEventListener('uncapturederror', (e) => { console.error('[tidemote]', e.error.message); reportGpuError(e.error); });
 
@@ -753,7 +753,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const level = !K.pond || (!low && !wasLow) ? 'none' : !low ? 'rises' : wasLow ? 'stays' : 'falls';
       // i18n: the log, a new climate era: {name} its name; {light} the light's level now (%); {temp} the water's
       // temperature (°C, when the world has heat); {bare} how much of the floor lies dry (%, in a low era)
-      pushEvent(tr('log.era', 'A new era: <b>{name}</b> · {dir, select, rises {light rises} dims {light dims} other {light holds}} to {light}%{water, select, warms { · water warms to {temp}°} cools { · water cools to {temp}°} holds { · water holds to {temp}°} other {}}{level, select, rises { · the water rises over the islands} stays { · the water stays low: {bare}% of the floor lies bare} falls { · the water falls: {bare}% of the floor lies bare} other {}} · currents shift',
+      pushEvent(tr('log.era', 'A new era: <b>{name}</b> · {dir, select,rises {light rises}dims {light dims}other {light holds}} to {light}%{water, select,warms { · water warms to {temp}°}cools { · water cools to {temp}°}holds { · water holds at {temp}°}other {}}{level, select,rises { · water rises over the islands}stays { · water stays low ({bare}% dry land)}falls { · water falls ({bare}% dry land)}other {}} · currents shift',
         { name: esc(eraName(climate.name)), dir: light, light: Math.round(era.ambient * 100), water, temp: Math.round(era.temp), level, bare: Math.round((1 - era.level) * 100) }), 0xffa0e3f1, 'era');
       chron.note('era', { t: eng.simTime, name: climate.name, prev: prev && prev.name, reg: life.reg, living: life.counts[3] });
       flash(eraName(climate.name));
@@ -788,21 +788,21 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
           // i18n: the drought at its lowest: the pool parted into {n} pools, or not
           flash(p && p.pools > 1 ? tr('flash.drought-pools', '{n} pools', { n: p.pools }) : tr('flash.drought-dry', 'Low water'));
         } else if (phase === 'rain') {
-          pushEvent(tr('log.drought-rain', '<b>Rain</b>: the pool refills, cold under the cloud, and the cysts on the drying mud wake'), col, 'pond');
+          pushEvent(tr('log.drought-rain', '<b>Rain</b>: cold rain refills the pool, and dormant cysts in the mud wake up'), col, 'pond');
           flash(tr('flash.drought-rain', 'Rain'));
         // i18n: {tally} is log.event-tally, or nothing
         } else if (!phase) pushEvent(tr('log.drought-passed', 'The drought has passed{tally}', { tally: tally() }), col, 'pond');
       } else if (ev.type === 'storm') {
         if (phase === 'storm') {
           begin();
-          pushEvent(tr('log.storm', '<b>A storm</b>: cold rain, raindrops ringing the surface, the water rough and the light dim'), col, 'pond');
+          pushEvent(tr('log.storm', '<b>A storm</b>: cold rain ripples the surface, rough currents stir the pool, and the light dims'), col, 'pond');
           flash(tr('flash.storm', 'A storm'));
         // i18n: {tally} is log.event-tally, or nothing
         } else if (!phase) pushEvent(tr('log.storm-passed', 'The storm has passed{tally}', { tally: tally() }), col, 'pond');
       } else if (ev.type === 'frost') {
         if (phase === 'cooling') {
           begin();
-          pushEvent(tr('log.frost', '<b>A frost</b>: night falls and the water chills toward freezing'), col, 'pond');
+          pushEvent(tr('log.frost', '<b>A frost</b>: temperatures drop and the water chills toward freezing'), col, 'pond');
           flash(tr('flash.frost', 'A frost'));
         } else if (phase === 'freezing') {
           // i18n: {pct} how much of the pool will freeze (%)
@@ -1083,12 +1083,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // i18n: a listed saved-world file's line: {where} where it was found (files.where-*), {size} its size (worlds.mb), {when} when it was written
   const fileLine = (f) => tr('files.row', '{where} · {size} · {when}', { where: fileWhere(f), size: `${(f.size / 1048576).toFixed(1)} MB`, when: when(f.at) });
   // i18n: the page's own list of saved-world files, when it finds none
-  const NO_FILES = () => tr('files.none', 'No .tidemote files found in Downloads, Documents, the Desktop, the home folder or on a memory card. Copy one into one of those, or open it in Desktop Mode.');
+  const NO_FILES = () => tr('files.none', 'No .tidemote files found in Downloads, Documents, Desktop, your home folder, or on a memory card. Copy a file into one of those locations, or open it in Desktop Mode.');
   const fileRows = (files, attr, busyAt = -1) => files.map((f, i) => `<button type="button" class="f-row" ${attr}="${i}"${busyAt >= 0 ? ' disabled' : ''}><b>${esc(f.name)}</b><span>${busyAt === i ? tr('menu.opening', 'Opening') : esc(fileLine(f))}</span></button>`).join('');
   let steamOn = { on: false };
   desk?.steam().then((x) => { steamOn = x; gameMenu?.render(); }).catch(() => {});
   // in a browser, the page as an installable app (src/pwa.js): the menu's Install row follows what the browser offers
-  const pwa = createPwa({ onChange: () => gameMenu?.render(), onInstalled: () => flash(tr('flash.installed', 'Tidemote is installed: open it from its icon')) });
+  const pwa = createPwa({ onChange: () => gameMenu?.render(), onInstalled: () => flash(tr('flash.installed', 'Tidemote is installed')) });
   // achievements (src/achievements.js): each asked of Steam once a session (asked); those Steam took are kept (achieved),
   // so the chronicler stops hastening their stories (T.worthy); core ones come one at a time (createPacer). Tools collect
   // them in __tidemote.achLog without the desktop app, and measuring a viewer at real time at Max set __achPace { real: 0 }.
@@ -1159,9 +1159,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // the buffers this version keeps, each its size (a buffer it does not know, from a newer minor
     // version, is left out; decodeWorld has already refused another major)
     const want = eng.stateSizes(w.cpu.count);
-    if (Object.entries(want).some(([k, size]) => w.gpu[k]?.byteLength !== size)) throw new Error(tr('worlds.err.mismatch', 'This world’s file does not match its version.'));
+    if (Object.entries(want).some(([k, size]) => w.gpu[k]?.byteLength !== size)) throw new Error(tr('worlds.err.mismatch', 'This world file does not match its version number.'));
     w.gpu = Object.fromEntries(Object.keys(want).map((k) => [k, w.gpu[k]]));
-    if (w.cpu.count > maxParticles()) throw new Error(tr('worlds.err.too-big', 'Its {n, plural, other {# particles}} are more than this GPU can hold.', { n: w.cpu.count }));
+    if (w.cpu.count > maxParticles()) throw new Error(tr('worlds.err.too-big', 'This world’s {n, plural, other {# particles}} exceed what this GPU can hold.', { n: w.cpu.count }));
     return w;
   }
   // Put a world in place of this one (perf tools pass only { cpu, gpu }: its record starts afresh).
@@ -1709,7 +1709,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (!prev || !prev.alive || best.pop > prev.pop * 1.25) {
         life.topSince = t;
         // i18n: the log: {name} a species (a link), {n} its living cells
-        if (prev && t > 30) pushEvent(tr('log.top', '{name} is now the most numerous · {n, plural, other {# cells}}', { name: spLink(best.serial, best.name), n: best.pop }), best.genome.col, 'top');
+        if (prev && t > 30) pushEvent(tr('log.top', '{name} is now the most populous species · {n, plural, other {# cells}}', { name: spLink(best.serial, best.name), n: best.pop }), best.genome.col, 'top');
         life.top = best.serial;
       }
     }
@@ -1917,7 +1917,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const s = live ? throttleGrip(u) : 0;
     // (a cyst sleeps: it will not move however it is steered, and says so once)
     const cyst = sel.particle.cause === CYST;
-    if (cyst && held && !ride.slept) { ride.slept = true; flash(tr('flash.ride-cyst', 'Dormant, a cyst · it moves when it wakes')); }
+    if (cyst && held && !ride.slept) { ride.slept = true; flash(tr('flash.ride-cyst', 'Dormant cyst · it will move when it wakes')); }
     if (!cyst) ride.slept = false;
     const g = genomeFor(sel.particle.kind), v = (ride.top = willSpeed(g, K));
     if (s > 0 && g?.serial && !life.rode.includes(g.serial)) life.rode.push(g.serial);
@@ -2060,7 +2060,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 
   function transitionText(a, b) {
     // i18n: the specimen's story, what the watched particle became: {age} its age (a duration)
-    if (a.kind >= FIRST_LIFE && b.kind === 2) return tr('story.died-husk', 'Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its body is now a husk.', { cause: b.cause === 2 ? 'old' : b.cause === 3 ? 'killed' : 'starved', age: fmtDur(a.age) });
+    if (a.kind >= FIRST_LIFE && b.kind === 2) return tr('story.died-husk', 'Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its body is now a husk.', { cause: b.cause === 2 ? 'old' : b.cause === 3 ? 'killed' : 'starved', age: fmtDur(a.age) });
     if (a.kind >= FIRST_LIFE && b.kind === 0) return tr('story.eaten', 'Was eaten. What remained is silt.');
     if (a.kind >= FIRST_LIFE && b.kind >= FIRST_LIFE) return tr('story.changed-species', 'Changed species.');
     if (a.kind >= FIRST_LIFE && b.kind === 3) return tr('story.died-stone', 'Died: {cause, select, old {old age} other {starved}} at age {age}. Its skeleton is now stone.', { cause: b.cause === 2 ? 'old' : 'starved', age: fmtDur(a.age) });
@@ -2073,10 +2073,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // the watched cell of a body died (a to b) and the watch moves on to another of its cells
   function rehomeText(a, b) {
     // i18n: the specimen's story: the watched cell of an organism died: {age} its age (a duration)
-    if (a.kind >= FIRST_LIFE && (b.kind === 2 || b.kind === 3)) return tr('story.died-body-lives', 'Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its organism lives on; now watching another of its cells.', { cause: b.cause === 2 ? 'old' : b.cause === 3 && b.kind === 2 ? 'killed' : 'starved', age: fmtDur(a.age) });
-    if (a.kind >= FIRST_LIFE && b.kind === 0) return tr('story.eaten-body-lives', 'Was eaten. Its organism lives on; now watching another of its cells.');
+    if (a.kind >= FIRST_LIFE && (b.kind === 2 || b.kind === 3)) return tr('story.died-body-lives', 'Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its organism lives on — now watching another cell in the body.', { cause: b.cause === 2 ? 'old' : b.cause === 3 && b.kind === 2 ? 'killed' : 'starved', age: fmtDur(a.age) });
+    if (a.kind >= FIRST_LIFE && b.kind === 0) return tr('story.eaten-body-lives', 'Was eaten. Its organism lives on — now watching another cell in the body.');
     // i18n: {was} is what became of the watched cell (story.became...)
-    return tr('story.body-lives', '{was} Its organism lives on; now watching another of its cells.', { was: transitionText(a, b) });
+    return tr('story.body-lives', '{was} Its organism lives on — now watching another cell in the body.', { was: transitionText(a, b) });
   }
 
   function applySample(cur, t) {
@@ -2119,7 +2119,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       sel.lost = true;
       eng.trackId = NONE;
       setMembers(null);
-      story(sel.particle && sel.particle.kind === 0 ? tr('story.lost-built', 'Built into a new cell by a parent nearby. Lost track.') : tr('story.lost', 'Lost track.'));
+      story(sel.particle && sel.particle.kind === 0 ? tr('story.lost-built', 'Used by a nearby cell to build offspring. Lost track.') : tr('story.lost', 'Lost track.'));
       return;
     }
     applySample(r.tracked, r.simTime);
@@ -2310,7 +2310,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     sel.rehome = null;
     sel.members = null;
     story(transitionText(sel.particle, cell));
-    story(tr('story.organism-gone', 'None of its organism survived.'));
+    story(tr('story.organism-gone', 'The entire organism died.'));
     sel.diedAt = t;
     sel.particle = cell;
     sel.sampleT = Math.max(sel.sampleT, t);
@@ -2571,19 +2571,19 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   async function saveCard(serial, quiet = false) {
     const sp = life.reg.get(serial);
     if (!sp || savedCard(serial)) return;
-    if (!quiet) flash(tr('flash.card-drawing', 'Drawing its card…'));
+    if (!quiet) flash(tr('flash.card-drawing', 'Drawing species card…'));
     const cv = await cards.render(serial), p = fulls.get(`s${serial}`);
     // (a frame between drawing it and reading it, so the two are not one long task)
     await new Promise(requestAnimationFrame);
     const blob = cv && await cardPng(cv, serial);
-    if (!blob || !life.reg.has(serial)) { flash(tr('flash.card-failed', 'Could not draw its card')); return; }
+    if (!blob || !life.reg.has(serial)) { flash(tr('flash.card-failed', 'Could not draw species card')); return; }
     const c = carry(serial);
     await keepCard({ id: newKey('c'), serial, name: sp.name, words: c.words, home: c.home, body: c.body, world: worldId(),
       savedAt: Date.now(), touched: c.touched, png: new Uint8Array(await blob.arrayBuffer()), thumb: p?.thumb ?? null, portrait: p?.full ?? null }, quiet);
     unlock(['CARD']);
     if (quiet) return;
     // i18n: {name} is a species' name
-    flyCard(cv); flash(tr('flash.card-kept', '{name} is in the cabinet', { name: sp.name }));
+    flyCard(cv); flash(tr('flash.card-kept', 'Saved {name} to the cabinet', { name: sp.name }));
     cards.refresh();
     dirty = true;
   }
@@ -2963,7 +2963,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     let cal = null, calUntil = 0, calTimer = 0, calHeld = false;
     const calShown = () => calHeld || performance.now() < calUntil;
     // i18n: Settings → Display → Color, beside the Highlights slider's guide: how to use it while shown, and how to show it
-    const calWords = () => (calShown() ? tr('settings.display.hdr-calibrate', 'Set slider to the lowest value at which the inner gray disk disappears into the outer white circle') : tr('settings.display.hdr-calibrate-idle', 'Hold the highlights slider to show the test pattern'));
+    const calWords = () => (calShown() ? tr('settings.display.hdr-calibrate', 'Set the slider to the lowest value where the inner gray disk is still barely visible in the outer white circle') : tr('settings.display.hdr-calibrate-idle', 'Hold the highlights slider to show the test pattern'));
     const drawCal = () => {
       const cv = $('hdr-cal');
       if (!cv) return;
@@ -3000,7 +3000,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       simShown = share > 0;
       // i18n: Settings → Performance, under Adaptation, when the simulation itself limits the frame rate: {n}, this
       // world's particles; <new> a link to the menu's New world
-      return simShown ? `<p class="sim-bound" id="perf-sim">${tr('settings.perf.sim-bound', 'The simulation itself is limiting the frame rate: simulating this world\'s {n, plural, other {# particles}} takes most of each frame, and lowering the quality can\'t fix that. A world with fewer particles will run more smoothly. <new>Begin a new world</new>', { n: eng.count, new: (c) => `<button type="button" class="link" data-o="new-world" data-v="0">${c.join('')}</button>` })}</p>` : '';
+      return simShown ? `<p class="sim-bound" id="perf-sim">${tr('settings.perf.sim-bound', 'The simulation itself is limiting the frame rate. Simulating {n, plural, other {# particles}} takes most of each frame, so lowering visual quality won\'t help. Starting a new world with fewer particles will run more smoothly. <new>Start a new world</new>', { n: eng.count, new: (c) => `<button type="button" class="link" data-o="new-world" data-v="0">${c.join('')}</button>` })}</p>` : '';
     }
     // the neighbor budgets offered: Auto's (the tuner's levels), 1½ and 2 times the default, and one chosen before
     const scanChoices = () => [...new Set([...KNOBS.neighbors.levels, ...[1.5, 2].map((f) => Math.round((K.maxScan * f) / 8) * 8), state.perf.scan ?? K.maxScan])].sort((a, b) => a - b);
@@ -3109,7 +3109,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       setText('ro-world', perf.fps ? perf.worldFps.toFixed(0) : '–');
       // i18n: the readout's Adapting: nothing eased, but frames skipped lately while the page's own work was light (another program's doing)
       const outside = !perf.why && now - perf.externalAt < 10000;
-      setText('ro-why', state.speed > 1 ? tr('readout.why-fast', 'running fast') : outside ? tr('readout.why-external', 'skips from other apps') : WHY_WORDS[perf.why] ?? (perf.why || '–'));
+      setText('ro-why', state.speed > 1 ? tr('readout.why-fast', 'running fast') : outside ? tr('readout.why-external', 'stutters from other apps') : WHY_WORDS[perf.why] ?? (perf.why || '–'));
     }
     // The adapting summary, the dock's readout its button: why the page adapts, if it does, then every setting it may
     // adapt and where each stands (eased in the sun's color, a value the viewer chose dim). The readout marks what is
@@ -3333,17 +3333,17 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // i18n: a saved world's line under its name (Settings → Worlds): a question while an act waits to be confirmed,
       // why it cannot open, or {age} its world time, {count} its particles (64k), {species} its species thriving, {when} when saved
       const line = a === 'load' ? `<em>${tr('worlds.ask-load', 'Discard this world?')}</em>`
-        : can !== 'ok' ? tr('worlds.cannot-open', '<em>{why, select, newer {Needs a newer Tidemote} other {From an older Tidemote}}</em> · {when}', { why: can, when: when(m.savedAt) }) : a === 'del' ? `<em>${ws ? tr('worlds.ask-unsubscribe', 'Unsubscribe from it?') : tr('worlds.ask-delete', 'Delete this save?')}</em>`
-        : a === 'share' ? `<em>${m.workshop ? tr('worlds.ask-update', 'Update it on the Steam Workshop?') : tr('worlds.ask-share', 'Share it on the Steam Workshop for anyone to see?')}</em>`
+        : can !== 'ok' ? tr('worlds.cannot-open', '<em>{why, select, newer {Needs a newer Tidemote} other {From an older Tidemote}}</em> · {when}', { why: can, when: when(m.savedAt) }) : a === 'del' ? `<em>${ws ? tr('worlds.ask-unsubscribe', 'Unsubscribe from this world?') : tr('worlds.ask-delete', 'Delete this save?')}</em>`
+        : a === 'share' ? `<em>${m.workshop ? tr('worlds.ask-update', 'Update this world on the Steam Workshop?') : tr('worlds.ask-share', 'Share this world publicly on the Steam Workshop?')}</em>`
         : m.downloading != null ? tr('worlds.downloading', 'Downloading · {pct}%', { pct: Math.round(m.downloading * 100) })
         : tr('worlds.row', '{age} · {count} · {species, plural, other {{species} species}} · {when}', { age: fmtDur(m.simTime), count: kfmt(m.count), species: +m.thriving || 0, when: when(m.savedAt) });
       const CANCEL = tr('worlds.cancel', 'Cancel'), LOAD = tr('worlds.load', 'Load'), UNSUB = tr('worlds.unsubscribe', 'Unsubscribe'), DEL = tr('worlds.delete', 'Delete');
       const acts = a === 'load' ? mini('w-no', m.id, CANCEL) + mini('w-first', m.id, tr('worlds.save-first', 'Save first')) + mini('w-yes', m.id, wBusy === 'load' ? tr('worlds.loading', 'Loading') : LOAD, ' hot-btn')
         : a === 'del' ? mini('w-no', m.id, CANCEL) + mini('w-yes', m.id, ws ? UNSUB : DEL, ' hot-btn')
         : a === 'share' ? mini('w-no', m.id, CANCEL) + mini('w-yes', m.id, wBusy === 'share' ? tr('worlds.sharing', 'Sharing') : m.workshop ? tr('worlds.update', 'Update') : tr('worlds.share', 'Share'), ' hot-btn')
-        : ws ? (m.downloading != null || can !== 'ok' ? '' : mini('w-load', m.id, LOAD)) + ghost('w-page', m.id, 'share', tr('worlds.on-steam', 'On Steam'), tr('worlds.on-steam.hint', 'Its page on the Steam Workshop'))
+        : ws ? (m.downloading != null || can !== 'ok' ? '' : mini('w-load', m.id, LOAD)) + ghost('w-page', m.id, 'share', tr('worlds.on-steam', 'On Steam'), tr('worlds.on-steam.hint', 'View on the Steam Workshop'))
           + ghost('w-del', m.id, 'close', UNSUB, UNSUB)
-        : (can !== 'ok' ? '' : mini('w-load', m.id, LOAD) + (steamOn.on ? ghost('w-share', m.id, 'share', tr('worlds.share', 'Share'), m.workshop ? tr('worlds.share.hint-update', 'Update it on the Steam Workshop') : tr('worlds.share.hint', 'Share on the Steam Workshop')) : ''))
+        : (can !== 'ok' ? '' : mini('w-load', m.id, LOAD) + (steamOn.on ? ghost('w-share', m.id, 'share', tr('worlds.share', 'Share'), m.workshop ? tr('worlds.share.hint-update', 'Update this world on the Steam Workshop') : tr('worlds.share.hint', 'Share on the Steam Workshop')) : ''))
           + ghost('w-dl', m.id, 'down', tr('worlds.download', 'Download'), desk ? tr('worlds.download.hint-desktop', 'Save a copy as a file') : tr('worlds.download.hint', 'Download a file to open on another device'))
           + ghost('w-del', m.id, 'close', DEL, DEL);
       return `<div class="w-row"><span class="w-sw" aria-hidden="true">${sw}</span><div class="w-txt"><b>${esc(m.name)}</b><span>${line}</span></div><div class="w-act">${acts}</div></div>`;
@@ -3353,7 +3353,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const save = `<div class="w-save"><input type="text" id="w-name" maxlength="60" autocomplete="off" spellcheck="false" placeholder="${esc(defaultName())}" value="${esc(wName)}" aria-label="${tr('worlds.name.aria', 'Name this save')}"${off}>`
         + `<button type="button" class="btn hot-btn" data-o="w-save" data-v="0"${off}>${wBusy === 'save' ? tr('worlds.saving', 'Saving') : tr('worlds.save', 'Save')}</button></div>`;
       const own = saves && saves.filter((m) => m.from !== 'workshop'), ws = saves && saves.filter((m) => m.from === 'workshop');
-      const list = saves == null ? `<p class="note">${tr('worlds.reading', 'Reading the saved worlds…')}</p>`
+      const list = saves == null ? `<p class="note">${tr('worlds.reading', 'Loading saved worlds…')}</p>`
         : own.length ? own.map(saveRow).join('')
         : `<p class="note">${tr('worlds.none', 'No saved worlds yet.')}</p>`;
       const browse = `<div class="w-more"><button type="button" class="link" data-o="w-browse" data-v="0">${tr('worlds.browse', 'Browse the Workshop')}</button></div>`;
@@ -3456,9 +3456,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     });
     // the saved-world files the page lists itself (ownFiles), read as the page opens
     function files_() {
-      const list = files == null ? `<p class="note">${tr('files.reading', 'Looking for saved-world files…')}</p>` : files.length ? `<div class="f-list">${fileRows(files, 'data-o="w-pick" data-v', fileAt)}</div>` : `<p class="note">${NO_FILES()}</p>`;
+      const list = files == null ? `<p class="note">${tr('files.reading', 'Searching for saved world files…')}</p>` : files.length ? `<div class="f-list">${fileRows(files, 'data-o="w-pick" data-v', fileAt)}</div>` : `<p class="note">${NO_FILES()}</p>`;
       // i18n: under the page's own list of saved-world files: where it looked
-      return group('files', '', list + (files?.length ? `<p class="gm-note">${tr('files.where-looked', 'From Downloads, Documents, the Desktop, the home folder and memory cards.')}</p>` : ''));
+      return group('files', '', list + (files?.length ? `<p class="gm-note">${tr('files.where-looked', 'Searched Downloads, Documents, Desktop, your home folder, and memory cards.')}</p>` : ''));
     }
     async function refreshFiles() {
       try { files = await desk.files.list(); } catch { files = []; }
@@ -3470,10 +3470,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     function about_() {
       const link = (href) => (c) => ext(href, c.join(''));
       // i18n: {app}: desktop in the desktop app (saves are files there, in Steam Cloud when it is on), other in a browser
-      const privacy = tr('settings.about.privacy', '{app, select,desktop {Everything runs on this computer: there is no account, and no analytics or tracking. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account, and no analytics or tracking. Saved worlds stay in this browser unless you download them.}}', { app: globalThis.tidemoteDesktop ? 'desktop' : 'web' })
+      const privacy = tr('settings.about.privacy', '{app, select,desktop {Everything runs locally on this computer — no account, no analytics, and no tracking. Saved worlds are stored as files on this computer and synced to Steam Cloud if connected.}other {Everything runs locally on this device — no account, no analytics, and no tracking. Saved worlds stay in this browser unless you download them.}}', { app: globalThis.tidemoteDesktop ? 'desktop' : 'web' })
         // (error reports, src/reports.js, where the build can send them)
         // i18n: Settings → About: what error reports send and how to turn them off; {state} on or off, as the viewer has them now
-        + (canReport ? ` ${tr('settings.about.reports', 'The one exception is error reports: when something goes wrong, Tidemote sends the error, the browser, the graphics card, and the world’s settings to its developer through Sentry so it can be fixed, never your saved worlds or anything about you. They are optional and on by default. {state, select, on {Turn them off with Settings → Performance → Error reports or the checkbox on the opening screen.} other {They are off now; Settings → Performance → Error reports turns them back on.}}', { state: reporting() ? 'on' : 'off' })}` : '');
+        + (canReport ? ` ${tr('settings.about.reports', 'The only exception is error reports. When something goes wrong, Tidemote sends the error details, browser, graphics card, and world settings to the developer via Sentry so bugs can be fixed. It never sends your saved worlds or personal information. Error reports are optional and on by default. {state, select,on {You can turn them off in Settings → Performance → Error reports, or on the opening screen.}other {They are currently off. You can turn them back on in Settings → Performance → Error reports.}}', { state: reporting() ? 'on' : 'off' })}` : '');
       return group('intro', '', `<div class="about"><p>${tr('settings.about.p1', "A sealed biosphere of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view.")}</p>
 <p>${tr('settings.about.p2', "No hand steers any of this: every ecological rule is local. The complex interacting colonies emerge from simple rules acting on the mutating genome each cell carries. The Field Lab's <guide>Guide</guide> explains how it works.", { guide: (c) => `<button type="button" class="link" data-o="guide" data-v="0">${c.join('')}</button>` })}</p></div>`)
         // i18n: the credits: <a1> a link to the developer's site, <a2> to Claude Code's page, <a4> to Codex's, <a3> to SuperCollider's
@@ -3481,18 +3481,18 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         + group('src', tr('settings.about.source', 'Source'), `<div class="about"><p>${tr('settings.about.license', 'Free software under the <a1>GPL-3.0</a1>: the code, design notes, and tools used in development are on <a2>GitHub</a2>. Feedback, bug reports, and ideas are welcome as issues.', { a1: link('https://www.gnu.org/licenses/gpl-3.0.html'), a2: link('https://github.com/thallada/tidemote') })}</p>
 <p>${privacy}</p></div>`)
         // (where to get the desktop app, except in it)
-        + (globalThis.tidemoteDesktop ? '' : group('desktop', tr('settings.about.desktop', 'Desktop'), `<div class="about"><p>${tr('settings.about.desktop-p', 'Tidemote is also a desktop app, at its best on a computer with a dedicated graphics card.')}</p><div class="stores">${storeLinks()}</div></div>`));
+        + (globalThis.tidemoteDesktop ? '' : group('desktop', tr('settings.about.desktop', 'Desktop'), `<div class="about"><p>${tr('settings.about.desktop-p', 'Tidemote is also available as a desktop app, which runs best on a computer with a dedicated graphics card.')}</p><div class="stores">${storeLinks()}</div></div>`));
     }
     // Installing on an iPhone or iPad, which offers no dialog of its own: how, and that the app's saves are its own
     function install_() {
       // i18n: the menu's Install page on an iPhone or iPad: <share> is the Share button's icon
-      return group('install', '', `<div class="about"><p>${tr('gamemenu.install-how', 'Tap Share <share></share>, then Add to Home Screen. Tidemote then opens from its icon in full screen, even offline.', { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p>`
-        + `<p>${tr('gamemenu.install-saves', 'The installed app keeps its own saved worlds, apart from this browser\'s. To bring a world along, download it from Save and load, then open the file in the app.')}</p></div>`);
+      return group('install', '', `<div class="about"><p>${tr('gamemenu.install-how', 'Tap Share <share></share>, then Add to Home Screen. You can then open Tidemote full screen from its icon, even offline.', { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p>`
+        + `<p>${tr('gamemenu.install-saves', 'The installed app stores its saved worlds separately from this browser. To transfer a world, download it from Save and load, then open the file in the app.')}</p></div>`);
     }
     // the saves list's foot: where they are kept, and a file opened
     function worldsFoot() {
       // i18n: where saved worlds are kept (the menu's saves, at the foot)
-      const kept = !desk ? tr('settings.worlds.kept-browser', 'Kept in this browser.') : steamOn.cloud ? tr('settings.worlds.kept-cloud', 'Kept on this computer and in Steam Cloud.') : tr('settings.worlds.kept-computer', 'Kept on this computer.');
+      const kept = !desk ? tr('settings.worlds.kept-browser', 'Saved in this browser.') : steamOn.cloud ? tr('settings.worlds.kept-cloud', 'Saved on this computer and synced to Steam Cloud.') : tr('settings.worlds.kept-computer', 'Saved on this computer.');
       return `<div class="set-foot"><span class="keys-note">${kept}</span><button type="button" class="link set-reset" data-o="w-open" data-v="0"${wBusy ? ' disabled' : ''}>${tr('settings.worlds.open-file', 'Open a file')}</button></div>`;
     }
     // A new world: its particle count (Auto, as many as the GPU draws smoothly, or a size; kept as the count for worlds
@@ -3507,9 +3507,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const hot = (n) => (heavyN(n) ? tr('menu.count.hint-heavy', '{n, plural, other {# particles}}\nMore than this GPU\'s measured capability ({measured})', { n, measured: kfmt(gpuN()) }) : '');
       // i18n: the menu's New world: what beginning one does to this one, and its buttons
       return group('new', '', choice('n', tr('settings.perf.particles', 'Particles'), '', [['auto', auto], ...sizes.map((n) => [n, kfmt(n), false, hot(n)])], cur, 'particles')
-        + `<p class="gm-note">${tr('gamemenu.new-note', 'This world ends when the new one begins.')}</p>`
-        + `<div class="gm-acts">${unsaved() ? `<button type="button" class="btn" data-o="new-first" data-v="0"${off}>${tr('gamemenu.new-save-first', 'Save this one first')}</button>` : ''}`
-        + `<button type="button" class="btn hot-btn" data-o="new-go" data-v="0"${off}>${wBusy === 'new' ? tr('gamemenu.new-saving', 'Saving') : tr('gamemenu.new-begin', 'Begin a new world')}</button></div>`);
+        + `<p class="gm-note">${tr('gamemenu.new-note', 'Starting a new world will replace the current one.')}</p>`
+        + `<div class="gm-acts">${unsaved() ? `<button type="button" class="btn" data-o="new-first" data-v="0"${off}>${tr('gamemenu.new-save-first', 'Save current world first')}</button>` : ''}`
+        + `<button type="button" class="btn hot-btn" data-o="new-go" data-v="0"${off}>${wBusy === 'new' ? tr('gamemenu.new-saving', 'Saving') : tr('gamemenu.new-begin', 'Start a new world')}</button></div>`);
     }
     async function begin(saveFirst) {
       if (wBusy || state.phase !== 'running') return;
@@ -3530,7 +3530,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // its answers, and what it says while it saves the world as the last session and quits
       if (quitting) return `<button type="button" class="gm-item" data-g="quit" disabled><span>${quitting === 'save' ? tr('gamemenu.quitting-save', 'Saving and quitting') : tr('gamemenu.quitting', 'Quitting')}</span></button>`;
       if (!quitAsk) return item('quit', tr('gamemenu.quit', 'Quit Tidemote'));
-      return `<div class="gm-quit" role="group" aria-label="${tr('gamemenu.quit', 'Quit Tidemote')}"><p>${tr('gamemenu.quit-ask', 'Save this world before quitting? It will be kept as the last session, to continue from.')}</p>`
+      return `<div class="gm-quit" role="group" aria-label="${tr('gamemenu.quit', 'Quit Tidemote')}"><p>${tr('gamemenu.quit-ask', 'Save this world before quitting? It will be kept as your last session so you can continue where you left off.')}</p>`
         + `<div class="gm-acts"><button type="button" class="btn" data-g="quit-no">${tr('gamemenu.quit-cancel', 'Cancel')}</button>`
         + `<button type="button" class="btn" data-g="quit-now">${tr('gamemenu.quit-without', 'Quit without saving')}</button>`
         + `<button type="button" class="btn hot-btn" data-g="quit-save">${tr('gamemenu.quit-save', 'Save and quit')}</button></div></div>`;
@@ -3555,14 +3555,14 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // i18n: the menu's pages, their headings
     const TITLE = () => ({ worlds: tr('gamemenu.worlds-title', 'Save and load'), files: tr('gamemenu.files-title', 'Open a file'), new: tr('gamemenu.new-title', 'New world'), events: tr('gamemenu.events-title', 'Pool events'), about: tr('gamemenu.about-title', 'About Tidemote'), install: tr('gamemenu.install-title', 'Install Tidemote') });
     function header() {
-      const x = `<button type="button" class="ghost" data-g="close" aria-label="${tr('gamemenu.close', 'Close the menu')}"><svg><use href="#i-close"/></svg></button>`;
+      const x = `<button type="button" class="ghost" data-g="close" aria-label="${tr('gamemenu.close', 'Close menu')}"><svg><use href="#i-close"/></svg></button>`;
       if (page === 'root') {
         // i18n: under the menu's title: this world's era ({era}), age ({age}, a duration) and particles ({count}, short: 64k)
         const sub = state.phase === 'running' ? tr('gamemenu.world', '{era} · {age} · {count}', { era: eraName(climate.name), age: fmtDur(eng.simTime), count: kfmt(eng.count) }) : '';
         // (the product's name, as the rail's wordmark has it)
         return `<h2 class="gm-title"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg><span translate="no">Tidemote</span></h2>${x}<p class="gm-sub">${sub}</p>`; // i18n-ignore (the product's name)
       }
-      return `<button type="button" class="ghost gm-back" data-g="root" aria-label="${tr('gamemenu.back-list', 'Back to the menu')}"><svg><use href="#i-back"/></svg></button><h2>${TITLE()[page]}</h2>${x}`;
+      return `<button type="button" class="ghost gm-back" data-g="root" aria-label="${tr('gamemenu.back-list', 'Back to menu')}"><svg><use href="#i-back"/></svg></button><h2>${TITLE()[page]}</h2>${x}`;
     }
     function render() {
       if (el.hidden) return;
@@ -3714,7 +3714,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         ...(k.rel ? { rel: k.rel.map((r) => (r == null ? null : +r.toFixed(3))) } : {}), ...(k.ratio ? { ratio: +k.ratio.toFixed(3) } : {}) }])),
       cssPPU: +cssPPU().toFixed(1), speed: state.speed, boot: bootTimes, fps: +perf.fps.toFixed(1), aim: Math.round(1000 / frameTarget()), why: perf.why, adapt: perf.log, audio: sound.load,
       world, frameMs: per(gpu), passes: Object.fromEntries(Object.entries(passes).sort((x, y) => y[1] - x[1]).map(([k, x]) => [k, per(x)])), step });
-    try { await navigator.clipboard.writeText(json); flash(tr('flash.profile-copied', 'Profile copied')); } catch { prompt(tr('settings.perf.profile-prompt', 'The profile, to copy:'), json); }
+    try { await navigator.clipboard.writeText(json); flash(tr('flash.profile-copied', 'Profile copied')); } catch { prompt(tr('settings.perf.profile-prompt', 'Copy performance profile:'), json); }
   }
   // full screen from the rail, where it can be had (canFullscreen; flipFullscreen), the button following it
   const fsBtn = $('fs');
@@ -3849,7 +3849,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     lab.render(true);
     cards.refresh();
-    flash(todo.length > 1 ? tr('flash.cards-kept', '{n, plural, other {{n} cards into the cabinet}}', { n: todo.length }) : tr('flash.card-kept', '{name} is in the cabinet', { name: todo[0].name }));
+    flash(todo.length > 1 ? tr('flash.cards-kept', '{n, plural,one {Saved # card to the cabinet}other {Saved # cards to the cabinet}}', { n: todo.length }) : tr('flash.card-kept', 'Saved {name} to the cabinet', { name: todo[0].name }));
     bench.render();
   }
   // The hand's acts for the chronicler, told as weather: the species within an act's reach counted (the pick pass)
@@ -4716,7 +4716,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     bench: tr('legend.bench', 'Bench'), last: tr('legend.last-tool', 'Last tool'), hold: tr('legend.hold', 'hold'),
     use: tr('legend.use', 'Use'), down: tr('legend.down', 'Put down'), reach: tr('legend.reach', 'Reach'),
     load: tr('legend.load', 'Load'), dispense: tr('legend.dispense', 'Dispense'), toLoad: tr('legend.to-load', 'Switch to load'), toDispense: tr('legend.to-dispense', 'Switch to dispense'),
-    steer: tr('legend.steer', 'Steer'), hop: tr('legend.hop', 'Next of kin'), off: tr('legend.off', 'Get off'),
+    steer: tr('legend.steer', 'Steer'), hop: tr('legend.hop', 'Next of kin'), off: tr('legend.off', 'Stop riding'),
     choose: tr('legend.choose', 'Choose'), tabs: tr('legend.tabs', 'Tabs'), zoom: tr('legend.zoom', 'Zoom'),
     adjust: tr('legend.adjust', 'Adjust'), top: tr('legend.top-bar', 'Top bar'), bottom: tr('legend.bottom-bar', 'Bottom bar'), world: tr('legend.world', 'World'), close: tr('legend.close', 'Close'), done: tr('legend.done', 'Done'), hint: tr('legend.hint', 'Explain'),
   });
@@ -5097,7 +5097,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     function wPanel() {
       const ws = listed();
-      const list = saves == null ? `<p class="menu-note">${tr('worlds.reading', 'Reading the saved worlds…')}</p>`
+      const list = saves == null ? `<p class="menu-note">${tr('worlds.reading', 'Loading saved worlds…')}</p>`
         : ws.length ? `<div class="menu-list">${ws.map(row).join('')}</div>`
         : `<p class="menu-note">${tr('menu.no-saves', 'No saved worlds yet. Save one from the menu (Esc).')}</p>`;
       return `<div class="menu-h"><span>${tr('menu.open-saved', 'Open a saved world')}</span><b>${ws.length || ''}</b></div>${list}`
@@ -5106,7 +5106,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     // the saved-world files the page lists itself (ownFiles), in the saved worlds' place
     function fPanel() {
-      const list = files == null ? `<p class="menu-note">${tr('files.reading', 'Looking for saved-world files…')}</p>`
+      const list = files == null ? `<p class="menu-note">${tr('files.reading', 'Searching for saved world files…')}</p>`
         : files.length ? `<div class="menu-list f-list">${fileRows(files, 'data-f', busy.startsWith('f:') ? +busy.slice(2) : busy ? -2 : -1)}</div>` : `<p class="menu-note">${NO_FILES()}</p>`;
       return `<div class="menu-h"><span>${tr('gamemenu.files-title', 'Open a file')}</span><b>${files?.length || ''}</b></div>${list}`
         + (err ? `<p class="menu-note"><em>${esc(err)}</em></p>` : '')
@@ -5325,15 +5325,15 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     if (Math.abs(ex) > 0.5) causes.push(ex > 0 ? tr('rail.heat.cause-wave', 'a heat wave') : tr('rail.heat.cause-snap', 'a cold snap'));
     if (Math.abs(ev) > 0.5) {
       const e = climate.event;
-      causes.push(e?.type === 'storm' ? tr('rail.heat.cause-storm', 'the storm’s cold rain, lingering a few minutes after it stops')
-        : e?.type === 'drought' ? (ev > 0 ? tr('rail.heat.cause-drought', 'the drought’s warm, dry weather') : tr('rail.heat.cause-drought-rain', 'the cold rain that ends the drought'))
-          : e?.type === 'frost' ? tr('rail.heat.cause-frost', 'the frost’s night, chilling the water toward freezing')
+      causes.push(e?.type === 'storm' ? tr('rail.heat.cause-storm', 'cold storm rain')
+        : e?.type === 'drought' ? (ev > 0 ? tr('rail.heat.cause-drought', 'warm, dry drought weather') : tr('rail.heat.cause-drought-rain', 'cold rain ending the drought'))
+          : e?.type === 'frost' ? tr('rail.heat.cause-frost', 'the frost chilling the water toward freezing')
             : ev > 0 ? tr('rail.heat.cause-warmth', 'passing warmth') : tr('rail.heat.cause-chill', 'a passing chill'));
     }
     // i18n: two causes of rail.heat.off, both at once
     const because = causes.length > 1 ? tr('rail.heat.causes', '{a}, and {b}', { a: causes[0], b: causes[1] }) : causes.join('');
     // i18n: the temperature gauge's hint: the water is {deg} degrees (°C) warmer or colder than usual, {because} why
-    return tr('rail.heat.off', 'The water is {deg}° {dir, select, warmer {warmer} other {colder}} than the era’s usual: {because}.', { deg: Math.abs(d).toFixed(1), dir: d > 0 ? 'warmer' : 'colder', because });
+    return tr('rail.heat.off', 'The water is {deg}° {dir, select, warmer {warmer} other {colder}} than normal for this era due to {because}.', { deg: Math.abs(d).toFixed(1), dir: d > 0 ? 'warmer' : 'colder', because });
   }
   // The rail's event chip: the pool's event under way (with its turn), else the climate's heat wave or cold snap;
   // hidden when there is none (and on phones, by the stylesheet). Phases go by the climate's names but for these.
@@ -6049,7 +6049,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // percent of its strength (more while held)
     if (t === 'lamp' || t === 'shade' || t === 'warm' || t === 'cold') return tr('hand.doing.level', '{doing, select, lamp {Brightening} shade {Darkening} warm {Warming toward a boil} cold {Chilling toward ice} other {Over the water}} · {pct}%{held, select, yes {} other { · hold for more}}', { doing: hand.held ? t : 'over', pct: Math.min(100, Math.round(hand.level * 100)), held: hand.held ? 'yes' : 'no' });
     const dragging = ptr.dragging || !!input.apply?.moved;
-    if (t === 'touch') return !hand.held ? tr('hand.doing.touch-over', 'Press: the rod into the water') : dragging ? tr('hand.doing.touch-drag', 'Plowing') : tr('hand.doing.touch-in', 'In the water · pushing aside');
+    if (t === 'touch') return !hand.held ? tr('hand.doing.touch-over', 'Press to dip the rod into the water') : dragging ? tr('hand.doing.touch-drag', 'Plowing') : tr('hand.doing.touch-in', 'In the water · pushing aside');
     if (t === 'needle') return !hand.held ? tr('hand.doing.needle-over', 'Press: the needle into the water') : dragging ? tr('hand.doing.needle-drag', 'Cutting through') : tr('hand.doing.needle-in', 'Pricking');
     if (t === 'pipette') {
       const tip = pipette.tip, now = performance.now();
@@ -6377,7 +6377,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     deaths: [tr('caption.reason.deaths', 'A die-off'), tr('caption.reason.deaths-note', 'Many are dying')],
     // i18n: {n} about how many species meet
     diverse: [tr('caption.reason.diverse', 'A meeting of many species'), (div) => (div >= 3 ? tr('caption.reason.diverse-note-n', 'About {n} species meet', { n: div }) : tr('caption.reason.diverse-note', 'Several species meet'))],
-    bodies: [tr('caption.reason.bodies', 'A gathering of bodies'), tr('caption.reason.bodies-note', 'Many-celled bodies gather')],
+    bodies: [tr('caption.reason.bodies', 'A gathering of bodies'), tr('caption.reason.bodies-note', 'Multicellular bodies gather')],
     swift: [tr('caption.reason.swift', 'Swift swimmers'), tr('caption.reason.swift-note', 'The cells here move fast')],
     dense: [tr('caption.reason.dense', 'The thickest crowd of life'), tr('caption.reason.dense-note', 'Life is crowded here')],
   };
@@ -6448,7 +6448,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     } else if (w.kind === 'event') {
       // i18n: the auto camera at the pool's event: a title, and a line on what happens
       const EV = { drought: { drying: [tr('caption.drought.drying', 'The pool is drying'), tr('caption.drought.drying-sub', 'Cells crowd the shrinking water; the edge drags stragglers with it')],
-        dry: [tr('caption.drought.dry', 'Low water'), tr('caption.drought.dry-sub', 'Stranded on the mud, cells rest as dormant cysts')], rain: [tr('caption.drought.rain', 'Rain'), tr('caption.drought.rain-sub', 'The water returns, and the cysts on the mud wake')] },
+        dry: [tr('caption.drought.dry', 'Low water'), tr('caption.drought.dry-sub', 'Stranded on the mud, cells rest as dormant cysts')], rain: [tr('caption.drought.rain', 'Rain'), tr('caption.drought.rain-sub', 'The water returns and dormant cysts wake up')] },
         storm: { storm: [tr('caption.storm', 'A storm'), tr('caption.storm-sub', 'Raindrops ripple the surface and the water runs rough')] },
         duckweed: { duckweed: [tr('caption.duckweed', 'Duckweed'), tr('caption.duckweed-sub', 'In the shade of its fronds the producers go hungry')] },
         frost: { cooling: [tr('caption.frost.cooling', 'Nightfall'), tr('caption.frost.cooling-sub', 'The water chills toward freezing')], freezing: [tr('caption.frost.freezing', 'Ice'), tr('caption.frost.freezing-sub', 'Its crystals push cells into the veins of water between the ice sheets')],
@@ -6698,7 +6698,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   let glassFilming = false;
   // record now; again: stop
   function filmAct() {
-    if (!film.supported) { flash(tr('flash.film-unsupported', 'This browser cannot record the view')); return; }
+    if (!film.supported) { flash(tr('flash.film-unsupported', 'This browser does not support video recording')); return; }
     if (film.state === 'saving') return;
     if (film.state !== 'idle') { film.stop(); return; }
     if (film.start()) { filmRaise(); flash(tr('flash.filming', 'Filming')); }
@@ -7132,12 +7132,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (a report for the developers, in English whatever the page's language)
     const report = () => `${e && e.stack || e}\n\nTidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} particles · ${navigator.userAgent}`; // i18n-ignore
     // i18n: the error screen: {why} what went wrong (the browser's or the code's words, English), {time} the world's time (h:mm:ss)
-    fail(tr('err.stopped', 'The world stopped'), tr('err.stopped.detail', 'Something went wrong while running it: {why}. It stopped at {time} of world time.', { why: String(e && e.message || e), time: fmtClock(eng.simTime) }), [
-      ...(again ? [] : [{ label: tr('err.go-on', 'Try to go on'), run: go }]),
+    fail(tr('err.stopped', 'The world stopped'), tr('err.stopped.detail', 'Something went wrong while running the simulation: {why}. It stopped at {time} of simulated time.', { why: String(e && e.message || e), time: fmtClock(eng.simTime) }), [
+      ...(again ? [] : [{ label: tr('err.go-on', 'Try to continue'), run: go }]),
       { label: tr('err.save', 'Save this world'), run: async (b) => {
         b.disabled = true; b.textContent = tr('err.saving', 'Saving…');
         // i18n: the name of a world saved from the error screen: its era's name and its age (a duration)
-        try { await saveWorld(tr('err.saved-name', '{era} · {age} (stopped)', { era: eraName(climate.name), age: fmtDur(eng.simTime) })); b.textContent = tr('err.saved', 'Saved: load it from the menu'); }
+        try { await saveWorld(tr('err.saved-name', '{era} · {age} (stopped)', { era: eraName(climate.name), age: fmtDur(eng.simTime) })); b.textContent = tr('err.saved', 'Saved — you can load it from the menu'); }
         catch (err) { console.error('[tidemote] saving the stopped world:', err); b.textContent = tr('err.save-failed', 'Could not save: {why}', { why: String(err.message || err) }); }
       } },
       { label: tr('err.new-world', 'Start a new world'), run: () => { seedWorld(eng.count); sound.overture(); go(); } },
@@ -7241,7 +7241,7 @@ async function strangerPng(bytes, portrait = null) {
 // the card page's word on its portrait (under the card, never on it): each stage as it goes, then a moment of
 // done; or why it is drawn with its sigil, the error in its hint
 // i18n: a card's link opened: the stages of drawing its species' portrait, shown under the card as each begins (linked.portrait.step)
-const PORTRAIT_STEPS = { gpu: tr('linked.portrait.gpu', 'Looking for a GPU'), compile: tr('linked.portrait.compile', 'Compiling the studio'), draw: tr('linked.portrait.draw', 'Drawing its portrait') };
+const PORTRAIT_STEPS = { gpu: tr('linked.portrait.gpu', 'Looking for a GPU'), compile: tr('linked.portrait.compile', 'Preparing portrait renderer'), draw: tr('linked.portrait.draw', 'Drawing portrait') };
 function portraitStatus(state, text, hint = '') {
   const el = $('linked-status');
   el.dataset.state = state;

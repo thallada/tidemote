@@ -341,7 +341,7 @@ export function drawTree(cv, c, lay, eras, opts = {}) {
       if (hit.locate) {
         const tg = hit.target;
         if (!tg.alive) return namePlate(tg.s.genome.col, tg.name, tr('lineage.locate.extinct', 'open its record · extinct {end}', { end: fmtClock(tg.end) }));
-        return namePlate(tg.s.genome.col, tg.name, tr('lineage.locate.sub', '{lead, select, yes {show it} other {its lineage’s most numerous living species: show it}} in the water · {pop} cells', { lead: tg === hit.lead ? 'yes' : 'no', pop: fmt(tg.pop) }));
+        return namePlate(tg.s.genome.col, tg.name, tr('lineage.locate.sub', '{lead, select,yes {highlight in world}other {highlight its lineage’s most populous living species}} · {pop} cells', { lead: tg === hit.lead ? 'yes' : 'no', pop: fmt(tg.pop) }));
       }
       if (!hit.node) return namePlate(0xff8c8070, otherName(), tr('lineage.other.sub', '{n, plural, other {# species}} whose ancestors are not shown', { n: u.count }));
       // the row's lineage, and the species leading it where the pointer is when that is another

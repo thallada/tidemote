@@ -150,7 +150,7 @@ export function createMindView({ K, genomeFor, nameOf, sigil }) {
         r.kind = k;
         const g = k != null ? genomeFor(k) : null;
         setHTML(r.sig, g ? sigil(g, 16) : '');
-        setHTML(r.name, k == null ? '—' : i === 0 ? tr('mind.nb.own', 'its own kind') : linkName(k));
+        setHTML(r.name, k == null ? '—' : i === 0 ? tr('mind.nb.own', 'own species') : linkName(k));
       }
       r.row.classList.toggle('empty', !s);
       setText(r.n, s ? String(Math.max(1, Math.round(s.n))) : i === 0 ? '0' : '');

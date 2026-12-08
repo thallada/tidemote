@@ -21,7 +21,7 @@ test('the card page\'s studio draws a species alone with three pipelines (cells,
   Object.defineProperty(globalThis.navigator, 'gpu', { value: undefined, configurable: true });
   const { words, g } = genome('grazer');
   const steps = [];
-  await assert.rejects(studioPortrait(words, g, portraitCells(g, null), (s) => steps.push(s)), (e) => e.noGpu && /no WebGPU/.test(e.message));
+  await assert.rejects(studioPortrait(words, g, portraitCells(g, null), (s) => steps.push(s)), (e) => e.noGpu && /WebGPU/.test(e.message));
   assert.deepEqual(steps, ['gpu']);
 
   if (process.platform === 'linux' && existsSync('/usr/share/vulkan/icd.d/lvp_icd.json')) {

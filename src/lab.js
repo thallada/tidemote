@@ -40,9 +40,9 @@ export function createLab(api) {
     document.body.classList.toggle('lab-open', st.open);
     document.body.classList.toggle('lab-wide', st.open && st.tab !== 'census');
     fold.setAttribute('aria-expanded', String(st.open));
-    fold.setAttribute('aria-label', st.open ? tr('lab.close.aria', 'Collapse the Field Lab') : tr('lab.fold.open.aria', 'Open the Lab'));
+    fold.setAttribute('aria-label', st.open ? tr('lab.close.aria', 'Collapse the Field Lab') : tr('lab.fold.open.aria', 'Open Field Lab'));
     // the title bar folds and opens it too, so it hints as the chevron does
-    fold.dataset.hint = titleBar.dataset.hint = st.open ? tr('lab.close.hint', 'Collapse · K') : tr('lab.fold.open.hint', 'Open the Lab · K');
+    fold.dataset.hint = titleBar.dataset.hint = st.open ? tr('lab.close.hint', 'Collapse · K') : tr('lab.fold.open.hint', 'Open Field Lab · K');
     $('lab-open').setAttribute('aria-expanded', String(st.open));
   }
   function open(tab) {
@@ -265,7 +265,7 @@ export function createLab(api) {
     const read = (k) => `<div><span data-r="${k}l"></span><b data-r="${k}"></b></div>`;
     const SPANS = [['all', tr('lab.lin.span.all', 'All time')], ['3600', tr('lab.lin.span.hour', 'Last hour')], ['600', tr('lab.lin.span.ten-min', 'Last 10 min')]];
     // i18n: Lab → Lineage: the breadcrumbs (where you are among the lineages), the chip of a narrowed span of time (× widens it), the options: which lineages (all, or only those still alive), over what span of time, how many rows at most
-    const p = pane(`<div class="lin-nav"><nav class="crumbs" id="lin-crumbs" aria-label="${tr('lab.lin.crumbs.aria', 'Where you are in the lineages')}"><ol></ol></nav><button type="button" class="chip lin-span" id="lin-span" hidden data-hint="${tr('lab.lin.span.chip.hint', 'Back to all time')}"><span></span><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" class="chip filt" id="lin-filt" aria-expanded="false" aria-controls="lin-opts">${tr('lab.lin.options', 'Options')}</button></div>
+    const p = pane(`<div class="lin-nav"><nav class="crumbs" id="lin-crumbs" aria-label="${tr('lab.lin.crumbs.aria', 'Lineage navigation path')}"><ol></ol></nav><button type="button" class="chip lin-span" id="lin-span" hidden data-hint="${tr('lab.lin.span.chip.hint', 'Back to all time')}"><span></span><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" class="chip filt" id="lin-filt" aria-expanded="false" aria-controls="lin-opts">${tr('lab.lin.options', 'Options')}</button></div>
       <div class="filters" id="lin-opts">
       ${seg(tr('lab.lin.show', 'Show'), 'linAll', [['true', tr('lab.lin.show.every', 'Every lineage')], ['false', tr('lab.lin.show.living', 'Living lineages')]])}
       ${seg(tr('lab.lin.span', 'Span'), 'linSpan', SPANS)}
@@ -395,7 +395,7 @@ export function createLab(api) {
     treeCv.tabIndex = 0;
     treeCv.dataset.arrows = '';
     // i18n: the lineage tree, for screen readers and keys
-    treeCv.setAttribute('aria-label', tr('lab.lin.tree.aria', 'Lineage tree: up and down name its rows, Enter explores one'));
+    treeCv.setAttribute('aria-label', tr('lab.lin.tree.aria', 'Lineage tree. Use Up and Down arrows to browse rows, and Enter to explore a lineage.'));
     let lane = -1;
     const name = (i) => {
       const pts = treeCv._ch?.lanes?.() || [];
@@ -440,7 +440,7 @@ export function createLab(api) {
         const dot = it.col ? `<i style="background:${it.col}"></i>` : '';
         return i === items.length - 1
           ? `<li><span class="crumb cur" aria-current="location">${dot}${esc(it.name)}</span></li>`
-          : `${i === 1 ? `<li class="ell-li" hidden><button type="button" class="crumb ell" aria-label="${tr('lab.lin.crumbs.more.aria', 'Show the whole path')}">…</button></li>` : ''}<li><button type="button" class="crumb" data-root="${it.root}">${dot}${esc(it.name)}</button></li>`;
+          : `${i === 1 ? `<li class="ell-li" hidden><button type="button" class="crumb ell" aria-label="${tr('lab.lin.crumbs.more.aria', 'Show full lineage path')}">…</button></li>` : ''}<li><button type="button" class="crumb" data-root="${it.root}">${dot}${esc(it.name)}</button></li>`;
       }).join(''));
       const lis = [...crumbOl.children].filter((li) => !li.classList.contains('ell-li')), ell = crumbOl.querySelector('.ell-li');
       if (!ell) return;
@@ -726,7 +726,7 @@ export function createLab(api) {
       // keep what the reader is looking at in place as new entries arrive on top
       const before = list.scrollHeight, top = p.scroll.scrollTop;
       setHTML(list, ev.length ? ev.slice(0, 400).map((e) => `<li${e.type === 'story' ? ' class="story"' : ''}><i style="background:${cssCol(e.col)}"></i><time>${fmtClock(e.t)}</time><span>${e.html}</span></li>`).join('')
-        : `<li style="display:block;border:0" class="note">${st.logType === 'story' ? tr('lab.feed.empty-story', 'The chronicler speaks rarely, only when something notable has happened: a death worth remembering, an arms race, a cycle of boom and bust, a lineage following the water. Nothing yet.') : tr('lab.feed.empty', 'Nothing yet.')}</li>`);
+        : `<li style="display:block;border:0" class="note">${st.logType === 'story' ? tr('lab.feed.empty-story', 'The chronicler writes only when something notable happens — a major extinction, an arms race, a boom-and-bust cycle, or a big climate shift. Nothing yet.') : tr('lab.feed.empty', 'Nothing yet.')}</li>`);
       api.relabel?.(list);
       if (top > 0 && !force) p.scroll.scrollTop = top + (list.scrollHeight - before);
     }
@@ -752,7 +752,7 @@ export function createLab(api) {
   function buildCabinet() {
     // i18n: Lab → Cabinet's filters: From, where a card was saved (this world, or another)
     const p = pane(`<div class="qrow"><input type="search" id="cab-q" placeholder="${tr('lab.cab.search.ph', 'Search the cabinet')}" aria-label="${tr('lab.cab.search.aria', 'Search the cabinet')}" autocomplete="off"><button type="button" class="chip filt" id="cab-filt" aria-expanded="false" aria-controls="cab-filters">${tr('lab.filter.button', 'Filters')}</button></div><div class="filters" id="cab-filters">
-      ${seg(tr('lab.cab.from', 'From'), 'cabFrom', [['any', ANY], ['this', tr('lab.cab.from.this', 'This world')], ['other', tr('lab.cab.from.other', 'Other waters')]])}
+      ${seg(tr('lab.cab.from', 'From'), 'cabFrom', [['any', ANY], ['this', tr('lab.cab.from.this', 'This world')], ['other', tr('lab.cab.from.other', 'Other worlds')]])}
       ${seg(term('diet', tr('lab.filter.diet', 'Diet')), 'cabDiet', DIETS)}
       ${seg(term('organism', tr('lab.filter.body', 'Body')), 'cabBody', BODIES)}</div>
       <div class="sum"><span id="cab-sum"></span><span class="lbl" id="cab-order">${tr('lab.cab.order', 'Newest first')}</span><span id="cab-undo" hidden></span></div>`, 'cabinet');
@@ -804,7 +804,7 @@ export function createLab(api) {
       }
       key = k;
       grid.innerHTML = shown.length ? shown.map((c) => `<div class="cab-card">${api.cabinet.mini(c)}<button type="button" class="cab-out" data-out="${esc(c.id)}" aria-label="${tr('lab.cab.out.aria', 'Remove {name}’s card from the cabinet', { name: esc(c.name) })}" data-hint="${tr('lab.cab.out.hint', 'Remove from the cabinet')}"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>`).join('')
-        : `<div class="pip-empty"><b>${all.length ? tr('lab.cab.none', 'No card matches.') : tr('lab.cab.empty', 'The cabinet is empty.')}</b><span>${all.length ? tr('lab.cab.none.sub', 'Try other filters.') : tr('lab.cab.empty.sub', 'Save a species from the specimen panel (Save), or drop a species card’s PNG on the page. Cards here can be carried and inserted into any world.')}</span></div>`;
+        : `<div class="pip-empty"><b>${all.length ? tr('lab.cab.none', 'No matching cards.') : tr('lab.cab.empty', 'The cabinet is empty.')}</b><span>${all.length ? tr('lab.cab.none.sub', 'Try other filters.') : tr('lab.cab.empty.sub', 'Save a species from the specimen panel (Save), or drop a species card’s PNG on the page. Cards here can be carried and inserted into any world.')}</span></div>`;
     }
     return { ...p, update };
   }

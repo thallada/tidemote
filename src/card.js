@@ -372,13 +372,13 @@ export function createCards(api) {
     redraw();
     acts();
     tune(sp.genome);
-    note.textContent = ready ? '' : tr('card.note.portrait', 'Taking its portrait…');
+    note.textContent = ready ? '' : tr('card.note.portrait', 'Rendering portrait…');
     takeFocus();
     if (ready) return;
     const p = await portraitOf(serial);
     if (cur !== serial) return;
     if (p) { art.portrait = p; redraw(); }
-    note.textContent = p ? '' : tr('card.note.no-portrait', 'Its portrait could not be taken: its sigil stands in.');
+    note.textContent = p ? '' : tr('card.note.no-portrait', 'Could not render portrait — showing species sigil instead.');
   }
   // its song: the roll (lit as it plays, songTick), what it is, Play and the WAV
   let tag = '', songKey = null;
@@ -390,7 +390,7 @@ export function createCards(api) {
     $('card-roll').innerHTML = songSVG(m, { w: 260, h: 60, col: cssCol(g.col), col2: cssRgb(roleColor(g, 1)), label: tr('card.song.label', '{instrument}, {register}, {tempo}: {line}', { instrument, register, tempo, line: d.line }) });
     // i18n: a song's length: {n} notes (two digits), {s} seconds
     $('card-song-read').innerHTML = tr('card.song.read', '<span><b>{n}</b> notes</span><span><b>{s}</b> s</span>', { n: String(m.notes.length).padStart(2, '0'), s: (m.cycle * 0.18).toFixed(1) });
-    $('card-play').dataset.hint = tr('card.play.hint', 'Hear it alone: {instrument}, {register}, {tempo}', { instrument, register, tempo });
+    $('card-play').dataset.hint = tr('card.play.hint', 'Play species song alone: {instrument}, {register}, {tempo}', { instrument, register, tempo });
   }
   function songTick(now, events) {
     if (root.hidden || !tag) return;
@@ -478,7 +478,7 @@ export function createCards(api) {
     if (saved) { saveFile(new Blob([saved.png], { type: 'image/png' }), fileName('png')); return; }
     rename();
     const b = await api.png(cv, cur);
-    if (b) saveFile(b, fileName('png')); else api.flash(tr('card.png.failed', 'Could not make the image'));
+    if (b) saveFile(b, fileName('png')); else api.flash(tr('card.png.failed', 'Could not create PNG image'));
   });
   $('card-save').addEventListener('click', async () => { if (cur != null) { await api.save(cur); acts(); } });
   $('card-load').addEventListener('click', () => { api.load(saved || cur); close(); });
@@ -498,11 +498,11 @@ export function createCards(api) {
   $('card-song').addEventListener('click', async () => {
     const sp = saved ? { genome: saved.genome } : reg().get(cur), btn = $('card-song');
     if (!sp) return;
-    btn.disabled = true; note.textContent = tr('card.song.rendering', 'Rendering its song…');
+    btn.disabled = true; note.textContent = tr('card.song.rendering', 'Rendering song…');
     try {
       const b = await api.songClip(sp.genome);
-      if (b) { saveFile(b, fileName('wav')); note.textContent = ''; } else note.textContent = tr('card.song.unsupported', 'This browser cannot render sound offline.');
-    } catch (e) { note.textContent = tr('card.song.failed', 'Could not render its song: {error}', { error: String(e.message || e).slice(0, 80) }); }
+      if (b) { saveFile(b, fileName('wav')); note.textContent = ''; } else note.textContent = tr('card.song.unsupported', 'This browser does not support offline audio rendering.');
+    } catch (e) { note.textContent = tr('card.song.failed', 'Could not render song: {error}', { error: String(e.message || e).slice(0, 80) }); }
     btn.disabled = false;
   });
   $('card-close').addEventListener('click', close);

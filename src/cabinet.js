@@ -163,7 +163,7 @@ export function createCabinetStore() {
   }));
   const tx = async (mode, fn) => {
     const t = (await open()).transaction(['cards'], mode), out = fn(t.objectStore('cards'));
-    return new Promise((res, rej) => { t.oncomplete = () => res(out?.result); t.onerror = t.onabort = () => rej(t.error || new Error(tr('cabinet.error.store', 'The browser refused to keep the card.'))); });
+    return new Promise((res, rej) => { t.oncomplete = () => res(out?.result); t.onerror = t.onabort = () => rej(t.error || new Error(tr('cabinet.error.store', 'The browser could not save the card (storage may be full or blocked).'))); });
   };
   return {
     list: () => tx('readonly', (s) => s.getAll()),

@@ -949,7 +949,7 @@ export function createNoteView(g) {
       const bary = (nd) => { let sx = 0, n2 = 0; for (const e of W2.edges) if (e.from === nd.kind && at.has(e.to)) { sx += at.get(e.to).cx; n2++; } return n2 ? sx / n2 : null; };
       if (r > 0) row.sort((p, q) => (bary(p) ?? 1e9) - (bary(q) ?? 1e9));
       row.forEach((nd, i) => { const cx = x0 + (w0 * (i + 0.5)) / row.length; at.set(nd.kind, { cx, cy, l: cx - NODE_W / 2, r: cx + NODE_W / 2, t: cy - NODE_H / 2, b: cy + NODE_H / 2, nd }); });
-      text('micro', [tr('notes.web.hunters', 'HUNTERS'), tr('notes.web.grazers', 'GRAZERS'), tr('notes.web.producers', 'PRODUCERS')][lv], x + 12, cy + 4, rgba(INK3, 1));
+      text('micro', [tr('notes.web.hunters', 'PREDATORS'), tr('notes.web.grazers', 'GRAZERS'), tr('notes.web.producers', 'PRODUCERS')][lv], x + 12, cy + 4, rgba(INK3, 1));
     });
     // the arrows, under the tags, spread where several meet one tag
     const u = reduced ? 1 : ease((t - 0.2) / 0.6), ends = new Map(), total = W2.edges.reduce((s2, e) => s2 + e.bites + e.kills, 0) || 1;
@@ -1072,7 +1072,7 @@ export function createNoteView(g) {
       P.label = d.type === 'hunt'
         // i18n: Live annotations: a hunter's label: its kills in view, the species ({name}) it killed
         ? { tone: HOT, eye: tr('notes.hunt.eye', 'PREDATOR'), num: String(d.kills), main: nm(d.akind), kind: kd(d.akind), data: [tr('notes.hunt.killed', 'KILLED {name}', { name: nm(d.kind) }), tr('notes.hunt.count', 'KILLS IN VIEW · LAST 30 S')], dataKinds: [kd(d.kind), null] }
-        : { tone: INK, eye: tr('notes.scavenge.eye', 'SCAVENGER'), num: String(d.meals), main: nm(d.akind), kind: kd(d.akind), data: [tr('notes.scavenge.data', 'EATS THE REMAINS OF THE DEAD')] };
+        : { tone: INK, eye: tr('notes.scavenge.eye', 'SCAVENGER'), num: String(d.meals), main: nm(d.akind), kind: kd(d.akind), data: [tr('notes.scavenge.data', 'EATS HUSKS AND DUNG')] };
       if (d.type === 'hunt') P.keys.push({ glyph: 'cross', text: tr('notes.key.killed', 'KILLED'), tone: HOT });
     } else if (d.type === 'graze') {
       const pts = group('g', M.rows(d.census));
@@ -1130,7 +1130,7 @@ export function createNoteView(g) {
       const s = M.stats.by.get(d.kind), g2 = sp(d.kind);
       // i18n: Live annotations: a species dividing ({n} of it in view), cysts waking, or cells going dormant
       if (d.type === 'bloom') P.label = { tone: INK, eye: tr('notes.bloom.eye', 'DIVIDING'), num: `+${d.births}`, main: nm(d.kind), kind: kd(d.kind), data: [tr('notes.bloom.data', 'BORN IN 20 S · {n} IN VIEW', { n: Math.round((s?.n ?? 0) * M.stats.scale) }), guildUp(g2?.guild)] };
-      else if (d.type === 'waking') P.label = { tone: INK, eye: tr('notes.waking.eye', 'WAKING'), num: String(d.count), main: nm(d.kind), kind: kd(d.kind), data: [tr('notes.waking.data', 'CYSTS WAKING IN 20 S'), tr('notes.waking.why', 'TO TRY THEIR LUCK AGAIN')] };
+      else if (d.type === 'waking') P.label = { tone: INK, eye: tr('notes.waking.eye', 'WAKING'), num: String(d.count), main: nm(d.kind), kind: kd(d.kind), data: [tr('notes.waking.data', 'CYSTS WAKING IN 20 S'), tr('notes.waking.why', 'RESUMING ACTIVITY')] };
       else P.label = { tone: INK, eye: tr('notes.dormant.eye', 'GOING DORMANT'), num: String(d.count), main: nm(d.kind), kind: kd(d.kind), data: [tr('notes.dormant.data', 'CURLED INTO CYSTS IN 20 S'), tr('notes.dormant.why', 'NOTHING IN REACH TO EAT')] };
       P.keys.push({ glyph, text: d.type === 'dormant' ? tr('notes.key.cyst', '{name} CYST', { name: nm(d.kind) }) : cellOf(nm(d.kind)), tone: INK });
     } else if (d.type === 'heat') {
@@ -1318,7 +1318,7 @@ export function createNoteView(g) {
       const WHY = {
         bodies: (x) => tr('notes.clump.why.bodies', '{pct} OF ITS CELLS BONDED IN MATS', { pct: pct(x) }),
         grazing: (x) => tr('notes.clump.why.grazing', 'GRAZERS ON ITS PRODUCERS · {n} BITES / 30 S', { n: x }),
-        hunters: () => tr('notes.clump.why.hunters', 'HUNTERS FOLLOW THE GRAZERS IN'),
+        hunters: () => tr('notes.clump.why.hunters', 'PREDATORS FOLLOW THE GRAZERS IN'),
         nursery: (x) => tr('notes.clump.why.nursery', 'A NURSERY: {n} BORN HERE IN 30 S', { n: x }),
         current: () => tr('notes.clump.why.current', 'THE CURRENT GATHERS DRIFTERS HERE'),
         still: () => tr('notes.clump.why.still', 'ITS CELLS HOLD STILL AS THE REST DRIFT'),
@@ -1378,7 +1378,7 @@ export function createNoteView(g) {
       const moving = d.lengths >= 0.2;
       // i18n: Live annotations: a beating body: its species ({name}), {n} cells, its form (notes.form); how it beats; how fast it swims ({n} body lengths a second)
       P.label = { tone: HOT, eye: tr('notes.beat.eye', 'BEATING'), num: d.hz.toFixed(1), main: tr('notes.beat.main', 'BEATS / S'), data: [tr('notes.body.cells', '{name} · {n}-CELL {form}', { name: nm(d.kind), n: d.cells, form: formUp(d.form) }),
-        d.tail ? tr('notes.beat.tail', 'ITS TAIL BEATS: A WAVE RUNS DOWN IT') : tr('notes.beat.wave', 'ITS CELLS BEAT IN A WAVE'), moving ? tr('notes.beat.swims', 'IT SWIMS {n} BODY LENGTHS / S', { n: d.lengths.toFixed(1) }) : tr('notes.beat.held', 'BEATING, BUT HELD WHERE IT IS')],
+        d.tail ? tr('notes.beat.tail', 'ITS TAIL BEATS: A WAVE RUNS DOWN IT') : tr('notes.beat.wave', 'ITS CELLS BEAT IN A WAVE'), moving ? tr('notes.beat.swims', 'IT SWIMS {n} BODY LENGTHS / S', { n: d.lengths.toFixed(1) }) : tr('notes.beat.held', 'BEATING IN PLACE')],
         dataKinds: [kd(d.kind), null, null], wave: { hz: d.hz, amp: d.beat } };
       P.keys.push({ glyph: 'plus', text: tr('notes.key.beating', '{name}: ONE BEATING BODY', { name: nm(d.kind) }), tone: HOT });
     } else if (d.type === 'light') {
@@ -1419,8 +1419,8 @@ export function createNoteView(g) {
       const pct = pctUp;
       // i18n: Live annotations: cells sheltering among stone: {n} times as crowded; {pct} of {kills} kills here in {area} of the water, or {n} hunters about
       P.label = { tone: INK, tag: tr('notes.shelter.tag', 'SHELTERING'), num: String(d.cells), main: tr('notes.shelter.main', 'CELLS AMONG THE STONE'),
-        data: [tr('notes.shelter.dens', '{n}× AS CROWDED AS THE OPEN WATER', { n: d.dens.toFixed(1) }), tr('notes.shelter.why', 'A HUNTER STRIKING AMONG STONE OFTEN MISSES'),
-          d.kills ? tr('notes.shelter.kills', '{pct} OF {kills} KILLS HERE IN {area} OF THE WATER', { pct: pct(d.killShare), kills: d.kills, area: pct(d.areaShare) }) : tr('notes.shelter.hunters', '{n} HUNTERS ABOUT', { n: d.hunters })] };
+        data: [tr('notes.shelter.dens', '{n}× AS CROWDED AS THE OPEN WATER', { n: d.dens.toFixed(1) }), tr('notes.shelter.why', 'PREDATORS STRIKING AMONG STONE OFTEN MISS'),
+          d.kills ? tr('notes.shelter.kills', '{pct} OF {kills} KILLS HERE IN {area} OF THE WATER', { pct: pct(d.killShare), kills: d.kills, area: pct(d.areaShare) }) : tr('notes.shelter.hunters', '{n} PREDATORS NEARBY', { n: d.hunters })] };
       P.keys.push({ glyph: 'ring', text: tr('notes.key.sheltering', 'SHELTERING AMONG STONE'), tone: INK });
     } else if (d.type === 'range' || d.type === 'front') {
       // who holds the view: a species' range (where it is thickest), in its own color, a shape about its cells that
@@ -1447,7 +1447,7 @@ export function createNoteView(g) {
         ? { tone: INK, eye: tr('notes.range.eye', 'DOMINANT'), num: pct(d.share), main: nm(d.kind), kind: d.kind, data: [tr('notes.range.data', 'OF THE LIVING IN VIEW · {n} CELLS', { n: d.cells }), tr('notes.range.how', 'ITS RANGE OUTLINED WHERE IT IS THICKEST')] }
         : { tone: INK, eye: tr('notes.front.eye', 'WHERE TWO MEET'), main: meet,
           table: [d.a, d.b].map((x) => ({ kind: x.kind, name: up(sp(x.kind)?.name), value: pct(x.share), share: x.share })),
-          data: [tr('notes.front.data', 'THE TWO MOST NUMEROUS HERE, EACH HOLDING ITS OWN GROUND')] };
+          data: [tr('notes.front.data', 'THE TWO MOST COMMON SPECIES HERE, MEETING AT THEIR BORDER')] };
       for (const x of parts) P.keys.push({ glyph: 'ring', text: tr('notes.key.range', 'RANGE OF {name}', { name: nm(x.kind) }), tone: INK });
     } else if (d.type === 'barren') {
       // barren water: where no cell lives in view, and what it lacks
@@ -1461,8 +1461,8 @@ export function createNoteView(g) {
       const why = d.why === 'ice' ? tr('notes.barren.ice', 'ICE LOCKS IT') : d.why === 'stone' ? tr('notes.barren.stone', 'STONE FILLS IT')
         : d.why === 'dark' ? tr('notes.barren.dark', 'TOO DARK: {pct}% LESS LIGHT THAN WHERE LIFE IS', { pct: Math.round((1 - d.lightE / Math.max(d.lightF, 1e-3)) * 100) })
         : d.why === 'cold' ? tr('notes.barren.cold', 'COLDER: {t}° AGAINST {tf}° WHERE LIFE IS', { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) })
-        : d.why === 'warm' ? tr('notes.barren.warm', 'WARMER: {t}° AGAINST {tf}° WHERE LIFE IS', { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : tr('notes.barren.unsettled', 'NOTHING HAS SETTLED IT YET');
-      P.label = { tone: INK2, eye: tr('notes.barren.eye', 'BARREN WATER'), num: pctUp(d.share), main: tr('notes.barren.main', 'OF THE VIEW NEARLY EMPTY OF LIFE'), data: [why] };
+        : d.why === 'warm' ? tr('notes.barren.warm', 'WARMER: {t}° AGAINST {tf}° WHERE LIFE IS', { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : tr('notes.barren.unsettled', 'NO LIFE HAS SPREAD HERE YET');
+      P.label = { tone: INK2, eye: tr('notes.barren.eye', 'BARREN WATER'), num: pctUp(d.share), main: tr('notes.barren.main', 'OF THE VIEW NEARLY EMPTY'), data: [why] };
       P.keys.push({ glyph: 'ring', text: tr('notes.key.no-life', 'NO LIFE HERE'), tone: INK3 });
     } else if (d.type === 'deaths') {
       // a killing ground: where most died lately, and of what
@@ -1491,7 +1491,7 @@ export function createNoteView(g) {
       P.pts = pts;
       // i18n: Live annotations: cells stranded on dry land: {n} resting as cysts, {n} dried to death
       P.label = { tone: SAND, tag: tr('notes.stranded.tag', 'STRANDED'), num: String(d.cells), main: tr('notes.stranded.main', 'CELLS ON DRY LAND'),
-        data: [tr('notes.stranded.why', 'THE WATER WITHDREW AND LEFT THEM: THEY CANNOT SWIM'), d.cysts ? tr('notes.stranded.cysts', '{n} RESTING AS CYSTS AND SPORES TO WAIT IT OUT', { n: d.cysts }) : tr('notes.stranded.film', 'THE DRYING FILM PULLS THEM BACK TOWARD THE WATER'),
+        data: [tr('notes.stranded.why', 'THE WATER WITHDREW AND LEFT THEM: THEY CANNOT SWIM'), d.cysts ? tr('notes.stranded.cysts', '{n} RESTING AS DORMANT CYSTS', { n: d.cysts }) : tr('notes.stranded.film', 'THE DRYING FILM PULLS THEM BACK TOWARD THE WATER'),
           ...(d.dried ? [tr('notes.stranded.dried', '{n} DRIED TO DEATH IN 30 S', { n: d.dried })] : [])] };
       P.keys.push({ glyph: 'ring', text: tr('notes.key.dry-land', 'ON DRY LAND'), tone: SAND });
     } else if (d.type === 'frozen') {
@@ -1568,7 +1568,7 @@ export function createNoteView(g) {
       P.boxes.push({ l: c[0] - R0, t: c[1] - R0, r: c[0] + R0, b: c[1] + R0 });
       P.anchor = [c[0], c[1] - 8];
       // i18n: Live annotations: a raindrop: {size} across; {n} drops in 30 seconds
-      P.label = { tone: CYAN, tag: tr('notes.rain.tag', 'RAINDROP'), main: tr('notes.rain.main', 'A RING WAVE SPREADS'), data: [tr('notes.rain.size', '{size} ACROSS · IT PUSHES THE CELLS OUTWARD', { size: fmtLen(d.size) }), tr('notes.rain.drops', '{n} DROPS IN VIEW AND ABOUT IN 30 S', { n: d.drops })] };
+      P.label = { tone: CYAN, tag: tr('notes.rain.tag', 'RAINDROP'), main: tr('notes.rain.main', 'A RING WAVE SPREADS'), data: [tr('notes.rain.size', '{size} ACROSS · IT PUSHES THE CELLS OUTWARD', { size: fmtLen(d.size) }), tr('notes.rain.drops', '{n} RAINDROPS NEARBY IN 30 S', { n: d.drops })] };
     } else if (d.type === 'old') {
       const evs = recent('old', d.kind, 20), pts = [];
       for (const e of evs.slice(0, 40)) {

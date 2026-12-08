@@ -49,9 +49,9 @@ export function parseMind(u32, f32) {
 // i18n: the pulls on a cell, each a row in the specimen panel's Behavior section beside the compass
 const GROUPS = [
   { key: 'food', label: tr('mind.pull.food', 'Appetite'), parts: ['diet', 'forage'], tip: 'mind-food', css: '#ff8a6b', when: (g, K) => (1 - g.photo) ** 2 > 0.1 },
-  { key: 'flee', label: tr('mind.pull.flee', 'Fleeing hunters'), parts: ['flee'], tip: 'mind-flee', css: '#8fc8ff', when: (g, K) => K.flee > 0 && g.dFlesh <= 0.5 && g.photo <= 0.4 && g.swim > 0.01 },
+  { key: 'flee', label: tr('mind.pull.flee', 'Fleeing predators'), parts: ['flee'], tip: 'mind-flee', css: '#8fc8ff', when: (g, K) => K.flee > 0 && g.dFlesh <= 0.5 && g.photo <= 0.4 && g.swim > 0.01 },
   { key: 'other', label: tr('mind.pull.other', 'Other species'), parts: ['other'], tip: 'mind-other', css: '#c79bff' },
-  { key: 'kin', label: tr('mind.pull.kin', 'Own kind'), parts: ['kin'], tip: 'mind-kin', css: '#f1e3a0' },
+  { key: 'kin', label: tr('mind.pull.kin', 'Own species'), parts: ['kin'], tip: 'mind-kin', css: '#f1e3a0' },
   { key: 'space', label: tr('mind.pull.space', 'Personal space'), parts: ['space'], tip: 'personalspace', css: '#8fa3a6' },
   { key: 'matter', label: tr('mind.pull.matter', 'Matter & stone'), parts: ['matter', 'stone'], tip: 'mind-matter', css: '#6fa0c0' },
   { key: 'bond', label: tr('mind.pull.bond', 'Bonds'), parts: ['bond'], tip: 'bond', css: '#ffb36b', when: (g, K) => (g.adhesion || 0) > K.adhMin },
@@ -206,25 +206,25 @@ export function interpretMind(m, g, kind, { K, genomeOf, ridden = false }) {
   if (m.cyst) {
     const lasts = K.cystLeak > 0 ? E / K.cystLeak : Infinity;
     // i18n: {leak} energy a second; {min} minutes its energy lasts (shown under an hour); {wake} seconds
-    st = { key: 'cyst', text: tr('mind.state.cyst', 'Dormant'), why: tr('mind.state.cyst.why', 'Asleep as a cyst: it has let go of its body, and neither swims, feeds, divides nor can be eaten; it moves only as the water and its neighbors push it. It leaks {leak}/s of its {e} energy{lasts, select, short { (enough for about {min} min)} other {}} and wakes at random, about once every {wake} s on average, to try its luck again.', { leak: K.cystLeak, e, lasts: lasts < 3600 ? 'short' : 'long', min: Math.round(lasts / 60), wake: Math.round(1 / K.cystWake) }) };
+    st = { key: 'cyst', text: tr('mind.state.cyst', 'Dormant'), why: tr('mind.state.cyst.why', 'Dormant as a cyst: detached from any body, unable to swim, feed, divide, or be eaten, drifting only as currents and neighbors push it. It slowly loses {leak}/s of its {e} energy{lasts, select, short { (about {min} min left)} other {}} and wakes at random after {wake} s on average.', { leak: K.cystLeak, e, lasts: lasts < 3600 ? 'short' : 'long', min: Math.round(lasts / 60), wake: Math.round(1 / K.cystWake) }) };
   } else if (K.heat && m.torpid) {
     // i18n: {t} its temperature, {below} degrees below its working range, {range} its preferred range (20° ± 5°), {cost} a percentage
-    st = { key: 'torpid', text: tr('mind.state.torpid', 'Torpid in the cold'), why: tr('mind.state.torpid.why', 'At {t}° it is {below}° below the range it can work in (it prefers {range}): it neither feeds, swims nor divides, and burns {cost}% of its upkeep until the water warms.', { t: deg(m.warmth), below: belowRange(g, K, m.warmth), range, cost: Math.round(K.torporCost * 100) }) };
+    st = { key: 'torpid', text: tr('mind.state.torpid', 'Torpid in the cold'), why: tr('mind.state.torpid.why', 'At {t}°, the water is {below}° below its active range ({range}). It cannot feed, swim, or divide, and burns only {cost}% of its normal upkeep until the water warms up.', { t: deg(m.warmth), below: belowRange(g, K, m.warmth), range, cost: Math.round(K.torporCost * 100) }) };
   } else if (E >= need && !m.mature) {
     // i18n: {at} a percentage of its lifespan, {age} that age in seconds
     st = { key: 'young', text: tr('mind.state.young', 'Growing up'), why: tr('mind.state.young.why', 'It has the energy to divide ({e} of {need}) but is too young: a cell divides only once it is {at}% through its lifespan ({age} s). It is full and has stopped feeding.', { e, need: needs, at: Math.round(K.mature * 100), age: Math.round(K.mature * g.lifespan) }) };
   } else if (E >= need) {
     // i18n: matter: what the Target row names when the target is matter, not a species
     st = m.siltNear
-      ? { key: 'divide', matter: tr('mind.target.silt', 'Silt'), text: tr('mind.state.divide', 'Dividing'), why: tr('mind.state.divide.why', 'Its energy ({e}) has reached the {need} it needs, and a grain of silt is in reach to build a child from.', { e, need: needs }) }
+      ? { key: 'divide', matter: tr('mind.target.silt', 'Silt'), text: tr('mind.state.divide', 'Dividing'), why: tr('mind.state.divide.why', 'It has enough energy ({e} of {need}) and a grain of silt within reach to build a new cell.', { e, need: needs }) }
       // i18n: {e} its energy and {need} the energy it divides at, to two decimals
       : { key: 'seeksilt', matter: tr('mind.target.silt-none', 'Silt, none in reach'), text: tr('mind.state.seeksilt', 'Ready to divide'), why: tr('mind.state.seeksilt.why', 'It has the energy to divide ({e} of {need}) but no grain of silt within reach to build a child from, so it waits. It is full and has stopped feeding.', { e, need: needs }) };
   } else if (m.gut >= 0.98 && m.siltNear) {
-    st = { key: 'dung', matter: tr('mind.target.silt', 'Silt'), text: tr('mind.state.dung', 'Dropping dung'), why: tr('mind.state.dung.why', 'Its gut is full of what it ate but could not digest; it drops it beside a grain of silt as dung, a husk for scavengers.') };
+    st = { key: 'dung', matter: tr('mind.target.silt', 'Silt'), text: tr('mind.state.dung', 'Dropping dung'), why: tr('mind.state.dung.why', 'Its gut is full of undigested food, which it drops beside a grain of silt as dung (a type of husk for scavengers).') };
   } else if (m.food && m.hungry) {
     const fk = m.food.kind;
     // i18n: {e} its energy and {need} the energy it divides at, to two decimals
-    if (fk === HUSK) st = { key: 'scavenge', matter: tr('mind.target.husk', 'Husk'), text: tr('mind.state.scavenge', 'Scavenging a husk'), why: tr('mind.state.scavenge.why', 'Hungry (energy {e} of the {need} it needs to divide), with a husk in reach to pick over.', { e, need: needs }) };
+    if (fk === HUSK) st = { key: 'scavenge', matter: tr('mind.target.husk', 'Husk'), text: tr('mind.state.scavenge', 'Scavenging a husk'), why: tr('mind.state.scavenge.why', 'Hungry (energy {e} of {need} needed to divide), with a husk within reach to eat.', { e, need: needs }) };
     else {
       const gq = genomeOf(fk);
       const plant = gq && gq.photo > 0.4;
@@ -238,26 +238,26 @@ export function interpretMind(m, g, kind, { K, genomeOf, ridden = false }) {
       const odds = { p, every, verb: plant ? 'bite' : 'kill', unfamiliar, attack };
       // i18n: {p}, {attack}, {strike} percentages; {every} seconds between tries, to a decimal
       st = plant
-        ? { key: 'graze', target: fk, odds, text: tr('mind.state.graze', 'Grazing on {sp}', { sp }), why: tr('mind.state.graze.why', 'Hungry (energy {e} of the {need} it needs to divide), with a {sp} cell in reach to crop. A bite lands about {p}% of the time, one try every {every} s.', { e, need: needs, sp, p: pct(p), every: every.toFixed(1) }) }
+        ? { key: 'graze', target: fk, odds, text: tr('mind.state.graze', 'Grazing on {sp}', { sp }), why: tr('mind.state.graze.why', 'Hungry (energy {e} of {need} needed to divide), with a {sp} cell within reach to graze on. Bites land about {p}% of the time, trying once every {every} s.', { e, need: needs, sp, p: pct(p), every: every.toFixed(1) }) }
         : attack < 0.5
           // i18n: {sp} is a species' name; {e} its energy and {need} the energy it divides at, to two decimals; {attack} and {strike} percentages
-          ? { key: 'rest', target: fk, odds, text: tr('mind.state.rest', 'Fed, letting {sp} pass', { sp }), why: tr('mind.state.rest.why', 'Well fed (energy {e} of the {need} it needs to divide): a fed hunter strikes only as often as it is short of food, now at about {attack}% of its chances, so {sp} in reach is mostly left alone. When it does strike, it kills about {strike}% of the time.', { e, need: needs, attack: pct(attack), sp, strike: pct(strike) }) }
+          ? { key: 'rest', target: fk, odds, text: tr('mind.state.rest', 'Fed, letting {sp} pass', { sp }), why: tr('mind.state.rest.why', 'Well fed (energy {e} of {need} needed to divide). Well-fed predators attack less often — currently taking about {attack}% of its chances, so nearby {sp} is mostly left alone. When it does strike, it kills about {strike}% of the time.', { e, need: needs, attack: pct(attack), sp, strike: pct(strike) }) }
           : { key: 'hunt', target: fk, odds, text: tr('mind.state.hunt', 'Hunting {sp}', { sp }), why: tr('mind.state.hunt.why', 'Hungry (energy {e} of the {need} it needs to divide), with {sp} in reach. {fed, select, part {Partly fed, it takes about {attack}% of its chances; a} other {A}} strike kills about {strike}% of the time, one try every {every} s{unfamiliar, select, yes {; it is used to other prey, so it often misses this one} other {}}{hidden, select, yes {; the producers around hide some of its prey} other {}}.', { e, need: needs, sp, fed: attack < 0.99 ? 'part' : 'hungry', attack: pct(attack), strike: pct(strike), every: every.toFixed(1), unfamiliar: unfamiliar ? 'yes' : 'no', hidden: hidden ? 'yes' : 'no' }) };
     }
   }
   const left = net < 0 ? E / -net : Infinity;
   if (!st && K.heat && m.x > 0.8) {
     // i18n: {t} its temperature, {opt} the temperature it prefers, {perf} a percentage
-    st = { key: 'scalding', text: tr('mind.state.scalding', 'Scalding'), why: tr('mind.state.scalding.why', 'At {t}° it is far above the {opt}° it prefers: it barely works ({perf}%) and may die of the heat any moment.', { t: deg(m.warmth), opt: deg(g.topt), perf: Math.round(m.perf * 100) }) };
+    st = { key: 'scalding', text: tr('mind.state.scalding', 'Scalding'), why: tr('mind.state.scalding.why', 'At {t}°, the water is far above its preferred {opt}°. It is functioning at only {perf}% and could die of heat stress at any moment.', { t: deg(m.warmth), opt: deg(g.topt), perf: Math.round(m.perf * 100) }) };
   }
   if (!st && left < 8) {
     // i18n: {left} seconds; {rate} energy a second, to three decimals
-    st = { key: 'starve', text: tr('mind.state.starve', 'Starving'), why: tr('mind.state.starve.why', 'Its energy ({e}) is nearly spent: about {left} s left at {rate}/s{hungry, select, yes {, with nothing it eats in reach} other {}}.', { e, left: Math.max(1, Math.round(left)), rate: (-net).toFixed(3), hungry: m.hungry ? 'yes' : 'no' }) };
+    st = { key: 'starve', text: tr('mind.state.starve', 'Starving'), why: tr('mind.state.starve.why', 'Almost out of energy ({e}): about {left} s left at {rate}/s{hungry, select, yes {, with no food within reach} other {}}.', { e, left: Math.max(1, Math.round(left)), rate: (-net).toFixed(3), hungry: m.hungry ? 'yes' : 'no' }) };
   }
   const chaser = others.filter((s) => s.flee > 0).sort((a, b) => b.flee - a.flee)[0];
   if (!st && chaser && share('flee') >= 0.15) {
     // i18n: {danger} a percentage, shown when the hunter is also one that could catch it
-    st = { key: 'flee', target: chaser.kind, text: tr('mind.state.flee', 'Fleeing {sp}', { sp }), why: tr('mind.state.flee.why-chased', '{sp} is a hunter, and this cell swims away from hunters near it. It swims harder the closer the hunter gets{known, select, yes {: about {danger}% of their strikes would land} other {}}.', { sp, known: threat && threat.kind === chaser.kind ? 'yes' : 'no', danger: threat ? pct(threat.danger) : 0 }) };
+    st = { key: 'flee', target: chaser.kind, text: tr('mind.state.flee', 'Fleeing {sp}', { sp }), why: tr('mind.state.flee.why-chased', '{sp} is a predator, so this cell swims away from nearby predators — faster the closer they get{known, select,yes { (about {danger}% of their strikes would land)}other {}}.', { sp, known: threat && threat.kind === chaser.kind ? 'yes' : 'no', danger: threat ? pct(threat.danger) : 0 }) };
   }
   // a producer does not swim away: its receptors' push from a grazer is avoidance (below)
   if (!st && threat && g.photo <= 0.4 && -threat.sig > 0.2 * total) {
@@ -280,15 +280,15 @@ export function interpretMind(m, g, kind, { K, genomeOf, ridden = false }) {
     const warmer = g.topt > m.warmth;
     // i18n: {t} its temperature, {opt} the temperature it prefers
     st = warmer
-      ? { key: 'seekwarm', text: tr('mind.state.seekwarm', 'Seeking warmth'), why: tr('mind.state.seekwarm.why', 'At {t}° it is colder than the {opt}° it prefers, so it swims up the warmth of the water around it.', { t: deg(m.warmth), opt: deg(g.topt) }) }
-      : { key: 'seekcool', text: tr('mind.state.seekcool', 'Seeking cooler water'), why: tr('mind.state.seekcool.why', 'At {t}° it is warmer than the {opt}° it prefers, so it swims down the warmth of the water around it.', { t: deg(m.warmth), opt: deg(g.topt) }) };
+      ? { key: 'seekwarm', text: tr('mind.state.seekwarm', 'Seeking warmth'), why: tr('mind.state.seekwarm.why', 'At {t}°, the water is colder than its preferred {opt}°, so it swims toward warmer water.', { t: deg(m.warmth), opt: deg(g.topt) }) }
+      : { key: 'seekcool', text: tr('mind.state.seekcool', 'Seeking cooler water'), why: tr('mind.state.seekcool.why', 'At {t}°, the water is warmer than its preferred {opt}°, so it swims toward cooler water.', { t: deg(m.warmth), opt: deg(g.topt) }) };
   }
   if (!st && share('light') >= 0.25) {
     const up = (g.phototaxis || 0) > 0;
     // i18n: {light} a percentage of full light
     st = up
-      ? { key: 'seeklight', text: tr('mind.state.seeklight', 'Following the light'), why: tr('mind.state.seeklight.why', "At {light}% light, it pushes itself up the light's slope toward the brightest water{producer, select, yes {, where it photosynthesizes best} other {, where producers bloom}}.", { light: pct(m.light), producer: g.photo > 0.4 ? 'yes' : 'no' }) }
-      : { key: 'shunlight', text: tr('mind.state.shunlight', 'Seeking shade'), why: tr('mind.state.shunlight.why', "At {light}% light, it pushes itself down the light's slope, away from the bright bands where producers bloom and their grazers and hunters gather.", { light: pct(m.light) }) };
+      ? { key: 'seeklight', text: tr('mind.state.seeklight', 'Following the light'), why: tr('mind.state.seeklight.why', "At {light}% light, it steers toward brighter water{producer, select,yes {, where it can photosynthesize faster}other {, where producers bloom}}.", { light: pct(m.light), producer: g.photo > 0.4 ? 'yes' : 'no' }) }
+      : { key: 'shunlight', text: tr('mind.state.shunlight', 'Seeking shade'), why: tr('mind.state.shunlight.why', "At {light}% light, it steers toward dimmer water, away from bright bands where producers, grazers, and predators gather.", { light: pct(m.light) }) };
   }
   if (!st && K.heat && (g.thermo || 0) > 0.2 && m.bonds > 0 && m.x < 0 && m.water < g.topt - 1) {
     // i18n: {rate} energy a second, to three decimals; {above} degrees warmer than the water; {water} the water's temperature
@@ -305,22 +305,22 @@ export function interpretMind(m, g, kind, { K, genomeOf, ridden = false }) {
   if (!st && g.photo > 0.4) {
     // i18n: {gain} and {upkeep} energy a second, to three decimals; {light} and {perf} percentages
     st = net >= 0
-      ? { key: 'bask', text: tr('mind.state.bask', 'Basking'), why: tr('mind.state.bask.why', 'Photosynthesizing: {gain}/s from {light}% light{warm, select, yes { in warm water that suits it ({perf}%)} other {}}, more than its {upkeep}/s upkeep.', { gain: m.photoGain.toFixed(3), light: pct(m.light), warm: K.heat && m.perf > 1.05 ? 'yes' : 'no', perf: pct(m.perf), upkeep: m.upkeep.toFixed(3) }) }
-      : { key: 'dark', text: tr('mind.state.dark', 'Waiting out the dark'), why: tr('mind.state.dark.why', 'Photosynthesizing {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}}: less than its {upkeep}/s upkeep, so it is living on its reserves.', { gain: m.photoGain.toFixed(3), light: pct(m.light), poor: m.nutr < 3 ? 'yes' : 'no', upkeep: m.upkeep.toFixed(3) }) };
+      ? { key: 'bask', text: tr('mind.state.bask', 'Basking'), why: tr('mind.state.bask.why', 'Photosynthesizing at {gain}/s from {light}% light{warm, select, yes { in comfortable water ({perf}% efficiency)} other {}}, exceeding its {upkeep}/s upkeep.', { gain: m.photoGain.toFixed(3), light: pct(m.light), warm: K.heat && m.perf > 1.05 ? 'yes' : 'no', perf: pct(m.perf), upkeep: m.upkeep.toFixed(3) }) }
+      : { key: 'dark', text: tr('mind.state.dark', 'Waiting out the dark'), why: tr('mind.state.dark.why', 'Photosynthesizing at only {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}} — below its {upkeep}/s upkeep, so it is draining its energy reserves.', { gain: m.photoGain.toFixed(3), light: pct(m.light), poor: m.nutr < 3 ? 'yes' : 'no', upkeep: m.upkeep.toFixed(3) }) };
   }
   if (!st) {
     const top = drives[0];
     const kinSig = species.find((s) => s.kin)?.sig || 0;
     const flowing = len(m.flow) > len(m.vel) && len(m.flow) > 0.05;
-    if (top && top.key === 'align') st = { key: 'school', text: tr('mind.state.school', 'Schooling'), why: tr('mind.state.school.why', 'Steering to match the heading of its own kind around it.') };
+    if (top && top.key === 'align') st = { key: 'school', text: tr('mind.state.school', 'Schooling'), why: tr('mind.state.school.why', 'Steering to match the direction of nearby cells of its own species.') };
     else if (top && top.key === 'bond') st = { key: 'body', text: tr('mind.state.body', 'Holding its body together'), why: tr('mind.state.body.why', 'Its bonds are the strongest pull on it: the body keeps its shape.') };
-    else if (top && top.key === 'kin') st = kinSig >= 0 ? { key: 'gather', text: tr('mind.state.gather', 'Gathering with its kind'), why: tr('mind.state.gather.why', 'Drawn toward cells of its own species.') } : { key: 'spread', text: tr('mind.state.spread', 'Spreading from its kind'), why: tr('mind.state.spread.why', 'Its own species repels it, so it keeps its distance.') };
+    else if (top && top.key === 'kin') st = kinSig >= 0 ? { key: 'gather', text: tr('mind.state.gather', 'Gathering with kin'), why: tr('mind.state.gather.why', 'Drawn toward cells of its own species.') } : { key: 'spread', text: tr('mind.state.spread', 'Spreading out'), why: tr('mind.state.spread.why', 'Its own species repels it, so it keeps its distance.') };
     else if (top && top.key === 'space') st = { key: 'jostle', text: tr('mind.state.jostle', 'Jostled in a crowd'), why: tr('mind.state.jostle.why', "Packed in tight: the strongest push on it is other cells' personal space.") };
     else if (top && top.key === 'stone') st = { key: 'blocked', text: tr('mind.state.blocked', 'Pressed against stone'), why: tr('mind.state.blocked.why', 'It is being pushed around a stone grain.') };
-    else if (flowing) st = { key: 'drift', text: tr('mind.state.drift', 'Drifting on the current'), why: tr('mind.state.drift.why', 'Nothing nearby pulls on it much; the current carries it.') };
+    else if (flowing) st = { key: 'drift', text: tr('mind.state.drift', 'Drifting on the current'), why: tr('mind.state.drift.why', 'Nothing nearby is strongly pulling on it, so it drifts with the current.') };
     // i18n: {e} its energy and {need} the energy it divides at, to two decimals
-    else if (top && top.key === 'swim') st = { key: 'cruise', text: tr('mind.state.cruise', 'Cruising'), why: m.hungry ? tr('mind.state.cruise.why-hungry', 'Hungry (energy {e} of the {need} it needs to divide) but nothing it eats is near, so it swims on.', { e, need: needs }) : tr('mind.state.cruise.why', 'Swimming on, with nothing nearby pulling on it much.') };
-    else st = { key: 'idle', text: tr('mind.state.idle', 'Idling'), why: m.hungry ? tr('mind.state.idle.why-hungry', 'Hungry (energy {e} of the {need} it needs to divide), but nothing it eats is in sight.', { e, need: needs }) : tr('mind.state.idle.why', 'Nothing nearby pulls on it much.') };
+    else if (top && top.key === 'swim') st = { key: 'cruise', text: tr('mind.state.cruise', 'Cruising'), why: m.hungry ? tr('mind.state.cruise.why-hungry', 'Hungry (energy {e} of {need} needed to divide), but no food is nearby, so it keeps swimming.', { e, need: needs }) : tr('mind.state.cruise.why', 'Swimming forward with no strong pulls from nearby cells.') };
+    else st = { key: 'idle', text: tr('mind.state.idle', 'Idling'), why: m.hungry ? tr('mind.state.idle.why-hungry', 'Hungry (energy {e} of {need} needed to divide), with no food in range.', { e, need: needs }) : tr('mind.state.idle.why', 'No strong pulls from anything nearby.') };
   }
 
   // indicator lamps: always the same set, lit or dark, each with its particulars as a hint
@@ -332,15 +332,15 @@ export function interpretMind(m, g, kind, { K, genomeOf, ridden = false }) {
   // and {need} the energy it divides at (both to two decimals); percentages are whole numbers
   const flags = [
     // i18n: {e} its energy and {need} the energy it divides at, to two decimals
-    { key: 'hungry', label: tr('mind.lamp.hungry', 'Hungry'), on: m.hungry, hint: m.hungry ? tr('mind.lamp.hungry.on', 'Hungry: energy {e} of the {need} it needs to divide. It is drawn to food and eats what comes in reach.', { e, need: needs }) : (g.photo > 0.4 && m.eatEff <= 0.1 ? tr('mind.lamp.hungry.light', 'Lives on light alone: too committed to photosynthesis to eat.') : tr('mind.lamp.hungry.off', 'Not hungry: energy {e} of the {need} it needs to divide.', { e, need: needs })) },
+    { key: 'hungry', label: tr('mind.lamp.hungry', 'Hungry'), on: m.hungry, hint: m.hungry ? tr('mind.lamp.hungry.on', 'Hungry (energy {e} of {need} needed to divide). Drawn toward food and eats anything within reach.', { e, need: needs }) : (g.photo > 0.4 && m.eatEff <= 0.1 ? tr('mind.lamp.hungry.light', 'Lives on light alone: too committed to photosynthesis to eat.') : tr('mind.lamp.hungry.off', 'Not hungry (energy {e} of {need} needed to divide).', { e, need: needs })) },
     // i18n: {age} seconds; {own} the energy it divides at for itself, to two decimals
-    { key: 'full', label: tr('mind.lamp.full', 'Ready to divide'), on: E >= need && m.mature && !m.cyst, hint: E >= need ? (m.mature ? tr('mind.lamp.full.on', 'Has the energy to divide; {silt, select, yes {a grain of silt is in reach.} other {needs a grain of silt within reach to build a child from.}}', { silt: m.siltNear ? 'yes' : 'no' }) : tr('mind.lamp.full.young', 'Has the energy, but divides only once {age} s old.', { age: Math.round(K.mature * g.lifespan) })) : tr('mind.lamp.full.off', "Divides at {need} energy: its own {own} and its child's body.", { need: needs, own: g.reproE.toFixed(2) }) },
+    { key: 'full', label: tr('mind.lamp.full', 'Ready to divide'), on: E >= need && m.mature && !m.cyst, hint: E >= need ? (m.mature ? tr('mind.lamp.full.on', 'Has the energy to divide; {silt, select, yes {a grain of silt is in reach.} other {needs a grain of silt within reach to build a child from.}}', { silt: m.siltNear ? 'yes' : 'no' }) : tr('mind.lamp.full.young', 'Has enough energy, but cannot divide until it is {age} s old.', { age: Math.round(K.mature * g.lifespan) })) : tr('mind.lamp.full.off', "Divides at {need} energy: its own {own} and its child's body.", { need: needs, own: g.reproE.toFixed(2) }) },
     { key: 'threat', label: tr('mind.lamp.threat', 'Predator in reach'), on: !!threat, target: threat ? threat.kind : null, hint: threat ? tr('mind.lamp.threat.on', '{sp}, within reach, hunts cells like this one: about {danger}% of their strikes would land.', { sp, danger: pct(threat.danger) }) : tr('mind.lamp.threat.off', 'Nothing within reach has learned to catch cells like this one.') },
     // i18n: {left} seconds
     { key: 'low', label: tr('mind.lamp.low', 'Energy running out'), on: left < 30, hint: left < 30 ? tr('mind.lamp.low.on', 'About {left} s of energy left without {producer, select, yes {more light} other {a meal}}.', { left: low, producer: g.photo > 0.4 ? 'yes' : 'no' }) : tr('mind.lamp.low.off', 'Energy reserves are not running out.') },
     { key: 'lean', label: tr('mind.lamp.lean', 'Saving energy'), on: lean < 0.8, hint: tr('mind.lamp.lean.hint', 'A cell low on energy slows its metabolism: this one burns {lean}% of its full upkeep.', { lean: pct(lean) }) },
     // i18n: {n} cells of its own kind around it; {extra} a percentage
-    { key: 'crowd', label: tr('mind.lamp.crowd', 'Crowded by kin'), on: m.kinCost > 1.01, hint: m.kinCost > 1.01 ? tr('mind.lamp.crowd.on', 'Packed among {n} of its own kind: upkeep +{extra}%.', { n: Math.round(m.kinN), extra: pct(m.kinCost - 1) }) : tr('mind.lamp.crowd.off', 'Fewer than {n} of its own kind around (bond partners aside): no crowding cost.', { n: K.kinFree + 1 }) },
+    { key: 'crowd', label: tr('mind.lamp.crowd', 'Crowded by kin'), on: m.kinCost > 1.01, hint: m.kinCost > 1.01 ? tr('mind.lamp.crowd.on', 'Crowded by {n} cells of its own species: upkeep +{extra}%.', { n: Math.round(m.kinN), extra: pct(m.kinCost - 1) }) : tr('mind.lamp.crowd.off', 'Fewer than {n} nearby cells of its own species (excluding bond partners): no crowding penalty.', { n: K.kinFree + 1 }) },
     // i18n: {among}: what hides it (stone, producers or both); {hid} a percentage
     { key: 'shelter', label: tr('mind.lamp.shelter', 'Sheltered'), on: hid >= 0.05, hint: hid >= 0.05 ? tr('mind.lamp.shelter.on', '{among, select, both {Among stone and producers} stone {Among stone} other {Hidden among producers}}: attacks on it miss about {hid}% of the time.', { among: shelter > 0 && meadow > 0 ? 'both' : shelter > 0 ? 'stone' : 'producers', hid: pct(hid) }) : g.photo <= 0.4 ? tr('mind.lamp.shelter.off', 'No stone or producers nearby to hide among.') : tr('mind.lamp.shelter.off-producer', 'No stone nearby to hide among.') },
   ];
@@ -349,7 +349,7 @@ export function interpretMind(m, g, kind, { K, genomeOf, ridden = false }) {
     const cold = m.x < -0.3, hot = m.x > 0.3;
     // i18n: {t} its temperature, {range} its preferred range (20° ± 5°), {perf} how well it works there (a percentage)
     flags.push({ key: 'thermal', tone: cold ? 'cold' : hot ? 'hot' : '', label: cold ? tr('mind.lamp.cold', 'Too cold') : hot ? tr('mind.lamp.hot', 'Too hot') : tr('mind.lamp.comfortable', 'Comfortable'), on: cold || hot,
-      hint: tr('mind.lamp.thermal.hint', '{t}°, it prefers {range}: {state, select, cold {{perf}% of its best{torpid, select, yes {; torpid} other {}}.} hot {{perf}% of its best{scald, select, yes {; it may scald} other {}}.} other {comfortable.}}', { t: deg(m.warmth), range, state: cold ? 'cold' : hot ? 'hot' : 'fine', perf: pct(m.perf), torpid: m.torpid ? 'yes' : 'no', scald: m.x > 0.8 ? 'yes' : 'no' }) });
+      hint: tr('mind.lamp.thermal.hint', 'Water is {t}° (prefers {range}): {state, select, cold {{perf}% efficiency{torpid, select, yes {; torpid} other {}}.} hot {{perf}% efficiency{scald, select, yes {; at risk of scalding} other {}}.} other {comfortable.}}', { t: deg(m.warmth), range, state: cold ? 'cold' : hot ? 'hot' : 'fine', perf: pct(m.perf), torpid: m.torpid ? 'yes' : 'no', scald: m.x > 0.8 ? 'yes' : 'no' }) });
   }
   // asleep, none of the awake cell's states hold (nothing can catch a cyst)
   if (m.cyst) for (const f of flags) if (f.key !== 'thermal') { f.on = false; if (f.key === 'threat') f.hint = tr('mind.lamp.threat.cyst', 'Nothing can catch a cyst.'); }

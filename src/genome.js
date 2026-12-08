@@ -260,8 +260,8 @@ export function hasTails(g, K = DEFAULT_K) {
 /** The growth plan in words, e.g. "forking every 3 cells at 40°, 2 orders deep, curling 5°". */
 export function describeGrowth(plan, g, K = DEFAULT_K) {
   // i18n: how a many-celled species grows (the specimen panel's Growth): a packed body, its tails up to {n} cells long
-  if (!plan) return g && hasTails(g, K) ? tr('genome.growth.tails', 'a body that packs as it meets, budding tails of up to {n, plural, one {# cell} other {# cells}}', { n: 3 + Math.floor(g.tail[1] * (K.tailMax - 3)) })
-    : tr('genome.growth.packed', 'a body that packs as it meets');
+  if (!plan) return g && hasTails(g, K) ? tr('genome.growth.tails', 'packed body that grows tails up to {n, plural, one {# cell} other {# cells}} long', { n: 3 + Math.floor(g.tail[1] * (K.tailMax - 3)) })
+    : tr('genome.growth.packed', 'packed body (cells tile together as they divide)');
   const deg = (a) => Math.round(Math.abs(a) * 57.3);
   // (curl: whether, and which way, its branches bend as they grow, by curlDeg degrees)
   const curl = Math.abs(plan.curl) > 0.05 ? (plan.pattern === 'zigzag' ? 'zigzag' : 'curl') : 'none', curlDeg = deg(plan.curl);

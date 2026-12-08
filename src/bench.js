@@ -82,7 +82,7 @@ export function createBench({ hand, pick, reach, size, onToggle, pip }) {
     </div>`;
   held.innerHTML = `<kbd id="held-k"></kbd><b id="held-n"></b><span class="held-reach"><button type="button" class="ghost" data-d="-1" aria-label="${tr('bench.held.less.aria', 'Less reach')}"><svg><use href="#i-minus"/></svg></button><b id="held-r" translate="no"></b>`
     + `<button type="button" class="ghost" data-d="1" aria-label="${tr('bench.held.more.aria', 'More reach')}"><svg><use href="#i-plus"/></svg></button></span>${modes('held')}`
-    + `<button type="button" class="ghost" id="held-down" aria-label="${tr('bench.held.down.aria', 'Put the tool down')}" data-hint="${tr('bench.held.down.hint', 'Put it down · Esc')}"><svg><use href="#i-close"/></svg></button><div class="strip flat" id="held-strip"></div>`;
+    + `<button type="button" class="ghost" id="held-down" aria-label="${tr('bench.held.down.aria', 'Deselect tool')}" data-hint="${tr('bench.held.down.hint', 'Deselect · Esc')}"><svg><use href="#i-close"/></svg></button><div class="strip flat" id="held-strip"></div>`;
   const slider = $('reach'), strip = $('pip-strip'), hstrip = $('held-strip');
   [strip, hstrip, drawer.querySelector('.tiles')].forEach(fadeEdges);
 
@@ -130,7 +130,7 @@ export function createBench({ hand, pick, reach, size, onToggle, pip }) {
       b.setAttribute('aria-checked', String(on));
     }
     // i18n: what is in hand, beside the Bench's Tools heading: {tool} a tool's name, then a note in small type
-    $('bench-held').innerHTML = up ? tr('bench.in-hand', '{tool} selected<note> · Esc puts it down</note>', { tool: t.name, note: (c) => `<i class="bench-esc">${[].concat(c).join('')}</i>` })
+    $('bench-held').innerHTML = up ? tr('bench.in-hand', '{tool} selected<note> · Esc to deselect</note>', { tool: t.name, note: (c) => `<i class="bench-esc">${[].concat(c).join('')}</i>` })
       : t.id === 'loupe' ? tr('bench.in-hand.loupe', 'Loupe selected') : tr('bench.in-hand.none', 'Panning');
     // i18n: the hint for the tool in hand, under the Bench's tiles: {tool} its name, {hint} what it does
     $('bench-hint').innerHTML = tr('bench.hint', '<b>{tool}</b> · {hint}', { tool: t.name, hint: (coarse && t.touch) || t.hint });

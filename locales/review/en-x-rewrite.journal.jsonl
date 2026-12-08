@@ -5798,3 +5798,463 @@
 {"t":"2026-12-08T02:07:39.845Z","id":"notes.rain.drops","text":"{n} RAINDROPS NEARBY IN 30 S","status":"draft","by":"first-pass"}
 {"t":"2026-12-08T02:07:39.845Z","id":"notes.barren.unsettled","text":"NO LIFE HAS SPREAD HERE YET","status":"draft","by":"first-pass"}
 {"t":"2026-12-08T02:07:39.845Z","id":"notes.barren.main","text":"OF THE VIEW NEARLY EMPTY","status":"draft","by":"first-pass"}
+{"t":"2026-12-08T02:37:25.066Z","id":"rail.brand.aria","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:40:54.669Z","id":"rail.brand.hint","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:40:59.129Z","id":"stage.compiling","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:41:01.171Z","id":"dock.gm-open.aria","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:41:02.267Z","id":"dock.gm-open.hint","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:41:03.143Z","id":"dock.menu-label","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:48:54.622Z","id":"settings.perf","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:48:55.686Z","id":"gamemenu.panel.aria","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:49:02.663Z","id":"bench.held.aria","text":"Active tool","status":"done","by":"editor"}
+{"t":"2026-12-08T02:49:07.716Z","id":"intro.fs.aria","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:49:09.765Z","id":"intro.fs.hint","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:49:21.230Z","id":"intro.tagline","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:49:22.385Z","id":"menu.continue","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:51:29.380Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops can still run it with fewer particles and at a lower frame rate, though quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:51:38.024Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops can still run it with fewer particles and at a lower frame rate, though quality may degrade as the device heats up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:51:40.829Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops can still run it with fewer particles and at a lower frame rate, though quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:52:08.024Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops can still run itwith fewer particles and at a lower frame rate, though quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:52:09.713Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops cwith fewer particles and at a lower frame rate, though quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:52:10.181Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops with fewer particles and at a lower frame rate, though quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:52:20.270Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, though quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:52:27.307Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, and quality may degrade as the device warms up.","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:52:46.062Z","id":"intro.gpu-note","text":"Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, and quality may degrade as the device warms up.","status":"done","by":"editor"}
+{"t":"2026-12-08T02:52:47.879Z","id":"intro.reports","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:52:48.988Z","id":"intro.reports-info.aria","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:53:29.637Z","id":"nogpu.about.li1","text":"Food webs of producers, grazers, predators, and scavengers, evolving as you watch","status":"done","by":"editor"}
+{"t":"2026-12-08T02:53:30.558Z","id":"intro.fs.aria-exit","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:53:31.037Z","id":"intro.fs.hint-exit","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T02:53:45.656Z","id":"err.no-adapter.detail","text":"WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings.","status":"done","by":"editor"}
+{"t":"2026-12-08T02:54:10.691Z","id":"err.device-lost.detail","text":"{why} The running simulation was lost. Reload the page to start a new world.","status":"done","by":"editor"}
+{"t":"2026-12-08T02:56:43.793Z","id":"log.era","text":"A new era: <b>{name}</b> · {dir, select,rises {light rises}dims {light dims}other {light holds}} to {light}%{water, select,warms { · water warms to {temp}°}cools { · water cools to {temp}°}holds { · water holds at {temp}°}other {}}{level, select,rises { · water rises over the islands}stays { · water stays low ({bare}% dry land)}falls { · water falls ({bare}% dry land)}other {}} · currents shift","status":"done","by":"editor"}
+{"t":"2026-12-08T02:57:25.727Z","id":"log.drought-rain","text":"<b>Rain</b>: cold rain refills the pool, and dormant cysts n the mud wake up","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:57:26.220Z","id":"log.drought-rain","text":"<b>Rain</b>: cold rain refills the pool, and dormant cysts in the mud wake up","status":"draft","by":"editor"}
+{"t":"2026-12-08T02:57:29.575Z","id":"log.drought-rain","text":"<b>Rain</b>: cold rain refills the pool, and dormant cysts in the mud wake up","status":"done","by":"editor"}
+{"t":"2026-12-08T02:57:52.244Z","id":"log.storm","text":"<b>A storm</b>: cold rain ripples the surface, rough currents stir the pool, and the light dims","status":"done","by":"editor"}
+{"t":"2026-12-08T02:58:09.052Z","id":"log.frost","text":"<b>A frost</b>: temperatures drop and the water chills toward freezing","status":"done","by":"editor"}
+{"t":"2026-12-08T03:00:27.839Z","id":"intro.compiling-n","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:03.569Z","id":"files.where-media","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:05.512Z","id":"files.where-downloads","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:06.320Z","id":"files.where-documents","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:08.215Z","id":"files.where-desktop","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:08.890Z","id":"files.where-home","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:10.991Z","id":"files.row","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:01:28.963Z","id":"files.none","text":"No .tidemote files found in Downloads, Documents, Desktop, your home folder, or on a memory card. Copy a file into one of those locations, or open it in Desktop Mode.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:01:38.355Z","id":"flash.installed","text":"Tidemote is installed — open it from its app icon","status":"done","by":"editor"}
+{"t":"2026-12-08T03:01:54.298Z","id":"flash.installed","text":"Tidemote is installed","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:01:55.458Z","id":"flash.installed","text":"Tidemote is installed","status":"done","by":"editor"}
+{"t":"2026-12-08T03:03:18.071Z","id":"worlds.err.mismatch","text":"This world file does not match its version number.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:03:35.386Z","id":"worlds.err.too-big","text":"This world’s {n, plural, other {# particles}} exceed what this GPU can hold.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:03:52.957Z","id":"log.top","text":"{name} is now the most populous species · {n, plural, other {# cells}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:04:33.583Z","id":"flash.ride-cyst","text":"Dormant cyst · it will move when it wakes","status":"done","by":"editor"}
+{"t":"2026-12-08T03:07:50.715Z","id":"story.died-husk","text":"Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its body is now a husk..","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:07:58.651Z","id":"story.died-husk","text":"Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its body is now a husk..","status":"done","by":"editor"}
+{"t":"2026-12-08T03:08:37.757Z","id":"story.died-body-lives","text":"Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its organism lives on — now watching another cell in the body.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:08:47.901Z","id":"story.eaten-body-lives","text":"Was eaten. Its organism lives on — now watching another cell in the body.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:08:54.452Z","id":"story.body-lives","text":"{was} Its organism lives on — now watching another cell in the body.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:09:28.365Z","id":"story.lost-built","text":"Used by a nearby cell to build offspring. Lost track.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:09:34.933Z","id":"story.organism-gone","text":"The entire organism died.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:09:45.119Z","id":"flash.card-drawing","text":"Drawing species card…","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:09:55.963Z","id":"flash.card-drawing","text":"Drawing species card…","status":"done","by":"editor"}
+{"t":"2026-12-08T03:10:02.594Z","id":"flash.card-failed","text":"Could not drawspecies card","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:10:03.525Z","id":"flash.card-failed","text":"Could not draw species card","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:10:09.194Z","id":"flash.card-failed","text":"Could not draw species card","status":"done","by":"editor"}
+{"t":"2026-12-08T03:10:23.348Z","id":"flash.card-kept","text":"Saved {name} to the cabinet","status":"done","by":"editor"}
+{"t":"2026-12-08T03:10:24.333Z","id":"settings.display.fullscreen","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:25.211Z","id":"settings.display.prompts","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:26.040Z","id":"settings.display.hdr-peak","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:26.604Z","id":"settings.display.color","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:27.020Z","id":"settings.display.hdr","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:27.660Z","id":"settings.display.wide","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:28.619Z","id":"settings.display.wide-vivid","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:10:30.103Z","id":"settings.display.hdr-peak-x","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:14:36.645Z","id":"settings.display.hdr-calibrate","text":"Set the slider to the lowest value where the inner gray disk is still visible in the outer white circle","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:14:59.143Z","id":"settings.display.hdr-calibrate","text":"Set the slider to the lowest value where the inner gray disk is still barely visible in the outer white circle","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:15:11.062Z","id":"settings.display.hdr-calibrate","text":"Set the slider to the lowest value where the inner gray disk is still barely visible in the outer white circle","status":"done","by":"editor"}
+{"t":"2026-12-08T03:15:18.881Z","id":"settings.display.hdr-calibrate-idle","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:23.991Z","id":"settings.audio.volume","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:37.972Z","id":"settings.perf.sim-bound","text":"The simulation itself is limiting the frame rate. Simulating {n, plural, other {# particles}} takes most of each frame, so lowering visual quality won't help. Starting a new world with fewer particles will run more smoothly. <new>Start a new world</new>","status":"done","by":"editor"}
+{"t":"2026-12-08T03:15:38.813Z","id":"settings.perf.new-world","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:39.631Z","id":"settings.perf.privacy","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:40.201Z","id":"settings.perf.reports","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:42.600Z","id":"settings.keys-note","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:43.442Z","id":"readout.why-stutters","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:15:56.192Z","id":"readout.why-external","text":"stutters from other apps","status":"done","by":"editor"}
+{"t":"2026-12-08T03:16:33.323Z","id":"dock.adapt.open","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:16:37.359Z","id":"worlds.ask-unsubscribe","text":"Unsubscribe from this world?","status":"done","by":"editor"}
+{"t":"2026-12-08T03:16:40.496Z","id":"worlds.ask-update","text":"Update this world on the Steam Workshop?","status":"done","by":"editor"}
+{"t":"2026-12-08T03:16:42.661Z","id":"worlds.ask-share","text":"Share this world publicly on the Steam Workshop?","status":"done","by":"editor"}
+{"t":"2026-12-08T03:16:46.768Z","id":"worlds.on-steam.hint","text":"View on the Steam Workshop","status":"done","by":"editor"}
+{"t":"2026-12-08T03:16:48.855Z","id":"worlds.share.hint-update","text":"Update this world on the Steam Workshop","status":"done","by":"editor"}
+{"t":"2026-12-08T03:16:58.852Z","id":"worlds.reading","text":"Loading saved worlds…","status":"done","by":"editor"}
+{"t":"2026-12-08T03:17:06.429Z","id":"files.reading","text":"Searching for saved world files…","status":"done","by":"editor"}
+{"t":"2026-12-08T03:17:10.684Z","id":"files.where-looked","text":"Searched Downloads, Documents, Desktop, your home folder, and memory cards.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:18:05.375Z","id":"settings.about.privacy","text":"{app, select,desktop {Everything runs locally on this computer — no account, no analytics, and no tracking. Saved worlds are stored as files on this computer and synced to Steam Cloud if connected.}other {Everything runs locally on this device — no account, no analytics, and no tracking. Saved worlds stay in this browser unless you download them.}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:18:41.300Z","id":"settings.about.reports","text":"The only exception is error reports. When something goes wrong, Tidemote sends the error details, browser, graphics card, and world settings to the developer via Sentry so bugs can be fixed. It never sends your saved worlds or personal information. Error reports are optional and on by default. {state, select,on {You can turn them off in Settings → Performance → Error reports, or on the opening screen.}other {They are currently off. You can turn them back on in Settings → Performance → Error reports.}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:18:42.946Z","id":"settings.about.desktop","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:18:59.480Z","id":"settings.about.desktop-p","text":"Tidemote is also available as a desktop app, which runs best on a computer with a dedicated graphics card.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:19:22.635Z","id":"gamemenu.install-how","text":"Tap Share <share></share>, then Add to Home Screen. You can then open Tidemote full screen from its icon, even offline.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:19:46.131Z","id":"gamemenu.install-saves","text":"The installed app stores its saved worlds separately from this browser. To transfer a world, download it from Save and load, then open the file in the app.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:19:48.309Z","id":"settings.worlds.kept-browser","text":"Saved in this browser.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:19:50.276Z","id":"settings.worlds.kept-cloud","text":"Saved on this computer and synced to Steam Cloud.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:19:51.249Z","id":"settings.worlds.kept-computer","text":"Saved on this computer.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:19:52.455Z","id":"gamemenu.auto-measured","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:19:58.986Z","id":"gamemenu.new-note","text":"Starting a new world will replace the current one.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:20:02.866Z","id":"gamemenu.new-save-first","text":"Save current world first","status":"done","by":"editor"}
+{"t":"2026-12-08T03:20:03.749Z","id":"gamemenu.new-saving","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:05.465Z","id":"gamemenu.new-begin","text":"Start a new world","status":"done","by":"editor"}
+{"t":"2026-12-08T03:20:08.790Z","id":"gamemenu.quitting-save","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:09.338Z","id":"gamemenu.quitting","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:10.422Z","id":"gamemenu.quit","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:32.087Z","id":"gamemenu.quit-ask","text":"Save this world before quitting? It will be kept as your last session so you can continue where you left off.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:20:32.927Z","id":"gamemenu.quit-cancel","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:34.137Z","id":"gamemenu.quit-without","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:34.711Z","id":"gamemenu.quit-save","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:39.347Z","id":"gamemenu.list","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:40.114Z","id":"gamemenu.back","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:40.805Z","id":"key.esc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:41.642Z","id":"gamemenu.save","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:42.126Z","id":"gamemenu.load","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:42.818Z","id":"gamemenu.new","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:45.000Z","id":"gamemenu.events","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:46.336Z","id":"gamemenu.settings","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:46.780Z","id":"gamemenu.controls","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:47.185Z","id":"gamemenu.about","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:47.619Z","id":"gamemenu.install","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:48.269Z","id":"gamemenu.worlds-title","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:48.703Z","id":"gamemenu.files-title","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:49.239Z","id":"gamemenu.new-title","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:49.813Z","id":"gamemenu.events-title","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:50.300Z","id":"gamemenu.about-title","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:50.815Z","id":"gamemenu.install-title","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:20:56.580Z","id":"gamemenu.close","text":"Close menu","status":"done","by":"editor"}
+{"t":"2026-12-08T03:20:58.014Z","id":"gamemenu.world","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:01.421Z","id":"gamemenu.back-list","text":"Back to menu","status":"done","by":"editor"}
+{"t":"2026-12-08T03:21:03.663Z","id":"worlds.last-name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:11.001Z","id":"settings.perf.profile-prompt","text":"Copy performance profile:","status":"done","by":"editor"}
+{"t":"2026-12-08T03:21:20.024Z","id":"flash.cards-kept","text":"{n, plural,one {Saved # card to the cabinet}other {Saved # cards to the cabinet}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:21:21.111Z","id":"prompts.xbox","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:21.730Z","id":"prompts.ps","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:22.325Z","id":"prompts.switch","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:22.838Z","id":"prompts.deck","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:25.595Z","id":"flash.pipette-dispense","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:26.293Z","id":"flash.pipette-load","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:28.385Z","id":"rose.tools","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:28.906Z","id":"rose.view","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:29.633Z","id":"rose.map-light","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:30.104Z","id":"rose.map-heat","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:30.727Z","id":"rose.map-tide","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:31.302Z","id":"rose.currents","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:31.845Z","id":"rose.trails","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:32.250Z","id":"rose.glow","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:32.699Z","id":"rose.look","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:33.099Z","id":"rose.film","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:33.675Z","id":"legend.select","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:34.049Z","id":"legend.back","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:34.429Z","id":"legend.ride","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:34.778Z","id":"legend.panel","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:35.316Z","id":"legend.tools","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:35.830Z","id":"legend.view","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:36.284Z","id":"legend.menu","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:36.660Z","id":"legend.lab","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:36.945Z","id":"legend.bench","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:37.211Z","id":"legend.last-tool","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:37.466Z","id":"legend.hold","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:37.888Z","id":"legend.use","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:38.198Z","id":"legend.down","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:38.514Z","id":"legend.reach","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:38.896Z","id":"legend.load","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:39.183Z","id":"legend.dispense","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:39.486Z","id":"legend.to-load","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:39.895Z","id":"legend.to-dispense","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:40.482Z","id":"legend.steer","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:40.746Z","id":"legend.hop","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:43.561Z","id":"legend.off","text":"Stop riding","status":"done","by":"editor"}
+{"t":"2026-12-08T03:21:44.264Z","id":"legend.choose","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:44.939Z","id":"legend.tabs","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:45.367Z","id":"legend.zoom","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:45.722Z","id":"legend.adjust","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:46.138Z","id":"legend.top-bar","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:46.479Z","id":"legend.bottom-bar","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:46.719Z","id":"legend.world","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:47.058Z","id":"legend.close","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:47.415Z","id":"legend.done","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:47.684Z","id":"legend.hint","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:21:55.371Z","id":"menu.no-saves","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:22:30.333Z","id":"menu.file.hint","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:22:31.256Z","id":"menu.back-saves","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:22:37.521Z","id":"menu.continue.hint","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:23:27.749Z","id":"rail.heat.cause-storm","text":"cold storm rain, (lingers a few minutes after the storm ends)","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:23:31.595Z","id":"rail.heat.cause-storm","text":"cold storm rain, lingers a few minutes after the storm ends)","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:23:33.710Z","id":"rail.heat.cause-storm","text":"cold storm rain, lingering a few minutes after the storm ends)","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:23:37.635Z","id":"rail.heat.cause-storm","text":"cold storm rain, lingering a few minutes after the storm ends","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:24:23.013Z","id":"rail.heat.cause-storm","text":"cold storm rain","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:24:27.733Z","id":"rail.heat.cause-storm","text":"cold storm rain","status":"done","by":"editor"}
+{"t":"2026-12-08T03:24:34.608Z","id":"rail.heat.cause-drought","text":"warm, dry drought weather","status":"done","by":"editor"}
+{"t":"2026-12-08T03:24:38.448Z","id":"rail.heat.cause-drought-rain","text":"cold rain ending the drought","status":"done","by":"editor"}
+{"t":"2026-12-08T03:24:42.045Z","id":"rail.heat.cause-frost","text":"the frost chilling the water toward freezing","status":"done","by":"editor"}
+{"t":"2026-12-08T03:25:25.276Z","id":"rail.heat.off","text":"The water is {deg}° {dir, select, warmer {warmer} other {colder}} than normal for this era due to {because}.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:26:55.889Z","id":"hand.doing.touch-over","text":"Press to dip the rod into the water","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:27:02.870Z","id":"hand.doing.touch-over","text":"Press to dip the rod into the water","status":"done","by":"editor"}
+{"t":"2026-12-08T03:27:08.340Z","id":"hand.doing.touch-in","text":null,"status":"draft","by":"editor"}
+{"t":"2026-12-08T03:27:11.003Z","id":"hand.doing.touch-in","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:27:20.123Z","id":"hand.doing.drawing-up","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:27:47.107Z","id":"hand.doing.load","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:28:39.364Z","id":"hand.doing.full","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:28:49.123Z","id":"hand.doing.dispense","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:28:59.148Z","id":"caption.reason.bodies-note","text":"Multicellular bodies gather","status":"done","by":"editor"}
+{"t":"2026-12-08T03:29:37.439Z","id":"caption.drought.rain-sub","text":"The water returns and dormant cysts wake up","status":"done","by":"editor"}
+{"t":"2026-12-08T03:29:43.504Z","id":"flash.film-unsupported","text":"This browser does not support video recording","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:08.212Z","id":"err.stopped.detail","text":"Something went wrong while running the simulation: {why}. It stopped at {time} of simulated time.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:12.006Z","id":"err.go-on","text":"Try to continue","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:18.656Z","id":"err.saved","text":"Saved — you can load it from the menu","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:27.825Z","id":"linked.portrait.compile","text":"Preparing portrait renderer","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:30.051Z","id":"linked.portrait.draw","text":"Drawing portrait","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:37.601Z","id":"bench.held.down.aria","text":"Deselect tool","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:40.507Z","id":"bench.held.down.hint","text":"Deselect · Esc","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:56.490Z","id":"bench.in-hand","text":"{tool} selected<note> · Esc to deselect</note>","status":"done","by":"editor"}
+{"t":"2026-12-08T03:30:59.297Z","id":"spec.bond.wall","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:00.085Z","id":"spec.bond.bridge","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:00.897Z","id":"spec.bond.thread","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:01.523Z","id":"spec.bond.pad","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:02.229Z","id":"spec.bond.hypha","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:02.855Z","id":"spec.bond.stalk","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:03.655Z","id":"spec.bond.net","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:04.624Z","id":"spec.bond.jelly","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:31:31.013Z","id":"spec.act.save.hint","text":"Save this species card to the cabinet so you can cit in any world","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:31:32.548Z","id":"spec.act.save.hint","text":"Save this species card to the cabinet so you can carry it in any world","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:31:34.797Z","id":"spec.act.save.hint","text":"Save this species card to the cabinet so you can carry it to any world","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:31:46.398Z","id":"spec.act.save.hint","text":"Save this species card to the cabinet so you can carry it to any world","status":"done","by":"editor"}
+{"t":"2026-12-08T03:32:24.398Z","id":"spec.cell.warmth.works","text":"{t}° · {perf}% efficiency (best {opt}°){own, select, yes { · +{warm}° self-warmed} other {}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:32:26.615Z","id":"spec.cell.beating","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:32:27.291Z","id":"spec.cell.beating.resting","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:32:31.928Z","id":"spec.cell.beating.value","text":"swings {deg}° · {p}% strength","status":"done","by":"editor"}
+{"t":"2026-12-08T03:32:39.668Z","id":"spec.budget.torpid","text":"torpid: {p}% normal upkeep","status":"done","by":"editor"}
+{"t":"2026-12-08T03:32:40.676Z","id":"spec.budget.beating","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:32:46.078Z","id":"spec.budget.lean-burns","text":"{p}% normal upkeep","status":"done","by":"editor"}
+{"t":"2026-12-08T03:32:47.645Z","id":"spec.org.beating","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:32:53.645Z","id":"spec.org.beating-value","text":"{n} of {total} cells · {p}% strength","status":"done","by":"editor"}
+{"t":"2026-12-08T03:32:54.573Z","id":"spec.org.beating-none","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:33:03.255Z","id":"spec.song.diff","text":"Compared to {name}’s song (dashed line): {diff}.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:33:08.519Z","id":"spec.sp.mutations-value","text":"{n} steps from founder","status":"done","by":"editor"}
+{"t":"2026-12-08T03:33:09.438Z","id":"spec.body.bonds","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:33:28.609Z","id":"spec.body.bonds-tails","text":"{kind} (tails: {tails})","status":"done","by":"editor"}
+{"t":"2026-12-08T03:33:31.602Z","id":"spec.body.jelly","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:33:51.988Z","id":"spec.body.jelly-value","text":"enclosed in protective jelly that blocks other species","status":"done","by":"editor"}
+{"t":"2026-12-08T03:34:03.007Z","id":"spec.body.jelly-latent","text":"has the jelly gene, but does not form a body that holds it","status":"done","by":"editor"}
+{"t":"2026-12-08T03:34:04.546Z","id":"spec.body.pierce","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:34:14.364Z","id":"spec.body.pierce-value","text":"yes (breaks through jelly when hungry, tearing it open)","status":"done","by":"editor"}
+{"t":"2026-12-08T03:34:16.798Z","id":"spec.body.pierce-no","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:34:18.524Z","id":"spec.move.beat","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:34:32.717Z","id":"spec.move.beat-value","text":"{deg}° · {still, select, yes {stationary} other {{hz} Hz}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:34:33.830Z","id":"spec.move.beat-wave","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:34:41.372Z","id":"spec.move.beat-wave-value","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:34:47.910Z","id":"spec.temp.curve.aria","text":"Performance curve from 0° to 45°","status":"done","by":"editor"}
+{"t":"2026-12-08T03:34:51.257Z","id":"spec.act.ride.off-hint","text":"Stop riding · Enter","status":"done","by":"editor"}
+{"t":"2026-12-08T03:35:14.774Z","id":"spec.act.ride.hint","text":"Ride this cell: camera follows it, steer with WASD, arrow keys, or by holding click · Enter","status":"done","by":"editor"}
+{"t":"2026-12-08T03:35:29.792Z","id":"mind.nb.own","text":"own species","status":"done","by":"editor"}
+{"t":"2026-12-08T03:35:32.279Z","id":"mind.pull.flee","text":"Fleeing predators","status":"done","by":"editor"}
+{"t":"2026-12-08T03:35:35.154Z","id":"mind.pull.kin","text":"Own species","status":"done","by":"editor"}
+{"t":"2026-12-08T03:36:03.956Z","id":"mind.state.cyst.why","text":"Dormant as a cyst: detached from any body, unable to swim, feed, divide, or be eaten, drifting only as currents and neighbors push it. It slowly loses {leak}/s of its {e} energy{lasts, select, short { (about {min} min left)} other {}} and wakes at random after {wake} s on average.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:36:25.734Z","id":"mind.state.torpid.why","text":"At {t}°, the water is {below}° below its active range ({range}). It cannot feed, swim, or divide, and burns only {cost}% of its normal upkeep until the water warms up.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:36:36.045Z","id":"mind.state.divide.why","text":"It has enough energy ({e} of {need}) and a grain of silt within reach to build a new cell.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:36:45.306Z","id":"mind.state.dung.why","text":"Its gut is full of undigested food, which it drops beside a grain of silt as dung (a type of husk for scavengers).","status":"done","by":"editor"}
+{"t":"2026-12-08T03:37:13.978Z","id":"mind.state.scavenge.why","text":"Hungry (energy {e} of {need} needed to divide), with a husk within reach to eat.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:37:25.205Z","id":"mind.state.graze.why","text":"Hungry (energy {e} of {need} needed to divide), with a {sp} cell within reach to graze on. Bites land about {p}% of the time, trying once every {every} s.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:37:56.400Z","id":"mind.state.rest.why","text":"Well fed (energy {e} of {need} needed to divide). Well-fed predators attack less often — currently taking about {attack}% of its chances, so nearby {sp} is mostly left alone. When it does strike, it kills about {strike}% of the time.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:38:05.284Z","id":"mind.state.scalding.why","text":"At {t}°, the water is far above its preferred {opt}°. It is functioning at only {perf}% and could die of heat stress at any moment.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:38:46.256Z","id":"mind.state.starve.why","text":"Almost out of energy ({e}): about {left} s left at {rate}/s{hungry, select, yes {, with no food within reach} other {}}.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:39:05.369Z","id":"mind.state.flee.why-chased","text":"{sp} is a predator, so this cell swims away from nearby predators — faster the closer they get{known, select,yes { (about {danger}% of their strikes would land)}other {}}.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:39:13.725Z","id":"mind.state.seekwarm.why","text":"At {t}°, the water is colder than its preferred {opt}°, so it swims toward warmer water.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:39:17.002Z","id":"mind.state.seekcool.why","text":"At {t}°, the water is warmer than its preferred {opt}°, so it swims toward cooler water.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:39:26.867Z","id":"mind.state.seeklight.why","text":"At {light}% light, it steers toward brighter water{producer, select,yes {, where it can photosynthesize faster}other {, where producers bloom}}.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:39:36.980Z","id":"mind.state.shunlight.why","text":"At {light}% light, it steers toward dimmer water, away from bright bands where producers, grazers, and predators gather.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:40:04.598Z","id":"mind.state.bask.why","text":"Photosynthesizing at {gain}/s from {light}% light{warm, select, yes { in comfortable water ({perf}% efficiency)} other {}}, exceeding its {upkeep}/s upkeep.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:40:13.433Z","id":"mind.state.dark.why","text":"Photosynthesizing at only {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}} — below its {upkeep}/s upkeep, so it is draining its energy reserves.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:40:21.760Z","id":"mind.state.school.why","text":"Steering to match the direction of nearby cells of its own species.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:40:25.715Z","id":"mind.state.gather","text":"Gathering with kin","status":"done","by":"editor"}
+{"t":"2026-12-08T03:40:30.730Z","id":"mind.state.spread","text":"Spreading out","status":"done","by":"editor"}
+{"t":"2026-12-08T03:40:46.688Z","id":"mind.state.drift.why","text":"Nothing nearby is strongly pulling on it, so it drifts with the current.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:41:06.308Z","id":"mind.state.cruise.why-hungry","text":"Hungry (energy {e} of {need} needed to divide), but no food is nearby, so it keeps swimming.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:41:16.533Z","id":"mind.state.cruise.why","text":"Swimming forward with no strong pulls from nearby cells.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:41:51.769Z","id":"mind.state.idle.why-hungry","text":"Hungry (energy {e} of {need} needed to divide), with no food in range.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:41:59.010Z","id":"mind.state.idle.why","text":"No strong pulls from anything nearby.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:42:08.129Z","id":"mind.lamp.hungry.on","text":"Hungry (energy {e} of {need} needed to divide). Drawn toward food and eats anything within reach.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:42:12.276Z","id":"mind.lamp.hungry.off","text":"Not hungry (energy {e} of {need} needed to divide).","status":"done","by":"editor"}
+{"t":"2026-12-08T03:42:15.417Z","id":"mind.lamp.full.young","text":"Has enough energy, but cannot divide until it is {age} s old.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:42:35.431Z","id":"mind.lamp.crowd.on","text":"Crowded by {n} cells of its own species: upkeep +{extra}%.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:01.120Z","id":"mind.lamp.crowd.off","text":"Fewer than {n} nearby cells of its own species (excluding bond partners): no crowding penalty.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:14.174Z","id":"mind.lamp.thermal.hint","text":"Water is {t}° (prefers {range}): {state, select, cold {{perf}% efficiency{torpid, select, yes {; torpid} other {}}.} hot {{perf}% efficiency{scald, select, yes {; at risk of scalding} other {}}.} other {comfortable.}}","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:18.998Z","id":"lab.fold.open.aria","text":"Open Field Lab","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:21.485Z","id":"lab.fold.open.hint","text":"Open Field Lab · K","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:31.249Z","id":"lab.lin.crumbs.aria","text":"Lineage navigation path","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:42.803Z","id":"lab.lin.tree.aria","text":"Lineage tree. Use Up and Down arrows to browse rows, and Enter to explore a lineage.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:47.672Z","id":"lab.lin.crumbs.more.aria","text":"Show full lineage path","status":"done","by":"editor"}
+{"t":"2026-12-08T03:43:58.584Z","id":"lab.feed.empty-story","text":"The chronicler writes only when something notable happens — a major extinction, an arms race, a boom-and-bust cycle, or a big climate shift. Nothing yet.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:44:11.037Z","id":"lab.cab.from.other","text":"Other worlds","status":"done","by":"editor"}
+{"t":"2026-12-08T03:44:15.742Z","id":"lab.cab.none","text":"No matching cards.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:44:29.611Z","id":"gloss.silt","text":"Inert mineral grit that makes up most of the world’s matter. It drifts on currents, provides the raw material cells use to build offspring, and occasionally sparks into new life in bright water.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:44:53.287Z","id":"gloss.predator","text":"Mostly eats flesh: hunts other consumer cells and only grazes on producers reluctantly. Well-fed predators rest instead of hunting (satiety).","status":"done","by":"editor"}
+{"t":"2026-12-08T03:45:07.844Z","id":"gloss.flee","text":"Non-predator consumers swim away from nearby predators, swimming faster the closer the predator gets (if they are able to swim).","status":"done","by":"editor"}
+{"t":"2026-12-08T03:45:16.257Z","id":"gloss.satiety","text":"Predators attack less often as they fill up. Once a predator has more energy than it needs to divide, it rests instead of hunting.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:46:01.299Z","id":"gloss.stone","text":"Sand, and the skeletons of calcifying cells. Stone never drifts and living cells cannot pass through it. Attacks made among stone sometimes miss, so prey can shelter in reefs. Calcifying cells can settle on stone, while everything else must go around it. Initial sand in the pool lasts nearly an hour, while loose reef stone crumbles within minutes and tightly packed stone lasts much longer. Some parts of the pool floor support reefs better than others, and stone piled beyond what the floor can support wears away quickly, forming ragged outcrops with loose rubble in between.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:47:49.322Z","id":"gloss.jelly","text":"Some producers live inside a shared, clear jelly coat (like Gloeocapsa or Eudorina). Their own species and kin can pass through it, but it blocks other species so grazers cannot reach the cells inside. Producing jelly costs extra upkeep. Some consumers can pierce jelly: when hungry, they break through the wall to feed inside, and are pushed back out once fed. When a consumer breaks in, or when you prick it with the needle, the jelly ruptures and spills the cells out. Torn jelly no longer blocks grazers and slowly dissolves until the remaining colony regrows it. Piercing jelly also costs extra upkeep.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:48:14.890Z","id":"gloss.growth","text":"How a multicellular species arranges its cells as it grows, inherited and mutated like any other trait. Some grow as branching trees or filaments, budding new cells from tips at set angles and curling or zigzagging (like filamentous algae or branched cyanobacteria), with inner cells feeding the growing tips. Others pack together into a tiled mat.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:48:54.674Z","id":"gloss.beat","text":"How strongly and how often a multicellular body beats. A wave of contractions ripples down a branching body or a mat's tails, rowing it through the water (packed bodies without tails cannot move this way). Cells adjust how hard they beat based on need: consumers beat harder when hungry and slow down when food is in reach, while producers beat in the light. Bodies low on energy rest, and bodies with a predator nearby beat at full strength. Stronger beating burns more energy.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:49:26.400Z","id":"gloss.stepms","text":"GPU time taken by one simulation step. When Stride is greater than 1/60 s, each step simulates several 1/60 s ticks at once.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:49:50.491Z","id":"gloss.reports","text":"When something goes wrong (such as a code error or GPU failure), Tidemote sends an automatic crash report to the developer via Sentry. Reports include the error details, browser, graphics card, and world size and settings — never your saved worlds, species cards, or personal information. Nothing is sent during normal use. Error reports are on by default and can be turned off in Settings → Performance or on the opening screen.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:51:54.500Z","id":"gloss.adapting","text":"The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered).If frames skip while the GPU has headroom to spare, another app is causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last.","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:51:55.828Z","id":"gloss.adapting","text":"The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered). If frames skip while the GPU has headroom to spare, another app is causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last.","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:52:10.359Z","id":"gloss.adapting","text":"The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered). If frames skip while the GPU has headroom to spare, another app is like causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last.","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:52:11.294Z","id":"gloss.adapting","text":"The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered). If frames skip while the GPU has headroom to spare, another app is likely causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last.","status":"draft","by":"editor"}
+{"t":"2026-12-08T03:52:42.444Z","id":"gloss.adapting","text":"The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered). If frames skip while the GPU has headroom to spare, another app is likely causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:53:03.815Z","id":"gloss.mind-flee","text":"Flight: non-predator consumers swim away from nearby predators, swimming harder the closer they get, up to their maximum swimming speed.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:53:20.785Z","id":"gloss.morphs","text":"A single-celled species whose genome produces more than one cell type. The types do not bond into a body — they live as separate individuals with different shapes and behaviors, like castes or life stages. Offspring can be any type allowed by the developmental rule.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:53:35.333Z","id":"gloss.crawler","text":"Moves under its own power, too slowly to count as a swimmer but not simply drifting on the current. Any species that is not anchored, a swimmer, or a drifter is a crawler.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:53:51.549Z","id":"gloss.chronicler","text":"The chronicler tracks the census, who eats whom, and how species live and die, occasionally writing narrated entries in the log about notable events — major extinctions, arms races, predator-prey cycles, climate shifts, or the last of a guild. It posts at most a few times an hour. Filter to Lab → Log → Chronicler to see only its entries.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:54:01.877Z","id":"gloss.card","text":"A shareable image showing a species’ portrait, sigil, song, lineage, and history, along with the chronicler’s latest note about it. You can save the card as a PNG, download its song as a WAV clip, or give the species a custom name.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:54:20.329Z","id":"gloss.renderscale","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:54:36.948Z","id":"gloss.splitsteps","text":"At 60 fps, if a simulation step and drawing do not fit in a single frame, Auto runs larger 2/60 s steps split across two frames so the display stays at 60 fps and keeps moving smoothly. Auto enables this only when needed; Off disables step splitting.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:54:52.721Z","id":"gloss.fullscreen","text":"Fills the entire screen without browser or window borders. Press F to toggle full screen, or Esc to exit in a browser.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:55:22.538Z","id":"gloss.prompts","text":"Which controller button icons appear in hints and the Controls menu. Auto matches your connected controller; choose a style manually if the wrong icons are shown.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:55:32.239Z","id":"gloss.register","text":"How high or low the species sings. Free-floating producers and scavengers sing high; predators sing low.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:55:35.192Z","id":"gloss.tempo","text":"How fast the species song plays, driven by its movement speed and metabolism.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:55:43.908Z","id":"gloss.audioload","text":"How busy the audio thread is rendering the soundtrack. Near 100% the audio could crackle, so above 50% fewer notes play at once and older notes fade out early.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:56:03.027Z","id":"gloss.hdr","text":"On an HDR display, the brightest details in the water (glints, glowing rims, focused light, and sunlit cells) shine brighter than standard white, while everything else looks normal. Your system sets standard white brightness, and Highlights controls how bright the peaks can get. Off uses standard dynamic range. Recorded videos are always saved in standard range.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:56:24.547Z","id":"gloss.hdrpeak","text":"Sets how much brighter than standard white HDR highlights can go (your display’s headroom). Raise the slider until the inner gray disk just disappears into the outer white circle — going higher clips highlights because your display cannot get any brighter.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:56:41.354Z","id":"gloss.widecolor","text":"On a wide-gamut display (Display P3, supported by most modern phones, Macs, and HDR monitors), lets saturated cell colors reach deeper reds, greens, and blues than a standard screen can show. Grays and pale colors stay the same. Off uses standard colors.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:57:03.103Z","id":"gloss.wavemotion","text":"Controls how fast the water surface waves move. Speeding up the simulation moves the waves faster too, though less than the cells.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:57:13.613Z","id":"gloss.audiotools","text":"Sound effects for the interactive tools: selecting tools, stirring with the glass rod, pricking with the needle, heating, and cooling.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:57:30.235Z","id":"gloss.audiobackground","text":"Controls whether the soundtrack keeps playing when you switch to another tab or window. Because the simulation pauses while hidden, cell songs pause until you return, while the ambient music can keep playing.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:57:41.334Z","id":"gloss.songmarks","text":"Draws a faint expanding ring around a cell each time it sings a note — either for the selected species only, or for all species. Requires sound to be on.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:58:00.694Z","id":"guide.pool.p3","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T03:58:32.959Z","id":"guide.cells.p2","text":"Zoom in to see lobose and filose cells, crooked radiates, incised desmids, horned armor, twisted spindles, slippers, chambered whorls, crescents, stalked bells, bead chains, and lattice frustules. Species have their own proportions, and individuals have uneven membranes with slowly shifting outlines. A nucleus pinches as division approaches, producers carry chloroplasts, consumers carry vacuoles, and swimmers grow cilia or flagella. These visual forms are cosmetic.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:58:57.278Z","id":"guide.ecology.grazing","text":"Grazers feed on producers, predators hunt the grazers, and scavengers clean up the husks and <dung>dung</dung> left behind. Producers share the light, so a grazed patch quickly regrows.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:59:19.655Z","id":"guide.ecology.fleeing","text":"Prey <flee>flee</flee> from predators and shelter among dense producers. Well-fed predators rest (<satiety>satiety</satiety>), preventing them from wiping out their food supply.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:59:40.437Z","id":"guide.ecology.familiar-prey","text":"Predators and grazers get better at catching whatever they ate last and often miss unfamiliar prey, so booming species attract more predators while rare species get a break.","status":"done","by":"editor"}
+{"t":"2026-12-08T03:59:58.047Z","id":"guide.reading.shape","text":"<b>Shape</b>: disk, ring, star, nucleus, or diamond — a visual marker for each cell type. Husks appear as dim brown rings, dung as smaller olive pellets, and silt as faint gray specks. Dormant <cyst>cysts</cyst> turn gray and stop moving.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:00:03.988Z","id":"ach.first-story.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:07.891Z","id":"ach.first-story.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:18.067Z","id":"ach.cycle.desc","text":"Witness predator and prey populations rise and fall in cycles.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:00:19.367Z","id":"ach.drought.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:21.050Z","id":"ach.drought.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:22.205Z","id":"ach.storm.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:23.616Z","id":"ach.storm.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:24.433Z","id":"ach.frost.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:25.609Z","id":"ach.frost.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:26.375Z","id":"ach.duckweed.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:28.327Z","id":"ach.duckweed.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:36.956Z","id":"ach.comeback.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:41.058Z","id":"ach.arms-race.desc","text":"Witness an evolutionary arms race between predator and prey.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:00:43.004Z","id":"ach.mass-extinction.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:43.754Z","id":"ach.mass-extinction.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:47.183Z","id":"ach.reign.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:48.298Z","id":"ach.day.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:50.051Z","id":"ach.day.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:00:57.256Z","id":"ach.collapse.desc","text":"Witness life nearly go extinct.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:00:59.289Z","id":"ach.return.desc","text":"Witness life recover after nearly going extinct.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:01:00.922Z","id":"ach.last-few.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:01:06.585Z","id":"ach.last-few.desc","text":"Witness the population collapse to 0.02% of its peak.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:01:09.181Z","id":"ach.signal.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:01:29.635Z","id":"ach.signal.desc","text":"Witness a species that seems to be trying to communicate thrive in the pool.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:01:31.470Z","id":"ach.monoculture.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:05.452Z","id":"ach.monoculture.desc","text":"See a single species make up 90% of all life in a world.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:06.988Z","id":"ach.dynasty.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:16.349Z","id":"ach.dynasty.desc","text":"See a single species remain the most populous for six hours straight.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:17.422Z","id":"ach.apex.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:21.391Z","id":"ach.apex.desc","text":"See a predator remain the most populous species in a world for an hour.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:24.822Z","id":"ach.survivor.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:30.584Z","id":"ach.survivor.desc","text":"See a single species survive a drought, a storm, a frost, and a duckweed bloom.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:33.911Z","id":"ach.spark.desc","text":"See a species sparked from silt grow to 75% of all life in the pool.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:34.914Z","id":"ach.living-fossil.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:44.706Z","id":"ach.living-fossil.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:46.685Z","id":"ach.named.desc","text":"Give a species a custom name.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:47.394Z","id":"ach.card.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:48.594Z","id":"ach.card.desc","text":"Save a species card to your cabinet.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:02:49.526Z","id":"ach.film.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:50.454Z","id":"ach.film.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:51.903Z","id":"ach.ride.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:55.329Z","id":"ach.ride.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:02:56.182Z","id":"ach.stranger.name","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:03:01.897Z","id":"ach.stranger.desc","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:03:17.216Z","id":"cabinet.error.store","text":"The browser could not save the card (storage may be full or blocked).","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:21.409Z","id":"card.note.portrait","text":"Rendering portrait…","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:26.556Z","id":"card.note.no-portrait","text":"Could not render portrait — showing species sigil instead.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:33.630Z","id":"card.play.hint","text":"Play species song alone: {instrument}, {register}, {tempo}","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:39.203Z","id":"card.png.failed","text":"Could not create PNG image","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:40.253Z","id":"card.song.rendering","text":"Rendering song…","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:45.533Z","id":"card.song.unsupported","text":"This browser does not support offline audio rendering.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:03:47.122Z","id":"card.song.failed","text":"Could not render song: {error}","status":"done","by":"editor"}
+{"t":"2026-12-08T04:04:03.736Z","id":"genome.growth.tails","text":"packed body that grows tails up to {n, plural, one {# cell} other {# cells}} long","status":"done","by":"editor"}
+{"t":"2026-12-08T04:04:13.285Z","id":"genome.growth.packed","text":"packed body (cells tile together as they divide)","status":"done","by":"editor"}
+{"t":"2026-12-08T04:04:14.789Z","id":"key.click","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:15.477Z","id":"key.drag","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:15.921Z","id":"key.wheel","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:16.317Z","id":"key.space","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:16.890Z","id":"key.enter","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:17.279Z","id":"key.tab","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:18.061Z","id":"key.shift-wheel","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:18.702Z","id":"pad.hold","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:19.372Z","id":"pad.tap","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:19.831Z","id":"pad.riding","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:20.211Z","id":"pad.in-settings","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:20.618Z","id":"key.held","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:20.947Z","id":"pad.to-controls","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:21.874Z","id":"key.nothing-open","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:22.449Z","id":"pad.to-settings","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:22.913Z","id":"pad.to-new","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:23.639Z","id":"help.group.look","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:24.149Z","id":"help.zoom-reset","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:36.731Z","id":"help.k9","text":"Back: put away the active tool, stop riding, close a panel, or clear the highlight and map","status":"done","by":"editor"}
+{"t":"2026-12-08T04:04:39.501Z","id":"help.menu","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:40.086Z","id":"help.group.time","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:04:45.644Z","id":"help.group.specimen","text":"Specimen","status":"done","by":"editor"}
+{"t":"2026-12-08T04:04:56.192Z","id":"help.k-steer","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:13.726Z","id":"help.panel","text":"Focus or scroll the side panel","status":"done","by":"editor"}
+{"t":"2026-12-08T04:05:18.358Z","id":"help.group.hand","text":"Tools","status":"done","by":"editor"}
+{"t":"2026-12-08T04:05:34.181Z","id":"pad.lb-tools","text":"hold: tool wheel · tap: last tool","status":"done","by":"editor"}
+{"t":"2026-12-08T04:05:37.373Z","id":"help.tool-use","text":"Use active tool","status":"done","by":"editor"}
+{"t":"2026-12-08T04:05:40.461Z","id":"help.pipette-mode","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:41.220Z","id":"help.group.view","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:43.675Z","id":"help.list","text":"Show controls","status":"done","by":"editor"}
+{"t":"2026-12-08T04:05:46.131Z","id":"help.k12","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:51.465Z","id":"help.k19","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:53.234Z","id":"help.col.action","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:54.585Z","id":"help.col.keys","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:55.113Z","id":"help.col.pad","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:55.669Z","id":"glyph.dpad-up","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:56.334Z","id":"glyph.dpad-down","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:56.847Z","id":"glyph.dpad-left","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:57.251Z","id":"glyph.dpad-right","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:05:58.330Z","id":"glyph.stick-left","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:01.068Z","id":"glyph.stick-right","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:01.518Z","id":"glyph.cross","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:01.937Z","id":"glyph.circle","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:02.406Z","id":"glyph.square","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:02.804Z","id":"glyph.triangle","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:03.243Z","id":"glyph.view","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:03.688Z","id":"glyph.menu","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:04.105Z","id":"glyph.create","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:04.498Z","id":"glyph.options","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:05.573Z","id":"glyph.held","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:06:10.823Z","id":"lineage.locate.sub","text":"{lead, select,yes {highlight in world}other {highlight its lineage’s most populous living species}} · {pop} cells","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:11.918Z","id":"notes.web.hunters","text":"PREDATORS","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:24.677Z","id":"notes.scavenge.data","text":"EATS HUSKS AND DUNG","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:29.267Z","id":"notes.waking.why","text":"RESUMING ACTIVITY","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:31.943Z","id":"notes.clump.why.hunters","text":"PREDATORS FOLLOW THE GRAZERS IN","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:34.476Z","id":"notes.beat.held","text":"BEATING IN PLACE","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:40.458Z","id":"notes.shelter.why","text":"PREDATORS STRIKING AMONG STONE OFTEN MISS","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:42.392Z","id":"notes.shelter.hunters","text":"{n} PREDATORS NEARBY","status":"done","by":"editor"}
+{"t":"2026-12-08T04:06:55.013Z","id":"notes.front.data","text":"THE TWO MOST COMMON SPECIES HERE, MEETING AT THEIR BORDER","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:03.878Z","id":"notes.barren.unsettled","text":"NO LIFE HAS SPREAD HERE YET","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:07.466Z","id":"notes.barren.main","text":"OF THE VIEW NEARLY EMPTY","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:13.050Z","id":"notes.stranded.cysts","text":"{n} RESTING AS DORMANT CYSTS","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:17.463Z","id":"notes.rain.drops","text":"{n} RAINDROPS NEARBY IN 30 S","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:21.202Z","id":"stores.link","text":null,"status":"kept","by":"editor"}
+{"t":"2026-12-08T04:07:25.788Z","id":"linked.portrait.err.no-webgpu","text":"This browser does not support WebGPU.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:32.346Z","id":"linked.portrait.err.no-adapter","text":"No WebGPU graphics adapter found (hardware acceleration may be turned off).","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:42.273Z","id":"worlds.store.older","text":"This world was saved by an older version of Tidemote that is no longer supported.","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:46.709Z","id":"worlds.store.refused","text":"The browser could not save the world (storage may be full or blocked).","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:50.473Z","id":"worlds.store.refused","text":"The browser could not save the world (storage may be full or blocked).","status":"done","by":"editor"}
+{"t":"2026-12-08T04:07:52.450Z","id":"worlds.store.refused","text":"The browser could not save the world (storage may be full or blocked).","status":"done","by":"editor"}

@@ -151,7 +151,7 @@ export function createSpecimen(api) {
   // its card: Save keeps it in the cabinet (to carry to any world); once kept, Card opens it (to name it, share it)
   const cardBtn = (serial) => (api.saved(serial)
     ? `<button type="button" class="btn" data-act="card" data-hint="${tr('spec.act.card.hint', 'Species card: name it, share it, load the pipette with it')}">${tr('spec.act.card', 'Card')}</button>`
-    : `<button type="button" class="btn" data-act="save" data-hint="${tr('spec.act.save.hint', 'Save its card to the cabinet, to carry it to any world')}">${tr('spec.act.save', 'Save')}</button>`);
+    : `<button type="button" class="btn" data-act="save" data-hint="${tr('spec.act.save.hint', 'Save this species card to the cabinet so you can carry it to any world')}">${tr('spec.act.save', 'Save')}</button>`);
   // A mix of cell types on one row, like the traits around it: a dotted meter split into each type's
   // share in its color, and the shares as α54 β41 γ5 (a sliver under 1% reads <1). hint: the
   // full figures, on hover.
@@ -244,7 +244,7 @@ export function createSpecimen(api) {
       h += kv(tr('spec.cell.warmth', 'Warmth'), !m ? '—' : m.torpid ? tr('spec.cell.warmth.torpid', '{t}° · torpid, {below}° below its range', { t: Math.round(m.warmth), below: belowRange(g, K, m.warmth) })
         : m.x > 0.8 ? tr('spec.cell.warmth.scalding', '{t}° · scalding, best {opt}°', { t: Math.round(m.warmth), opt: Math.round(g.topt) })
           // i18n: {t} its temperature, {opt} its species' best; {warm} degrees above the water (a heat-maker's)
-          : tr('spec.cell.warmth.works', '{t}° · works {perf}%, best {opt}°{own, select, yes { · runs {warm}° warm} other {}}', { t: Math.round(m.warmth), perf: Math.round(m.perf * 100), opt: Math.round(g.topt), own: m.warmth - m.water > 0.4 ? 'yes' : 'no', warm: Math.round(m.warmth - m.water) }), 'thermal');
+          : tr('spec.cell.warmth.works', '{t}° · {perf}% efficiency (best {opt}°){own, select, yes { · +{warm}° self-warmed} other {}}', { t: Math.round(m.warmth), perf: Math.round(m.perf * 100), opt: Math.round(g.topt), own: m.warmth - m.water > 0.4 ? 'yes' : 'no', warm: Math.round(m.warmth - m.water) }), 'thermal');
     }
     // (a cyst's cause says it sleeps, CYST, not where it came from)
     if (p.cause !== CYST) h += kv(tr('spec.cell.origin', 'Origin'), CAUSE[p.cause] || tr('spec.cell.origin.founder', 'a founder of this world'), 'origin');
@@ -255,7 +255,7 @@ export function createSpecimen(api) {
       // i18n: a beating body's cell now: how far it swings ({deg} degrees, its species' beat at its will) and {p} what
       // share of its species' full beat that is
       h += kv(tr('spec.cell.beating', 'Beating'), p.will <= 0 ? `<span class="nil">${tr('spec.cell.beating.resting', 'resting')}</span>`
-        : tr('spec.cell.beating.value', 'swings {deg}° · {p}% of full', { deg: Math.round(g.beat[0] * p.will * 57.3), p: Math.round(p.will * 100) }), 'beat');
+        : tr('spec.cell.beating.value', 'swings {deg}° · {p}% strength', { deg: Math.round(g.beat[0] * p.will * 57.3), p: Math.round(p.will * 100) }), 'beat');
     }
     return blk(past ? tr('spec.cell.title-past', 'The cell, last seen') : `<i class="corner cell"></i>${tr('spec.cell.title', 'This cell')}`, h);
   }
@@ -271,7 +271,7 @@ export function createSpecimen(api) {
     // i18n: {p} a percentage
     h += kv(tr('spec.budget.crowding', 'Crowding'), !b ? '—' : b.crowding > 0.01 ? tr('spec.budget.upkeep-more', 'upkeep +{p}%', { p: Math.round(b.crowding * 100) }) : none, 'crowding');
     if (g && (g.adhesion || 0) > K.adhMin) h += kv(tr('spec.budget.bond-share', 'Bond share'), !b ? '—' : b.thrift > 0.001 ? tr('spec.budget.upkeep-less', 'upkeep −{p}%', { p: Math.round(b.thrift * 100) }) : none, 'bondthrift');
-    if (K.heat) h += kv(tr('spec.budget.heat-stress', 'Heat stress'), !b ? '—' : mind.m.torpid ? tr('spec.budget.torpid', 'torpid: burns {p}% of its upkeep', { p: Math.round(K.torporCost * 100) }) : b.stress > 0.01 ? tr('spec.budget.upkeep-more', 'upkeep +{p}%', { p: Math.round(b.stress * 100) }) : none, 'thermal');
+    if (K.heat) h += kv(tr('spec.budget.heat-stress', 'Heat stress'), !b ? '—' : mind.m.torpid ? tr('spec.budget.torpid', 'torpid: {p}% normal upkeep', { p: Math.round(K.torporCost * 100) }) : b.stress > 0.01 ? tr('spec.budget.upkeep-more', 'upkeep +{p}%', { p: Math.round(b.stress * 100) }) : none, 'thermal');
     if (K.heat && g && (g.thermo || 0) > 0.005) h += kv(tr('spec.budget.heat-making', 'Heat-making'), b ? `<span class="neg">${signed(-b.heatMaking)}/s</span>` : '—', 'heatmaker');
     // i18n: {p} a percentage
     if (g && (1 - g.photo) ** 2 > 0.1) h += kv(tr('spec.budget.gut', 'Gut'), !b ? '—' : b.gut > 0.01 ? tr('spec.budget.gut-full', '{p}% full', { p: Math.round(b.gut * 100) }) : `<span class="nil">${tr('spec.budget.gut-empty', 'empty')}</span>`, 'mind-gut');
@@ -280,7 +280,7 @@ export function createSpecimen(api) {
       const cost = K.beatCost * K.metab * g.beat[0] * g.beat[1] * (p.will || 0), up = b ? b.upkeep - cost : 0;
       h += kv(tr('spec.budget.beating', 'Beating'), !b ? '—' : cost > 1e-7 && up > 1e-6 ? tr('spec.budget.upkeep-more', 'upkeep +{p}%', { p: ((100 * cost) / up).toFixed(cost / up < 0.001 ? 2 : cost / up < 0.1 ? 1 : 0) }) : none, 'beat');
     }
-    h += kv(tr('spec.budget.lean', 'Saving energy'), !b ? '—' : b.lean < 0.995 ? tr('spec.budget.lean-burns', 'burns {p}% of its upkeep', { p: Math.round(b.lean * 100) }) : none, 'lean');
+    h += kv(tr('spec.budget.lean', 'Saving energy'), !b ? '—' : b.lean < 0.995 ? tr('spec.budget.lean-burns', '{p}% normal upkeep', { p: Math.round(b.lean * 100) }) : none, 'lean');
     // i18n: <net> wraps the figure, colored by its sign
     h += kv(tr('spec.budget.net', 'Net'), b ? tr('spec.budget.net-value', '<net>{rate}/s</net> between meals', { rate: signed(b.net), net: (c) => `<span class="${b.net >= 0 ? 'pos' : 'neg'}">${c.join('')}</span>` }) : '—', 'mind-net');
     return blk(tr('spec.budget', 'Energy budget'), h, { tip: 'energy' });
@@ -308,7 +308,7 @@ export function createSpecimen(api) {
     // a free cell's neighbors are listed under Neighbors; a body's contacts are its own
     // i18n: {n} species it touches
     // i18n: a beating body: {n} of its {total} cells beat now, {p} how hard on the whole (a percentage of full)
-    if (K.beatWill && beats(g) && o.cells > 1 && o.beating != null) h += kv(tr('spec.org.beating', 'Beating'), o.beating ? tr('spec.org.beating-value', '{n} of {total} cells · {p}% of full', { n: o.beating, total: o.cells, p: Math.round(o.will * 100) })
+    if (K.beatWill && beats(g) && o.cells > 1 && o.beating != null) h += kv(tr('spec.org.beating', 'Beating'), o.beating ? tr('spec.org.beating-value', '{n} of {total} cells · {p}% strength', { n: o.beating, total: o.cells, p: Math.round(o.will * 100) })
       : `<span class="nil">${tr('spec.org.beating-none', 'resting')}</span>`, 'beat');
     if ((g.adhesion || 0) > K.adhMin) h += kv(tr('spec.org.touching', 'Touching'), o.touching ? tr('spec.org.touching-n', '{n} other species', { n: o.touching }) : tr('spec.org.touching-none', 'no other species'), 'touching');
     return blk(past ? tr('spec.org.title-past', 'Its organism, last seen') : `<i class="corner org"></i>${term('organism', tr('spec.org.title', 'Organism'))}`, h);
@@ -350,7 +350,7 @@ export function createSpecimen(api) {
     if (!compact) {
       h += `<p class="note">${esc(d.line)}</p>`;
       // i18n: {name} is the ancestor species' name (a link); {diff} lists how the songs differ
-      if (diff) h += `<p class="note song-diff">${diff.length ? tr('spec.song.diff', 'Compared with {name}’s song (drawn dashed): {diff}.', { name: spLink(anc.serial, anc.name), diff: esc(diff.join(', ')) }) : tr('spec.song.same', 'The same song as its ancestor {name}.', { name: spLink(anc.serial, anc.name) })}</p>`;
+      if (diff) h += `<p class="note song-diff">${diff.length ? tr('spec.song.diff', 'Compared to {name}’s song (dashed line): {diff}.', { name: spLink(anc.serial, anc.name), diff: esc(diff.join(', ')) }) : tr('spec.song.same', 'The same song as its ancestor {name}.', { name: spLink(anc.serial, anc.name) })}</p>`;
     }
     return `<div class="blk song" data-slot="${slot}" data-tag="sp${g.serial}">${h}</div>`;
   }
@@ -398,7 +398,7 @@ export function createSpecimen(api) {
       // i18n: {name} a genus' name; {from} the genus it split from
       s += kv(tr('spec.sp.genus', 'Genus'), gen ? (gen.from ? tr('spec.sp.genus-split', '{name} · split from {from}', { name: esc(gen.name), from: esc(gen.from) }) : esc(gen.name)) : '–', 'genus');
       // i18n: {n} mutations
-      s += kv(tr('spec.sp.mutations', 'Mutations'), tr('spec.sp.mutations-value', '{n} from its founder', { n: g.depth }), 'depth');
+      s += kv(tr('spec.sp.mutations', 'Mutations'), tr('spec.sp.mutations-value', '{n} steps from founder', { n: g.depth }), 'depth');
       if (K.heat) s += kv(tr('spec.sp.niche', 'Thermal niche'), nicheWords(g), 'optimum');
     }
     h += blk(tr('spec.sp.glance', 'At a glance'), s, { tip: 'species' });
@@ -436,12 +436,12 @@ export function createSpecimen(api) {
       const main = BOND_KINDS[bondKindLike(g, g, 0, 0, K)];
       const tails = !growPlan(g, K) && hasTails(g, K) ? BOND_KINDS[bondKindLike(g, g, 2 ** 31, 2 ** 31, K)] : main;
       // i18n: what a bonded species' bonds are: {kind} its body's (shared walls, bridges, jelly...), {tails} its tails'
-      b += kv(tr('spec.body.bonds', 'Bonds'), tails !== main ? tr('spec.body.bonds-tails', '{kind}, tails of {tails}', { kind: BOND_NAME[main], tails: BOND_NAME[tails] }) : BOND_NAME[main], 'bond');
+      b += kv(tr('spec.body.bonds', 'Bonds'), tails !== main ? tr('spec.body.bonds-tails', '{kind} (tails: {tails})', { kind: BOND_NAME[main], tails: BOND_NAME[tails] }) : BOND_NAME[main], 'bond');
     }
     if (g.calcify > 0.005) b += trait(tr('spec.body.calcify', 'Calcifying'), g.calcify, 0, 1, `${Math.round(g.calcify * 100)}%`, 'calcify');
     // a producer's jelly (a wall to strangers' cells) or an eater's piercing of one (docs/ecosystem.md, Jelly)
-    if (sheathOf(g)) b += kv(tr('spec.body.jelly', 'Jelly'), (g.adhesion || 0) > K.adhMin && !growPlan(g, K) && ((g.adhesion || 0) - K.tightFrom) / K.tightSpan <= 0.9 ? tr('spec.body.jelly-value', 'lives in jelly that keeps strangers out') : tr('spec.body.jelly-latent', 'makes jelly, but no body to fill'), 'jelly');
-    else if (g.photo <= 0.4) b += kv(tr('spec.body.pierce', 'Pierces jelly'), pierceOf(g) ? tr('spec.body.pierce-value', 'yes: bursts in when hungry, tearing it open') : tr('spec.body.pierce-no', 'no'), 'jelly');
+    if (sheathOf(g)) b += kv(tr('spec.body.jelly', 'Jelly'), (g.adhesion || 0) > K.adhMin && !growPlan(g, K) && ((g.adhesion || 0) - K.tightFrom) / K.tightSpan <= 0.9 ? tr('spec.body.jelly-value', 'enclosed in protective jelly that blocks other species') : tr('spec.body.jelly-latent', 'has the jelly gene, but does not form a body that holds it'), 'jelly');
+    else if (g.photo <= 0.4) b += kv(tr('spec.body.pierce', 'Pierces jelly'), pierceOf(g) ? tr('spec.body.pierce-value', 'yes (breaks through jelly when hungry, tearing it open)') : tr('spec.body.pierce-no', 'no'), 'jelly');
     b += trait(tr('spec.body.size', 'Size'), g.size, 0.45, 2.6, fmtLen(0.17 * g.size), 'size');
     b += kv(tr('spec.body.shape', 'Shape'), CELL_SHAPES[cellShape(g, role)], 'size');
     h += blk(tr('spec.body', 'Body'), b);
@@ -451,7 +451,7 @@ export function createSpecimen(api) {
       // i18n: a bonded species' beat: {deg} how far its cells swing at full beat (degrees), {hz} how many beats a second
       // (hertz); {still} yes when its body cannot move by beating (packed, without tails)
       m += trait(tr('spec.move.beat', 'Beat'), amp, 0, 0.6, amp <= 0.005 ? tr('spec.none', 'none')
-        : tr('spec.move.beat-value', '{deg}° · {still, select, yes {holds still} other {{hz} Hz}}', { deg: Math.round(amp * 57.3), hz: (g.beat[1] ?? 0).toFixed(1), still: beats(g) ? 'no' : 'yes' }), 'beat');
+        : tr('spec.move.beat-value', '{deg}° · {still, select, yes {stationary} other {{hz} Hz}}', { deg: Math.round(amp * 57.3), hz: (g.beat[1] ?? 0).toFixed(1), still: beats(g) ? 'no' : 'yes' }), 'beat');
       // i18n: a beating body's wave: {n} cells from one crest to the next along it (the phase its beat lags cell by cell)
       if (beats(g)) m += kv(tr('spec.move.beat-wave', 'Beat wave'), tr('spec.move.beat-wave-value', '{n} cells crest to crest', { n: Math.round(6.283 / Math.max(g.beat[2] ?? 0.6, 0.05)) }), 'beat');
     }
@@ -518,7 +518,7 @@ export function createSpecimen(api) {
     let d = '';
     for (let t = 0; t <= 45; t += 0.5) d += `${t ? 'L' : 'M'}${X(t).toFixed(1)},${Y(thermalPerf(g, t, K).perf).toFixed(1)}`;
     const water = Math.round(eng.tbg * 2) / 2, live = thermalPerf(g, water, K);
-    h += `<svg class="niche" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${tr('spec.temp.curve.aria', 'How well it works from 0 to 45°')}">`
+    h += `<svg class="niche" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${tr('spec.temp.curve.aria', 'Performance curve from 0° to 45°')}">`
       + `<line x1="0" x2="${W}" y1="${Y(1)}" y2="${Y(1)}" class="n-one"/>`
       + `<path d="${d}" class="n-curve"/>`
       + `<line x1="${X(water)}" x2="${X(water)}" y1="0" y2="${H}" class="n-water"/><circle cx="${X(water)}" cy="${Y(live.perf)}" r="2.5" class="n-dot"/></svg>`
@@ -640,7 +640,7 @@ export function createSpecimen(api) {
         const ride = api.riding();
         const cardB = sp ? cardBtn(sp.serial) : '';
         // i18n: the cell's actions; a hint ends with its key (Enter)
-        const rideB = sel.lost ? (api.rideEnded() ? RIDE_REL : '') : `<button type="button" class="btn" data-act="ride" aria-pressed="${ride}" data-hint="${ride ? tr('spec.act.ride.off-hint', 'Get off · Enter') : tr('spec.act.ride.hint', 'Ride it: the view follows it; WASD, the arrows or a held click steer · Enter')}">${tr('spec.act.ride', 'Ride')}</button>`;
+        const rideB = sel.lost ? (api.rideEnded() ? RIDE_REL : '') : `<button type="button" class="btn" data-act="ride" aria-pressed="${ride}" data-hint="${ride ? tr('spec.act.ride.off-hint', 'Stop riding · Enter') : tr('spec.act.ride.hint', 'Ride this cell: camera follows it, steer with WASD, arrow keys, or by holding click · Enter')}">${tr('spec.act.ride', 'Ride')}</button>`;
         setActs(`c${sel.lost}${api.rideEnded()}${hl}${!!sp}${ride}${cardB.length}`, `${rideB}${sp && sp.alive ? `<button type="button" class="btn" data-act="hl" aria-pressed="${!!hl}" data-hint="${tr('spec.act.highlight.hint', 'Highlight its species')}">${tr('spec.act.highlight', 'Highlight')}</button>` : ''}${cardB}`);
         if (g) {
           const dv = divEnergy(g, K);

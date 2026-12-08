@@ -1924,7 +1924,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
 
   <!-- the bench (src/bench.js): the tools, their reach, the pipette; on a phone, the held strip a tool in hand folds it to -->
   <section data-i18n="bench.panel" class="bench panel" id="bench" hidden aria-label="Bench"></section>
-  <div data-i18n="bench.held" class="held panel" id="held" hidden role="group" aria-label="The tool in hand"></div>
+  <div data-i18n="bench.held" class="held panel" id="held" hidden role="group" aria-label="Active tool"></div>
 
   <!-- filming (src/film.js): a red frame around the world, never in the film itself -->
   <div class="recframe" id="recframe" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -2075,7 +2075,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   </div>
   <!-- the desktop app's stores, and on a GPU short of a large world (a phone, or Auto's measure) what it gives up (main.js, stores.js) -->
   <div class="intro-note" id="intro-note" hidden>
-    <p data-i18n="intro.gpu-note" id="intro-gpu" hidden>Tidemote is best experienced on a computer with a dedicated graphics card. Phones and laptops can still run it, but with fewer particles and at a lower frame rate, and quality may degrade as they heat up and throttle.</p>
+    <p data-i18n="intro.gpu-note" id="intro-gpu" hidden>Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, and quality may degrade as the device warms up.</p>
     <div class="stores" id="intro-stores"></div>
   </div>
   <!-- error reports (src/reports.js), the same choice as Settings → Performance → Error reports; only in a build that can send them
@@ -2104,7 +2104,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
       <p data-i18n="nogpu.about.p1">Tidemote is a sealed biosphere of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view. Leave the simulation running and it keeps changing for hours.</p>
       <p data-i18n="nogpu.about.p2">No hand steers any of this: every ecological rule is local. The complex interacting colonies emerge from simple rules acting on the mutating genome each cell carries.</p>
       <ul>
-        <li data-i18n="nogpu.about.li1">Food webs of producers, grazers, hunters and scavengers, evolving as you watch</li>
+        <li data-i18n="nogpu.about.li1">Food webs of producers, grazers, predators, and scavengers, evolving as you watch</li>
         <li data-i18n="nogpu.about.li2">A Field Lab of census charts, lineages and a specimen view of any cell</li>
         <li data-i18n="nogpu.about.li3">Climate eras of light, heat waves, cold snaps and tides</li>
         <li data-i18n="nogpu.about.li4">An auto camera that films and annotates the world, and a soundtrack played by the species themselves</li>
@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1d3713754b80", environment: "production", line: 2119, debugId: "5464b89f-7d6f-48eb-a682-062f08f07fd0" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+56c96037ab61", environment: "production", line: 2119, debugId: "38b91380-03c1-4237-afc4-4516fec84171" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -21979,7 +21979,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
     return !growPlan(g2, K3) && (g2.adhesion || 0) > K3.adhMin && (g2.tail?.[0] ?? 0) > 0;
   }
   function describeGrowth(plan, g2, K3 = DEFAULT_K) {
-    if (!plan) return g2 && hasTails(g2, K3) ? tr("genome.growth.tails", "a body that packs as it meets, budding tails of up to {n, plural, one {# cell} other {# cells}}", { n: 3 + Math.floor(g2.tail[1] * (K3.tailMax - 3)) }) : tr("genome.growth.packed", "a body that packs as it meets");
+    if (!plan) return g2 && hasTails(g2, K3) ? tr("genome.growth.tails", "packed body that grows tails up to {n, plural, one {# cell} other {# cells}} long", { n: 3 + Math.floor(g2.tail[1] * (K3.tailMax - 3)) }) : tr("genome.growth.packed", "packed body (cells tile together as they divide)");
     const deg = (a) => Math.round(Math.abs(a) * 57.3);
     const curl = Math.abs(plan.curl) > 0.05 ? plan.pattern === "zigzag" ? "zigzag" : "curl" : "none", curlDeg = deg(plan.curl);
     if (!plan.every || !plan.depth) return tr("genome.growth.filament", "a filament{curl, select, zigzag {, zigzagging {curlDeg}°} curl {, curling {curlDeg}°} other {}}", { curl, curlDeg });
@@ -28903,7 +28903,7 @@ ${e.message}` : String(e?.message || e));
 
   // src/guide.js
   var GLOSSARY = {
-    silt: tr("gloss.silt", "Inert grit, most of the world’s matter. It drifts on currents, every newborn cell is built out of one grain of it, and now and then life sparks from it in the light."),
+    silt: tr("gloss.silt", "Inert mineral grit that makes up most of the world’s matter. It drifts on currents, provides the raw material cells use to build offspring, and occasionally sparks into new life in bright water."),
     husk: tr("gloss.husk", "A dead cell’s remains. Starved, elderly, killed and scalded cells all leave one. Eaters drop dung (smaller olive pellets), a variant of husk. Husk holds leftover energy for scavengers and crumbles back into silt after about half a minute. Cold water keeps carcasses for the scavengers, warm water rots them fast, and a rotting pile warms the water a little."),
     living: tr("gloss.living", "Cells: particles with a genome. They feed, pay upkeep, divide by building a child out of silt, and die into husks."),
     tide: tr("gloss.tide", "Four slow waves that drift across the wrap-around world. The light is brightest where the waves peak, so producers bloom where they pass. The light level in the tide bands varies throughout the season."),
@@ -28938,22 +28938,22 @@ ${e.message}` : String(e?.message || e));
     photosynth: tr("gloss.photosynth", "Takes energy directly from light. Light is shared: each photosynthesizing organism produces shade, so a crowded meadow divides its patch of light among neighbors. It needs minerals (silt nearby), and runs faster for anchored cells with current flowing past them. Photosynthesis makes a cell heavy: less thrust, no swimming, worse at eating."),
     grazer: tr("gloss.grazer", "Crops photosynthesizing cells a bite at a time until there's nothing left of them and they die and turn into husks. The herbivores of this world."),
     scavenger: tr("gloss.scavenger", "Mostly eats husks: carcasses of dead cells and the dung of predators and grazers."),
-    predator: tr("gloss.predator", "Mostly eats flesh: hunts animal cells, and crops plants only reluctantly. A well-fed hunter rests rather than kill (satiety)."),
+    predator: tr("gloss.predator", "Mostly eats flesh: hunts other consumer cells and only grazes on producers reluctantly. Well-fed predators rest instead of hunting (satiety)."),
     dung: tr("gloss.dung", "What an eater cannot digest of a meal fills its gut and is dropped as a small olive pellet, a form of husk which the scavengers live on."),
     cyst: tr("gloss.cyst", "A dormant cell. An animal cell running out of energy with nothing to eat in reach may go dormant. It stops swimming and pulsing, turns gray, leaks only a little energy, and wakes at random, after about 45 seconds on average. Nothing can eat a cyst. Cysts are the seed bank that carries a lineage through hard times."),
-    flee: tr("gloss.flee", "Animal cells that are not hunters swim away from hunters close by. They swim harder the closer the hunter is, if they can swim at all."),
-    satiety: tr("gloss.satiety", "A hunter attacks animals less the fuller it gets. Once a hunter holds more energy than it needs to divide, it rests instead of killing."),
+    flee: tr("gloss.flee", "Non-predator consumers swim away from nearby predators, swimming faster the closer the predator gets (if they are able to swim)."),
+    satiety: tr("gloss.satiety", "Predators attack less often as they fill up. Once a predator has more energy than it needs to divide, it rests instead of hunting."),
     celltype: tr("gloss.celltype", "α, β and γ cells of one species share a genome but each has its own surface and receptor signature, so each type is pulled toward and away from things differently. Types also differ in color tint, size, and shape."),
     bodyplan: tr("gloss.bodyplan", "The long-run mix of cell types a species produces. Each child’s type is chosen by this developmental rule from its parent’s type."),
-    stone: tr("gloss.stone", "Sand, and the skeletons of calcifying cells. Stone never drifts and the living cannot pass through it. Attacks made from among stone sometimes miss, so prey shelters in reefs, and calcifying cells settle on their own reef while everything else must go around it. Sand in the pool at the start of a world lasts nearly an hour. A loose grain of reef stone crumbles within minutes and a tightly packed one lasts far longer. Each world's floor holds reefs well in some places and poorly in others, and stone piled beyond what the floor holds wears away fast. So reefs grow into ragged outcrops where the floor suits them, with loose rubble between."),
-    jelly: tr("gloss.jelly", "Some producers live in a shared clear jelly (Gloeocapsa, Eudorina). Their own kind and kin pass through it, but it holds other species out, so grazers cannot reach the cells inside. Making it costs upkeep. Some eaters can pierce jelly. While hungry they burst through the wall and graze or hunt inside, and once fed they are squeezed out again. Where one bursts in, or the needle pricks it, the jelly bursts: the tear flashes through the body, its gel pours out and its cells spill free. The torn jelly holds nothing out and slowly dissolves into the water, leaving the cells open to any grazer, until those still together grow it again. Piercing costs upkeep too."),
+    stone: tr("gloss.stone", "Sand, and the skeletons of calcifying cells. Stone never drifts and living cells cannot pass through it. Attacks made among stone sometimes miss, so prey can shelter in reefs. Calcifying cells can settle on stone, while everything else must go around it. Initial sand in the pool lasts nearly an hour, while loose reef stone crumbles within minutes and tightly packed stone lasts much longer. Some parts of the pool floor support reefs better than others, and stone piled beyond what the floor can support wears away quickly, forming ragged outcrops with loose rubble in between."),
+    jelly: tr("gloss.jelly", "Some producers live inside a shared, clear jelly coat (like Gloeocapsa or Eudorina). Their own species and kin can pass through it, but it blocks other species so grazers cannot reach the cells inside. Producing jelly costs extra upkeep. Some consumers can pierce jelly: when hungry, they break through the wall to feed inside, and are pushed back out once fed. When a consumer breaks in, or when you prick it with the needle, the jelly ruptures and spills the cells out. Torn jelly no longer blocks grazers and slowly dissolves until the remaining colony regrows it. Piercing jelly also costs extra upkeep."),
     calcify: tr("gloss.calcify", "How much of a skeleton a cell lays down. Calcifying costs upkeep. When a settled calcifying cell dies of hunger or old age it may leave stone instead of a husk, far more often beside stone already there, so reefs grow outward from rock. Drifting cells seldom leave stone. Calcifiers can settle on stone; to everything else it is solid."),
     adhesion: tr("gloss.adhesion", "How strongly cells of one species bond. Above 15%, each cell keeps up to two same-species partners with springs. Empty slots find the nearest neighbors within bond range; children start bonded to their parent if they are the same species. Bonds last until a partner dies, changes kind, or stretches too far away. Bonds form visible links and they physically hold bodies together. Bonded cells share the cost of living (up to 15% less upkeep), shade each other less, and are armored against attack. They still pay crowding beyond their bond partners, disperse poorly, and their inner cells struggle to reach silt to divide. Species without adhesion are single-celled."),
     bond: tr("gloss.bond", "A persistent spring between two cells of the same species. Drawn as a link. Bonds break if a partner dies, changes kind, or stretches too far. A connected web of bonds forms an organism."),
-    growth: tr("gloss.growth", "How a bonded species builds its body, inherited and mutated like every other gene. Some grow as trees: each new cell buds from a tip at the angle the plan sets, branching every few cells (alternate, one-sided, opposite, or forking), a set number of orders deep, curling or zigzagging as they go, the way filamentous algae, branched cyanobacteria, and colonial ciliates grow. The tips are fed by the cells behind them. Others pack into a tiled mat."),
+    growth: tr("gloss.growth", "How a multicellular species arranges its cells as it grows, inherited and mutated like any other trait. Some grow as branching trees or filaments, budding new cells from tips at set angles and curling or zigzagging (like filamentous algae or branched cyanobacteria), with inner cells feeding the growing tips. Others pack together into a tiled mat."),
     organism: tr("gloss.organism", "A body: all same-species cells connected through bonds. A species only forms bodies if its adhesion is above 15%; otherwise every cell is its own organism, even when the species has several cell types or gathers into swarms. Selecting a cell of a body selects the whole body: if the watched cell dies the watch passes to another of its cells, and if the body splits it follows the larger part."),
     swimming: tr("gloss.swimming", "Self-propulsion: a steady push in the direction the cell is already moving. Reduced by photosynthesis."),
-    beat: tr("gloss.beat", "How hard and how often a bonded body beats: a wave of contraction runs down a tree's branches or a mat's tails and rows the body through the water. A packed body without tails cannot move by beating. Each cell beats only as hard as it wants to: an animal while it is hungry, less with food in reach, and a plant while it is in the light. A body short of energy rests, and one with a hunter close by beats as hard as it can. Beating burns energy, the more the harder it beats."),
+    beat: tr("gloss.beat", "How strongly and how often a multicellular body beats. A wave of contractions ripples down a branching body or a mat's tails, rowing it through the water (packed bodies without tails cannot move this way). Cells adjust how hard they beat based on need: consumers beat harder when hungry and slow down when food is in reach, while producers beat in the light. Bodies low on energy rest, and bodies with a predator nearby beat at full strength. Stronger beating burns more energy."),
     schooling: tr("gloss.schooling", "Steering toward the average velocity of nearby cells of the same species. Makes schools and coherent bodies move together."),
     reach: tr("gloss.reach", "How far a cell’s attraction and repulsion forces extend, in micrometers (at most about 60 µm)."),
     personalspace: tr("gloss.personalspace", "The inner part of the cell's reach where any living cell is pushed away. This defines how tightly packed bodies are."),
@@ -28972,13 +28972,13 @@ ${e.message}` : String(e?.message || e));
     thriving: tr("gloss.thriving", "Species that have reached the population threshold (scaled to world size) and are still alive."),
     alive: tr("gloss.alive", "Every species with at least one living cell, including brand-new mutants."),
     ever: tr("gloss.ever", "Total number of species that have ever existed in this world."),
-    stepms: tr("gloss.stepms", "GPU time one simulation step takes. When Stride is longer than 1/60 s, one step covers several 1/60 s ticks at once."),
+    stepms: tr("gloss.stepms", "GPU time taken by one simulation step. When Stride is greater than 1/60 s, each step simulates several 1/60 s ticks at once."),
     // i18n: {app}: desktop in the desktop app (saves are files there, in Steam Cloud when it is on), other in a browser
     saves: tr("gloss.saves", "{app, select,desktop {A save records the whole world: every particle, each species with its name and lineage, the chronicle, the history, and the climate’s eras. Saves are files on this computer, and are synced to Steam Cloud when connected. Download saves to open them on another device.}other {A save records the whole world: every particle, each species with its name and lineage, the chronicle, the history, and the climate’s eras. Saves live in this browser’s storage, which clearing site data erases; download saves to keep them safe or to open them on another device.}}", { app: globalThis.tidemoteDesktop ? "desktop" : "web" }),
     profile: tr("gloss.profile", "Times three seconds of frames on the GPU and one simulation step, and copies the result with this device’s details. This is a shareable report on how the simulation runs on this device."),
-    reports: tr("gloss.reports", "When something goes wrong (an error in the code, the GPU failing, the error screen), Tidemote sends a report to its developer through Sentry so it can be fixed: the error and where in the code it happened, the browser, the graphics card, and the world’s size and settings. It never includes your saved worlds, cards, or anything about you, and nothing is sent while everything works. On by default; turn it off in Settings → Performance or on the opening screen."),
+    reports: tr("gloss.reports", "When something goes wrong (such as a code error or GPU failure), Tidemote sends an automatic crash report to the developer via Sentry. Reports include the error details, browser, graphics card, and world size and settings — never your saved worlds, species cards, or personal information. Nothing is sent during normal use. Error reports are on by default and can be turned off in Settings → Performance or on the opening screen."),
     worldfps: tr("gloss.worldfps", "How many times a second the world itself is redrawn. Normally this equals the target frame rate. At Max, the maximum simulation speed, it is redrawn about 30 times a second so more GPU time can be reserved for simulation steps. The camera, the loupe, and the UI panels always keep the full frame rate."),
-    adapting: tr("gloss.adapting", "The simulation may reduce render quality if it is unable to maintain full quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then), or frames skipped now and then while the page’s own work fills most of each frame (eased a step at a time, effects and resolution before the frame rate). Frames skipped while the page has work to spare are another app’s doing, which lowering quality here would not prevent: the reason then says so, and nothing is lowered. With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. Adaptation will gradually restore quality if conditions improve, returning to 60 fps last."),
+    adapting: tr("gloss.adapting", "The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered). If frames skip while the GPU has headroom to spare, another app is likely causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last."),
     renderres: tr("gloss.renderres", "The render scale the world is drawn at right now, on top of the pixel density (Scene px is the two together). With Render scale on Auto it drops when frames run late and climbs back when conditions improve."),
     drawms: tr("gloss.drawms", "GPU time drawing the world once takes: cells, stone, bloom, and the final image."),
     stride: tr("gloss.stride", "How much simulated time each step moves the world forward. Normally a step is 1/60 s, the most exact. At higher simulation speeds when the GPU can’t keep up, it takes bigger strides per step instead, up to 6/60 s. A device that runs the world at 30 fps needs to double the stride to keep the same speed (2/60 s). Bigger steps are a little coarser and interpolate cell actions, but births, deaths, and the variety of species stay roughly the same over long runs."),
@@ -29002,22 +29002,22 @@ ${e.message}` : String(e?.message || e));
     "mind-other": tr("gloss.mind-other", "The pull or push of other species’ cells on this one: its receptors against their surface signatures. Evolved, not chosen: it is how prey comes to avoid hunters and how species come to live side by side."),
     "mind-kin": tr("gloss.mind-kin", "The pull or push of its own species’ cells (beyond personal space and bonds). Attraction gathers swarms and packs bodies; repulsion spreads them out."),
     "mind-matter": tr("gloss.mind-matter", "The pull or push of silt, husks, and stone on its receptors (apart from appetite). Stone solidly pushes on any non-calcifying cell."),
-    "mind-flee": tr("gloss.mind-flee", "Flight: an animal that is not a hunter swims away from hunters near it. It swims harder the closer they get, up to the limit of its swimming ability."),
+    "mind-flee": tr("gloss.mind-flee", "Flight: non-predator consumers swim away from nearby predators, swimming harder the closer they get, up to their maximum swimming speed."),
     "mind-gut": tr("gloss.mind-gut", "What it ate but could not digest. When its gut is full it drops it beside a grain of silt as dung: a husk for scavengers."),
     "mind-net": tr("gloss.mind-net", "Light minus upkeep, per second. Below zero the cell is living on its reserves until it eats."),
     "mind-near": tr("gloss.mind-near", "Every species with cells within this cell’s reach, its own kind first. Cells: how many are in reach. Role: predator, a species built to catch this one; prey, one this cell is built to eat. The last column is how they pull on this cell: left, pushed away; right, drawn toward them."),
     colonial: tr("gloss.colonial", "On average its cells attract each other. In a bonded species this packs the body tight; in a single-celled species the cells gather into swarms without ever joining."),
     solitary: tr("gloss.solitary", "On average its cells repel each other, so they spread out (or, if bonded, stretch into strands)."),
     looseknit: tr("gloss.looseknit", "Its cells barely attract or repel each other."),
-    morphs: tr("gloss.morphs", "A single-celled species whose genome makes more than one cell type. The types never bond into a body: they are separate individuals of one species with different shapes and behaviours, like castes or life stages. Their children can be any type the developmental rule allows."),
+    morphs: tr("gloss.morphs", "A single-celled species whose genome produces more than one cell type. The types do not bond into a body — they live as separate individuals with different shapes and behaviors, like castes or life stages. Offspring can be any type allowed by the developmental rule."),
     singlecelled: tr("gloss.singlecelled", "Its cells never bond: each one is a whole organism, however closely they crowd. A species bonds into multicellular bodies only once its adhesion passes 15%."),
     anchored: tr("gloss.anchored", "Barely moves and holds against the currents."),
     drifting: tr("gloss.drifting", "Carried by the currents."),
-    crawler: tr("gloss.crawler", "Moves under its own power, but too weakly to count as a swimmer, and is not simply carried by the currents. Any species that is not anchored, a swimmer or a drifter is a crawler."),
+    crawler: tr("gloss.crawler", "Moves under its own power, too slowly to count as a swimmer but not simply drifting on the current. Any species that is not anchored, a swimmer, or a drifter is a crawler."),
     focus: tr("gloss.focus", "A highlight: everything outside the chosen filter is dimmed in the simulation."),
     links: tr("gloss.links", "Bonds between cells of one multicellular body. Single-celled species never show links."),
-    chronicler: tr("gloss.chronicler", "The chronicler reads the census and a ledger of who ate whom, how each species died and where it lives, and now and then writes what happened in the log: a death worth remembering and its cause, an arms race, hunters and hunted cycling, a lineage following the water, the last of a guild, what an era or an event did. It speaks only when something notable has happened, a few times an hour at most. Lab → Log → Chronicler shows its entries alone."),
-    card: tr("gloss.card", "A species card: its portrait, sigil, song, lineage and natural history on one image, with the chronicler’s latest line about it. Save it as a PNG, and its song as a short clip. You can give the species a name of your own there."),
+    chronicler: tr("gloss.chronicler", "The chronicler tracks the census, who eats whom, and how species live and die, occasionally writing narrated entries in the log about notable events — major extinctions, arms races, predator-prey cycles, climate shifts, or the last of a guild. It posts at most a few times an hour. Filter to Lab → Log → Chronicler to see only its entries."),
+    card: tr("gloss.card", "A shareable image showing a species’ portrait, sigil, song, lineage, and history, along with the chronicler’s latest note about it. You can save the card as a PNG, download its song as a WAV clip, or give the species a custom name."),
     film: tr("gloss.film", "Records the view as a video, with the auto camera’s captions and the soundtrack, until you stop it (R, or Stop on the red strip). On devices that support it, the film is written to disk as it is recorded. It stops itself before it grows too big (up to 8 GB, or an hour or more at 1080p)."),
     autoidle: tr("gloss.autoidle", "Left alone for a minute (three with a panel open), the camera starts exploring the world on its own. Drag, scroll, or tap to take it back."),
     renderscale: tr("gloss.renderscale", "The percent of the screen’s full resolution the world is drawn at. Auto mode lowers it while frames run late and raises it again when conditions improve. In Auto mode, it never goes below the Auto lowest setting. Select a fixed value to disable Auto mode and ensure the resolution always stays at that percent."),
@@ -29026,15 +29026,15 @@ ${e.message}` : String(e?.message || e));
     seaevery: tr("gloss.seaevery", "How often the water’s waves are calculated: every frame (Full), every second frame, or every fourth. Setting this to less often should save some performance and only show a little less motion in the light. Auto Adaptation may lower this setting while frames run late. Setting this to a value other than Auto will disable the auto adaptation for this setting. Display → Surface sets how strong the waves are."),
     contactsevery: tr("gloss.contactsevery", "To save performance, this setting can reduce the portion of cells which are checked each frame to determine how many other cells are touching. This is used to draw cells pressed together into tissue. For cells that aren't checked in a frame, the contacts calculated from before are carried along, a few frames old at most. Auto looks at half each frame, and Adaptation may take it to a quarter while frames run late. Setting this to Half or Quarter disables auto adaptation."),
     stoneevery: tr("gloss.stoneevery", "How often the light on stone is worked out again while the world runs: every half second, every second, or every two. Stone changes slowly, so it doesn't need to be updated every frame. Auto relights it every half second, and Adaptation may relight it less often while frames run late. Setting this to anything other than Auto will disable adaptation."),
-    splitsteps: tr("gloss.splitsteps", "At 60 fps, if a step of the world does not fit in a frame beside drawing, Auto takes steps of two sixtieths of a second and spreads each over two frames: the view keeps 60 fps and moves on every frame. Auto does this only where it is needed. Off never splits a step."),
+    splitsteps: tr("gloss.splitsteps", "At 60 fps, if a simulation step and drawing do not fit in a single frame, Auto runs larger 2/60 s steps split across two frames so the display stays at 60 fps and keeps moving smoothly. Auto enables this only when needed; Off disables step splitting."),
     adapt: tr("gloss.adapt", "When On, frames running late will retarget the simulation to 30 fps instead of 60, then ease individual settings which this device performs worst with: work done less often (the water’s waves, cells’ contacts, the stone’s light), the heat haze, the suspension, and only then the microscope, cells’ insides, more resolution and, last, the glow. With room it brings them back the other way, up to 60 fps. It eases only the settings left on Auto, in Display and under Pacing. Settings auto adapted are listed here; a value you choose stays as chosen. Off, everything is drawn in full (render scale and frame rate still follow their own settings)."),
     density: tr("gloss.density", "The most device pixels drawn per CSS pixel. High-density (Retina) screens look sharper at 2× but cost up to four times the pixels of 1×. Auto draws at 1× (up to 1.5× while filming). 1× is recommended for most devices."),
     targetfps: tr("gloss.targetfps", "Frames per second that the system is aiming for, as a whole number of the screen’s refreshes so frames stay evenly spaced. 30 FPS halves the GPU’s work and saves battery; Display follows the screen’s refresh rate. Simulated time keeps pace with real time at any rate. Auto aims for 60 and, when the device can’t keep up, drops to 30 before easing anything else. Choose a rate other than Auto to lock the target to that rate."),
     bloom: tr("gloss.bloom", "A soft glow around bright cells. The microscope’s warm halation and the lamp’s veiling flare. Requires several extra full-screen passes. Auto draws it, and Adaptation may turn it off while frames run late."),
     lod: tr("gloss.lod", "Zoomed in, cells resolve into membranes, organelles and fused bodies; bonds resolve into soft bending strands. Off, every cell stays the glowing point it is from afar, at any zoom. This is far cheaper, so the simulation can run more particles. This setting does not affect the species card portraits. Auto draws zoom detail until Adaptation decides to leave them out while frames run late."),
     specks: tr("gloss.specks", "The fine suspension that drifts between cells when zoomed far in. Off saves a compute pass and a full-screen pass. Auto draws it, and Adaptation may turn it off while frames run late."),
-    fullscreen: tr("gloss.fullscreen", "The world over the whole screen, no browser or window frame. F does the same, and Esc leaves it in a browser."),
-    prompts: tr("gloss.prompts", "Which buttons the hints and the Controls show while a controller is in use. Auto draws the controller's own; choose one if yours is drawn as another."),
+    fullscreen: tr("gloss.fullscreen", "Fills the entire screen without browser or window borders. Press F to toggle full screen, or Esc to exit in a browser."),
+    prompts: tr("gloss.prompts", "Which controller button icons appear in hints and the Controls menu. Auto matches your connected controller; choose a style manually if the wrong icons are shown."),
     closeup: tr("gloss.closeup", "The live close-up in the specimen panel: a second, small view of the world drawn every frame."),
     particles: tr("gloss.particles", "Particles include every stone grain, husk, and cell. Their number is fixed for a world’s whole duration and can't be changed without resetting the world. Auto measures the GPU and picks the most it can run smoothly. Changing the setting requires starting a new world."),
     neighbors: tr("gloss.neighbors", "The most nearby particles a cell weighs each step. Cells only pick food and bond partners from those they saw. The cells it touches (bodies parting, a crowd’s drag) are sampled in proportion to this setting. Fewer neighbors runs faster in dense colonies and makes no difference in open water. Auto weighs 112 and gives up to 88 or 64 only on a device where the step costs a lot. Changing it takes effect at once."),
@@ -29045,25 +29045,25 @@ ${e.message}` : String(e?.message || e));
     song: tr("gloss.song", "Every species has its own song, read from its genome. Its surface signature picks the notes, how it lives sets the rhythm, tempo and range (hunters leap in quick clipped figures, drifting producers sway through long ones), and its color picks the instrument. A mutant sings a variation: a few notes moved, or the tune turned upside down, reversed or answered. Its cells sing if they are in view of the camera, in step if the species schools; a bonded colony adds a second voice."),
     sigil: tr("gloss.sigil", "The species’ sigil is drawn from the species’ song: one cell per note, in the shape and color of the cell type that sings it, as large as the note is long and turned by its pitch, packed in the order they sing as a colony grows. Cells in the sigil are linked only if the species bonds."),
     instrument: tr("gloss.instrument", "The instrument a species sings with. Its family is picked by how the species lives (predator, grazer, producer, scavenger), and its exact voice and timbre by its color."),
-    register: tr("gloss.register", "How high the species sings. Free-floating producers and scavengers sing high, hunters low."),
-    tempo: tr("gloss.tempo", "How quickly its song moves, from how fast and how hungrily it lives."),
-    audioload: tr("gloss.audioload", "How much of its time the soundtrack’s audio thread spends rendering. Near 100% it would crackle, so above about 50% fewer notes may sound at once and the oldest fade out early."),
+    register: tr("gloss.register", "How high or low the species sings. Free-floating producers and scavengers sing high; predators sing low."),
+    tempo: tr("gloss.tempo", "How fast the species song plays, driven by its movement speed and metabolism."),
+    audioload: tr("gloss.audioload", "How busy the audio thread is rendering the soundtrack. Near 100% the audio could crackle, so above 50% fewer notes play at once and older notes fade out early."),
     watersurface: tr("gloss.watersurface", "The surface of the water far above the cells, out of focus: as its waves pass they gently bend the view. The passing bands of light highlight the crests of the waves. Waves get more intense during a storm. Subtle tones it down, Strong turns it up, Off holds the water still. Auto sets it to Normal, and Adaptation may calculate the waves less often, or turn it off when frames run late."),
     microlook: tr("gloss.microlook", "Post-processing effects that give the appearance of a darkfield microscope: black water, outlines glowing as light catches their edges and touched with rainbow, a soft focus away from the middle and a little grain, seen through the eyepiece’s lens (colors parting toward the edges, a round field stop darkening the corners, dust drifting out of focus). Subtle tones it down, Strong turns it up, Off shows the cells plainly, without the lens. Auto sets it to Normal, and Adaptation may turn it off while frames run late. The O key turns it off and back on."),
     filmgrain: tr("gloss.filmgrain", "A fine flicker of grain over the picture, as on film, strongest in the midtones. Fine is barely seen, Heavy looks like an old reel; Off disables all film grain."),
-    hdr: tr("gloss.hdr", "On an HDR display, the brightest things in the water (glints, glowing rims, the sea’s focused light, sunlit cells) shine brighter than white, while everything else looks as it does on any screen. Your system sets how bright white is; Highlights sets how far above it the view may go. Off shows the view in standard range. Films are always recorded in standard range."),
-    hdrpeak: tr("gloss.hdrpeak", "How much brighter than white the brightest highlights may go: your display’s headroom. Raise it until the disc in the box just disappears into the bright field around it; past that point your display cannot show any more, and highlights would clip."),
-    widecolor: tr("gloss.widecolor", "On a wide-gamut display (Display P3, as on most recent phones, Macs and HDR monitors), lets the most saturated cell colors reach deeper reds, greens and blues than a standard screen can show. Greys and pale colors stay as they are. Off shows standard colors."),
+    hdr: tr("gloss.hdr", "On an HDR display, the brightest details in the water (glints, glowing rims, focused light, and sunlit cells) shine brighter than standard white, while everything else looks normal. Your system sets standard white brightness, and Highlights controls how bright the peaks can get. Off uses standard dynamic range. Recorded videos are always saved in standard range."),
+    hdrpeak: tr("gloss.hdrpeak", "Sets how much brighter than standard white HDR highlights can go (your display’s headroom). Raise the slider until the inner gray disk just disappears into the outer white circle — going higher clips highlights because your display cannot get any brighter."),
+    widecolor: tr("gloss.widecolor", "On a wide-gamut display (Display P3, supported by most modern phones, Macs, and HDR monitors), lets saturated cell colors reach deeper reds, greens, and blues than a standard screen can show. Grays and pale colors stay the same. Off uses standard colors."),
     focusblur: tr("gloss.focusblur", "How much the microscope’s shallow focus softens what lies off its plane: what the passing waves lift out of focus, and how much the edges of the view blur. Subtle keeps the waves’ blur faint, Strong lets it sweep wide soft bands over the view; Off keeps everything sharp."),
-    wavemotion: tr("gloss.wavemotion", "How quickly the water’s waves move. Slow suits a calm view; Lively, a restless one. Sped-up worlds move them faster too, but less than the cells."),
+    wavemotion: tr("gloss.wavemotion", "Controls how fast the water surface waves move. Speeding up the simulation moves the waves faster too, though less than the cells."),
     audiomusic: tr("gloss.audiomusic", "The composed music under everything: the piano, strings, and vibraphone that follow the era and the species that reign. Off leaves only the life and the water."),
     audiocells: tr("gloss.audiocells", "The cells themselves: every species singing its own short song, births ringing, bites, and deaths. From afar, the murmur of the crowd. Off leaves the music and the water."),
     audiowater: tr("gloss.audiowater", "The water's sound: the sea’s low hum, the drone under the harmony, and the waves that wash in now and then. Off is a dry, close room."),
-    audiotools: tr("gloss.audiotools", "The sounds of your own hand: tools picked up and put down, the rod’s stir, the scalpel’s tear, the stage’s warmth and the probe’s ice."),
+    audiotools: tr("gloss.audiotools", "Sound effects for the interactive tools: selecting tools, stirring with the glass rod, pricking with the needle, heating, and cooling."),
     audiospace: tr("gloss.audiospace", "How big the place sounds. Close is a small, dry room where every note is crisp; Vast is a cathedral, each note ringing on long after it ends."),
     audiotone: tr("gloss.audiotone", "Warm softens the top end, as if heard through the water or a wall; Bright adds sparkle and air to the highs."),
-    audiobackground: tr("gloss.audiobackground", "What the soundtrack does when you switch to another tab or window. Keep playing leaves it on as background music. The world pauses while hidden, so the cells’ songs pause with it until you come back."),
-    songmarks: tr("gloss.songmarks", "A faint ring spreads from a cell each time it sings its species’ note: for the picked species only, or for every species. Needs sound on."),
+    audiobackground: tr("gloss.audiobackground", "Controls whether the soundtrack keeps playing when you switch to another tab or window. Because the simulation pauses while hidden, cell songs pause until you return, while the ambient music can keep playing."),
+    songmarks: tr("gloss.songmarks", "Draws a faint expanding ring around a cell each time it sings a note — either for the selected species only, or for all species. Requires sound to be on."),
     annotations: tr("gloss.annotations", "Live notes drawn over the world on what is happening in view: who is hunting or grazing on whom, a species scalding in water, cells stilled by the cold, a new species budding off, etc. They can be displayed only when the auto camera is on (default), always, or never."),
     diversity: tr("gloss.diversity", "How many species the world effectively has, counting each by how common it is, so rare species count for less. Ten equally common species score 10; ten where one holds nearly every cell score under 2. The exponential of the Shannon entropy of species populations."),
     will: tr("gloss.will", "The viewer’s will, imparted on this cell while it is ridden. It is one more drive amongst the cell’s other drives, but the viewer’s will is strong. The cell is compelled toward where it is steered, as strong as its swimming skill allows."),
@@ -29148,7 +29148,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       short: tr("guide.cells.short", "Cells"),
       html: html(
         p(tr("guide.cells.p1", "Each species has one genome. A genome describes up to three <celltype>cell types</celltype>, α, β and γ. Each type carries two 8-number signatures: a <b>surface</b> (how it appears to others) and a <b>receptor</b> (how it reacts). The pull of cell A on cell B is A’s receptor combined with B’s surface: above zero means attraction, below zero means repulsion. Silt and husks have surfaces too, so a cell type can be drawn toward silt or repelled by husks.", T)),
-        p(tr("guide.cells.p2", "Zoom in to see lobose and filose cells, crooked radiates, incised desmids, horned armour, twisted spindles, slippers, chambered whorls, crescents, stalked bells, bead chains and lattice frustules. Species have their own proportions; individuals have uneven membranes and slowly shifting outlines. A nucleus pinches as division approaches, producers carry chloroplasts, eaters carry vacuoles, and swimmers grow cilia or flagella. These visual forms are cosmetic.", T)),
+        p(tr("guide.cells.p2", "Zoom in to see lobose and filose cells, crooked radiates, incised desmids, horned armor, twisted spindles, slippers, chambered whorls, crescents, stalked bells, bead chains, and lattice frustules. Species have their own proportions, and individuals have uneven membranes with slowly shifting outlines. A nucleus pinches as division approaches, producers carry chloroplasts, consumers carry vacuoles, and swimmers grow cilia or flagella. These visual forms are cosmetic.", T)),
         p(tr("guide.cells.p3", "When a cell divides, a developmental rule picks the child’s type from the parent’s type. That rule produces the <bodyplan>body plan</bodyplan>, for example α 60 · β 40.", T)),
         p(tr("guide.cells.p4", "Species with <adhesion>adhesion</adhesion> form <bond>bonds</bond>: each cell keeps up to two partners of the same species. New bonds fill empty slots with nearby cells, and children start bonded to their parent, so bodies grow by division. A bond lasts until a partner dies, changes kind, or stretches too far away. Bonds are rendered by curving link lines, so a web of links is one <organism>organism</organism>. Species without adhesion are single-celled and never show links, however closely they crowd.", T))
       )
@@ -29179,10 +29179,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         p(tr("guide.ecology.p1", "Producers are photosynthetic cells, usually anchored colonies and free-floating drifters. Consumers are grazers that crop producers. Scavengers consume husks and dung. And predators hunt the grazers and scavengers. Every world founds at least two species in each of these niches. Several pressures shape which forms thrive:", T)),
         ul([
           tr("guide.ecology.crowding", "Crowding: cells packed among their own kind sicken (a body’s bond partners do not count), so clonal blobs and sprawling bodies break up and species mix.", T),
-          tr("guide.ecology.grazing", "Grazers crop the plants, predators thin out the grazers, and scavengers live off the husks and <dung>dung</dung> both leave behind. Plants share the light, so a grazed meadow regrows.", T),
-          tr("guide.ecology.fleeing", "Prey <flee>flee</flee> their hunters and hide among dense producers. Well-fed hunters rest (<satiety>satiety</satiety>), so they do not eat each other to death.", T),
+          tr("guide.ecology.grazing", "Grazers feed on producers, predators hunt the grazers, and scavengers clean up the husks and <dung>dung</dung> left behind. Producers share the light, so a grazed patch quickly regrows.", T),
+          tr("guide.ecology.fleeing", "Prey <flee>flee</flee> from predators and shelter among dense producers. Well-fed predators rest (<satiety>satiety</satiety>), preventing them from wiping out their food supply.", T),
           tr("guide.ecology.catching", "Catching takes skill: cells catch living prey in proportion to how well they are built to eat it, so producers and husk eaters rarely kill other animal cells.", T),
-          tr("guide.ecology.familiar-prey", "Hunters and grazers get good at catching what they caught last and often miss unfamiliar prey, so booming species feed their predators and rare ones are spared.", T),
+          tr("guide.ecology.familiar-prey", "Predators and grazers get better at catching whatever they ate last and often miss unfamiliar prey, so booming species attract more predators while rare species get a break.", T),
           tr("guide.ecology.currents", "Anchored producers thrive where currents run strong; drifting ones where they are calm. Bonded bodies live cheaply and resist attack but disperse poorly.", T),
           tr("guide.ecology.heat", "Heat links species that never touch: a heat-maker's colony warms its neighbors, helping the warmth-lovers among them and driving the cold-lovers away, so species sort into thermal territories of their own making.", T),
           tr("guide.ecology.climate", "The climate keeps changing which strategy wins as the temperature shifts, so dominant species trade places as those more tuned to the current climate prosper.", T)
@@ -29206,7 +29206,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       html: html(
         ul([
           tr("guide.reading.color", "<b>Color</b>: the species, tinted per cell type. Related species share hues. Brightness shows stored energy; newborns flash; some lineages pulse. Heat-stressed cells bleach toward pale bone, torpid ones dim to a cold blue and stop pulsing, and heat-makers glow faintly warm.", T),
-          tr("guide.reading.shape", "<b>Shape</b>: disc, ring, star, nucleus or diamond, a lineage marker per cell type. Husks are dim brown rings, dung smaller olive pellets, silt is faint slate. A dormant <cyst>cyst</cyst> is grayed and still.", T),
+          tr("guide.reading.shape", "<b>Shape</b>: disk, ring, star, nucleus, or diamond — a visual marker for each cell type. Husks appear as dim brown rings, dung as smaller olive pellets, and silt as faint gray specks. Dormant <cyst>cysts</cyst> turn gray and stop moving.", T),
           tr("guide.reading.links", "<b>Links</b>: <bond>bonds</bond> within one multicellular body.", T),
           tr("guide.reading.census", "<b>Census</b>: the bar splits every particle between living cells, husks, stone and silt. The chart below it stacks living cells by species in their colors (point at a band to show the species name, click to highlight it); the pale top band is life in species too small to list, and dotted lines mark new eras.", T),
           tr("guide.reading.scale", "<b>Scale</b>: the ticks above the controls are round lengths in <scale>micrometers</scale> (or millimeters, when zoomed out); the scale legend at the bottom right says how long.", T)
@@ -30726,7 +30726,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (hit.locate) {
           const tg = hit.target;
           if (!tg.alive) return namePlate(tg.s.genome.col, tg.name, tr("lineage.locate.extinct", "open its record · extinct {end}", { end: fmtClock(tg.end) }));
-          return namePlate(tg.s.genome.col, tg.name, tr("lineage.locate.sub", "{lead, select, yes {show it} other {its lineage’s most numerous living species: show it}} in the water · {pop} cells", { lead: tg === hit.lead ? "yes" : "no", pop: fmt(tg.pop) }));
+          return namePlate(tg.s.genome.col, tg.name, tr("lineage.locate.sub", "{lead, select,yes {highlight in world}other {highlight its lineage’s most populous living species}} · {pop} cells", { lead: tg === hit.lead ? "yes" : "no", pop: fmt(tg.pop) }));
         }
         if (!hit.node) return namePlate(4287398e3, otherName(), tr("lineage.other.sub", "{n, plural, other {# species}} whose ancestors are not shown", { n: u.count }));
         const ld = hit.lead, nd = hit.node, q2 = clade(u);
@@ -30998,7 +30998,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   }
   var WHY_NOT = {
     newer: tr("worlds.store.newer", "This world was saved by a newer version of Tidemote. Update Tidemote to open it."),
-    older: tr("worlds.store.older", "This world was saved by an older version of Tidemote, which this one can no longer open.")
+    older: tr("worlds.store.older", "This world was saved by an older version of Tidemote that is no longer supported.")
   };
   var TYPED = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint16Array, Int16Array, Uint8Array, Int8Array };
   function pack(v2) {
@@ -31193,7 +31193,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const out = fn2(...stores.map((s) => t.objectStore(s)));
       return new Promise((res, rej) => {
         t.oncomplete = () => res(out && "result" in out ? out.result : out);
-        t.onerror = t.onabort = () => rej(t.error || new Error(tr("worlds.store.refused", "The browser refused to store the world.")));
+        t.onerror = t.onabort = () => rej(t.error || new Error(tr("worlds.store.refused", "The browser could not save the world (storage may be full or blocked).")));
       });
     }
     return {
@@ -31392,7 +31392,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const t = (await open()).transaction(["cards"], mode), out = fn2(t.objectStore("cards"));
       return new Promise((res, rej) => {
         t.oncomplete = () => res(out?.result);
-        t.onerror = t.onabort = () => rej(t.error || new Error(tr("cabinet.error.store", "The browser refused to keep the card.")));
+        t.onerror = t.onabort = () => rej(t.error || new Error(tr("cabinet.error.store", "The browser could not save the card (storage may be full or blocked).")));
       });
     };
     return {
@@ -31641,8 +31641,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       document.body.classList.toggle("lab-open", st2.open);
       document.body.classList.toggle("lab-wide", st2.open && st2.tab !== "census");
       fold.setAttribute("aria-expanded", String(st2.open));
-      fold.setAttribute("aria-label", st2.open ? tr("lab.close.aria", "Collapse the Field Lab") : tr("lab.fold.open.aria", "Open the Lab"));
-      fold.dataset.hint = titleBar.dataset.hint = st2.open ? tr("lab.close.hint", "Collapse · K") : tr("lab.fold.open.hint", "Open the Lab · K");
+      fold.setAttribute("aria-label", st2.open ? tr("lab.close.aria", "Collapse the Field Lab") : tr("lab.fold.open.aria", "Open Field Lab"));
+      fold.dataset.hint = titleBar.dataset.hint = st2.open ? tr("lab.close.hint", "Collapse · K") : tr("lab.fold.open.hint", "Open Field Lab · K");
       $4("lab-open").setAttribute("aria-expanded", String(st2.open));
     }
     function open(tab) {
@@ -31897,7 +31897,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const seg2 = (label3, key, opts) => `<span class="lbl">${label3}</span><div class="segs" role="group" aria-label="${label3}">${chips(key, opts, String(st2[key]))}</div>`;
       const read = (k2) => `<div><span data-r="${k2}l"></span><b data-r="${k2}"></b></div>`;
       const SPANS = [["all", tr("lab.lin.span.all", "All time")], ["3600", tr("lab.lin.span.hour", "Last hour")], ["600", tr("lab.lin.span.ten-min", "Last 10 min")]];
-      const p2 = pane(`<div class="lin-nav"><nav class="crumbs" id="lin-crumbs" aria-label="${tr("lab.lin.crumbs.aria", "Where you are in the lineages")}"><ol></ol></nav><button type="button" class="chip lin-span" id="lin-span" hidden data-hint="${tr("lab.lin.span.chip.hint", "Back to all time")}"><span></span><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" class="chip filt" id="lin-filt" aria-expanded="false" aria-controls="lin-opts">${tr("lab.lin.options", "Options")}</button></div>
+      const p2 = pane(`<div class="lin-nav"><nav class="crumbs" id="lin-crumbs" aria-label="${tr("lab.lin.crumbs.aria", "Lineage navigation path")}"><ol></ol></nav><button type="button" class="chip lin-span" id="lin-span" hidden data-hint="${tr("lab.lin.span.chip.hint", "Back to all time")}"><span></span><svg aria-hidden="true"><use href="#i-close"/></svg></button><button type="button" class="chip filt" id="lin-filt" aria-expanded="false" aria-controls="lin-opts">${tr("lab.lin.options", "Options")}</button></div>
       <div class="filters" id="lin-opts">
       ${seg2(tr("lab.lin.show", "Show"), "linAll", [["true", tr("lab.lin.show.every", "Every lineage")], ["false", tr("lab.lin.show.living", "Living lineages")]])}
       ${seg2(tr("lab.lin.span", "Span"), "linSpan", SPANS)}
@@ -32042,7 +32042,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       });
       treeCv.tabIndex = 0;
       treeCv.dataset.arrows = "";
-      treeCv.setAttribute("aria-label", tr("lab.lin.tree.aria", "Lineage tree: up and down name its rows, Enter explores one"));
+      treeCv.setAttribute("aria-label", tr("lab.lin.tree.aria", "Lineage tree. Use Up and Down arrows to browse rows, and Enter to explore a lineage."));
       let lane = -1;
       const name = (i) => {
         const pts = treeCv._ch?.lanes?.() || [];
@@ -32099,7 +32099,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         })];
         setHTML(crumbOl, items.map((it2, i) => {
           const dot = it2.col ? `<i style="background:${it2.col}"></i>` : "";
-          return i === items.length - 1 ? `<li><span class="crumb cur" aria-current="location">${dot}${esc2(it2.name)}</span></li>` : `${i === 1 ? `<li class="ell-li" hidden><button type="button" class="crumb ell" aria-label="${tr("lab.lin.crumbs.more.aria", "Show the whole path")}">…</button></li>` : ""}<li><button type="button" class="crumb" data-root="${it2.root}">${dot}${esc2(it2.name)}</button></li>`;
+          return i === items.length - 1 ? `<li><span class="crumb cur" aria-current="location">${dot}${esc2(it2.name)}</span></li>` : `${i === 1 ? `<li class="ell-li" hidden><button type="button" class="crumb ell" aria-label="${tr("lab.lin.crumbs.more.aria", "Show full lineage path")}">…</button></li>` : ""}<li><button type="button" class="crumb" data-root="${it2.root}">${dot}${esc2(it2.name)}</button></li>`;
         }).join(""));
         const lis = [...crumbOl.children].filter((li2) => !li2.classList.contains("ell-li")), ell = crumbOl.querySelector(".ell-li");
         if (!ell) return;
@@ -32410,7 +32410,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         lastKey = key;
         const ev = ch.filter((e) => (st2.logType === "all" || e.type === st2.logType) && (!st2.logQ || e.text.toLowerCase().includes(st2.logQ.toLowerCase())));
         const before = list.scrollHeight, top = p2.scroll.scrollTop;
-        setHTML(list, ev.length ? ev.slice(0, 400).map((e) => `<li${e.type === "story" ? ' class="story"' : ""}><i style="background:${cssCol(e.col)}"></i><time>${fmtClock(e.t)}</time><span>${e.html}</span></li>`).join("") : `<li style="display:block;border:0" class="note">${st2.logType === "story" ? tr("lab.feed.empty-story", "The chronicler speaks rarely, only when something notable has happened: a death worth remembering, an arms race, a cycle of boom and bust, a lineage following the water. Nothing yet.") : tr("lab.feed.empty", "Nothing yet.")}</li>`);
+        setHTML(list, ev.length ? ev.slice(0, 400).map((e) => `<li${e.type === "story" ? ' class="story"' : ""}><i style="background:${cssCol(e.col)}"></i><time>${fmtClock(e.t)}</time><span>${e.html}</span></li>`).join("") : `<li style="display:block;border:0" class="note">${st2.logType === "story" ? tr("lab.feed.empty-story", "The chronicler writes only when something notable happens — a major extinction, an arms race, a boom-and-bust cycle, or a big climate shift. Nothing yet.") : tr("lab.feed.empty", "Nothing yet.")}</li>`);
         api2.relabel?.(list);
         if (top > 0 && !force) p2.scroll.scrollTop = top + (list.scrollHeight - before);
       }
@@ -32428,7 +32428,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     function buildCabinet() {
       const p2 = pane(`<div class="qrow"><input type="search" id="cab-q" placeholder="${tr("lab.cab.search.ph", "Search the cabinet")}" aria-label="${tr("lab.cab.search.aria", "Search the cabinet")}" autocomplete="off"><button type="button" class="chip filt" id="cab-filt" aria-expanded="false" aria-controls="cab-filters">${tr("lab.filter.button", "Filters")}</button></div><div class="filters" id="cab-filters">
-      ${seg(tr("lab.cab.from", "From"), "cabFrom", [["any", ANY], ["this", tr("lab.cab.from.this", "This world")], ["other", tr("lab.cab.from.other", "Other waters")]])}
+      ${seg(tr("lab.cab.from", "From"), "cabFrom", [["any", ANY], ["this", tr("lab.cab.from.this", "This world")], ["other", tr("lab.cab.from.other", "Other worlds")]])}
       ${seg(term("diet", tr("lab.filter.diet", "Diet")), "cabDiet", DIETS)}
       ${seg(term("organism", tr("lab.filter.body", "Body")), "cabBody", BODIES)}</div>
       <div class="sum"><span id="cab-sum"></span><span class="lbl" id="cab-order">${tr("lab.cab.order", "Newest first")}</span><span id="cab-undo" hidden></span></div>`, "cabinet");
@@ -32490,7 +32490,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           return;
         }
         key = k2;
-        grid2.innerHTML = shown.length ? shown.map((c) => `<div class="cab-card">${api2.cabinet.mini(c)}<button type="button" class="cab-out" data-out="${esc2(c.id)}" aria-label="${tr("lab.cab.out.aria", "Remove {name}’s card from the cabinet", { name: esc2(c.name) })}" data-hint="${tr("lab.cab.out.hint", "Remove from the cabinet")}"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>`).join("") : `<div class="pip-empty"><b>${all.length ? tr("lab.cab.none", "No card matches.") : tr("lab.cab.empty", "The cabinet is empty.")}</b><span>${all.length ? tr("lab.cab.none.sub", "Try other filters.") : tr("lab.cab.empty.sub", "Save a species from the specimen panel (Save), or drop a species card’s PNG on the page. Cards here can be carried and inserted into any world.")}</span></div>`;
+        grid2.innerHTML = shown.length ? shown.map((c) => `<div class="cab-card">${api2.cabinet.mini(c)}<button type="button" class="cab-out" data-out="${esc2(c.id)}" aria-label="${tr("lab.cab.out.aria", "Remove {name}’s card from the cabinet", { name: esc2(c.name) })}" data-hint="${tr("lab.cab.out.hint", "Remove from the cabinet")}"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>`).join("") : `<div class="pip-empty"><b>${all.length ? tr("lab.cab.none", "No matching cards.") : tr("lab.cab.empty", "The cabinet is empty.")}</b><span>${all.length ? tr("lab.cab.none.sub", "Try other filters.") : tr("lab.cab.empty.sub", "Save a species from the specimen panel (Save), or drop a species card’s PNG on the page. Cards here can be carried and inserted into any world.")}</span></div>`;
       }
       return { ...p2, update };
     }
@@ -32605,9 +32605,9 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   }
   var GROUPS = [
     { key: "food", label: tr("mind.pull.food", "Appetite"), parts: ["diet", "forage"], tip: "mind-food", css: "#ff8a6b", when: (g2, K3) => (1 - g2.photo) ** 2 > 0.1 },
-    { key: "flee", label: tr("mind.pull.flee", "Fleeing hunters"), parts: ["flee"], tip: "mind-flee", css: "#8fc8ff", when: (g2, K3) => K3.flee > 0 && g2.dFlesh <= 0.5 && g2.photo <= 0.4 && g2.swim > 0.01 },
+    { key: "flee", label: tr("mind.pull.flee", "Fleeing predators"), parts: ["flee"], tip: "mind-flee", css: "#8fc8ff", when: (g2, K3) => K3.flee > 0 && g2.dFlesh <= 0.5 && g2.photo <= 0.4 && g2.swim > 0.01 },
     { key: "other", label: tr("mind.pull.other", "Other species"), parts: ["other"], tip: "mind-other", css: "#c79bff" },
-    { key: "kin", label: tr("mind.pull.kin", "Own kind"), parts: ["kin"], tip: "mind-kin", css: "#f1e3a0" },
+    { key: "kin", label: tr("mind.pull.kin", "Own species"), parts: ["kin"], tip: "mind-kin", css: "#f1e3a0" },
     { key: "space", label: tr("mind.pull.space", "Personal space"), parts: ["space"], tip: "personalspace", css: "#8fa3a6" },
     { key: "matter", label: tr("mind.pull.matter", "Matter & stone"), parts: ["matter", "stone"], tip: "mind-matter", css: "#6fa0c0" },
     { key: "bond", label: tr("mind.pull.bond", "Bonds"), parts: ["bond"], tip: "bond", css: "#ffb36b", when: (g2, K3) => (g2.adhesion || 0) > K3.adhMin },
@@ -32736,18 +32736,18 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     const draw = others.filter((s) => s.sig > 0).sort((a, b2) => b2.sig - a.sig)[0];
     if (m.cyst) {
       const lasts = K3.cystLeak > 0 ? E / K3.cystLeak : Infinity;
-      st2 = { key: "cyst", text: tr("mind.state.cyst", "Dormant"), why: tr("mind.state.cyst.why", "Asleep as a cyst: it has let go of its body, and neither swims, feeds, divides nor can be eaten; it moves only as the water and its neighbors push it. It leaks {leak}/s of its {e} energy{lasts, select, short { (enough for about {min} min)} other {}} and wakes at random, about once every {wake} s on average, to try its luck again.", { leak: K3.cystLeak, e, lasts: lasts < 3600 ? "short" : "long", min: Math.round(lasts / 60), wake: Math.round(1 / K3.cystWake) }) };
+      st2 = { key: "cyst", text: tr("mind.state.cyst", "Dormant"), why: tr("mind.state.cyst.why", "Dormant as a cyst: detached from any body, unable to swim, feed, divide, or be eaten, drifting only as currents and neighbors push it. It slowly loses {leak}/s of its {e} energy{lasts, select, short { (about {min} min left)} other {}} and wakes at random after {wake} s on average.", { leak: K3.cystLeak, e, lasts: lasts < 3600 ? "short" : "long", min: Math.round(lasts / 60), wake: Math.round(1 / K3.cystWake) }) };
     } else if (K3.heat && m.torpid) {
-      st2 = { key: "torpid", text: tr("mind.state.torpid", "Torpid in the cold"), why: tr("mind.state.torpid.why", "At {t}° it is {below}° below the range it can work in (it prefers {range}): it neither feeds, swims nor divides, and burns {cost}% of its upkeep until the water warms.", { t: deg(m.warmth), below: belowRange(g2, K3, m.warmth), range, cost: Math.round(K3.torporCost * 100) }) };
+      st2 = { key: "torpid", text: tr("mind.state.torpid", "Torpid in the cold"), why: tr("mind.state.torpid.why", "At {t}°, the water is {below}° below its active range ({range}). It cannot feed, swim, or divide, and burns only {cost}% of its normal upkeep until the water warms up.", { t: deg(m.warmth), below: belowRange(g2, K3, m.warmth), range, cost: Math.round(K3.torporCost * 100) }) };
     } else if (E >= need && !m.mature) {
       st2 = { key: "young", text: tr("mind.state.young", "Growing up"), why: tr("mind.state.young.why", "It has the energy to divide ({e} of {need}) but is too young: a cell divides only once it is {at}% through its lifespan ({age} s). It is full and has stopped feeding.", { e, need: needs, at: Math.round(K3.mature * 100), age: Math.round(K3.mature * g2.lifespan) }) };
     } else if (E >= need) {
-      st2 = m.siltNear ? { key: "divide", matter: tr("mind.target.silt", "Silt"), text: tr("mind.state.divide", "Dividing"), why: tr("mind.state.divide.why", "Its energy ({e}) has reached the {need} it needs, and a grain of silt is in reach to build a child from.", { e, need: needs }) } : { key: "seeksilt", matter: tr("mind.target.silt-none", "Silt, none in reach"), text: tr("mind.state.seeksilt", "Ready to divide"), why: tr("mind.state.seeksilt.why", "It has the energy to divide ({e} of {need}) but no grain of silt within reach to build a child from, so it waits. It is full and has stopped feeding.", { e, need: needs }) };
+      st2 = m.siltNear ? { key: "divide", matter: tr("mind.target.silt", "Silt"), text: tr("mind.state.divide", "Dividing"), why: tr("mind.state.divide.why", "It has enough energy ({e} of {need}) and a grain of silt within reach to build a new cell.", { e, need: needs }) } : { key: "seeksilt", matter: tr("mind.target.silt-none", "Silt, none in reach"), text: tr("mind.state.seeksilt", "Ready to divide"), why: tr("mind.state.seeksilt.why", "It has the energy to divide ({e} of {need}) but no grain of silt within reach to build a child from, so it waits. It is full and has stopped feeding.", { e, need: needs }) };
     } else if (m.gut >= 0.98 && m.siltNear) {
-      st2 = { key: "dung", matter: tr("mind.target.silt", "Silt"), text: tr("mind.state.dung", "Dropping dung"), why: tr("mind.state.dung.why", "Its gut is full of what it ate but could not digest; it drops it beside a grain of silt as dung, a husk for scavengers.") };
+      st2 = { key: "dung", matter: tr("mind.target.silt", "Silt"), text: tr("mind.state.dung", "Dropping dung"), why: tr("mind.state.dung.why", "Its gut is full of undigested food, which it drops beside a grain of silt as dung (a type of husk for scavengers).") };
     } else if (m.food && m.hungry) {
       const fk = m.food.kind;
-      if (fk === HUSK) st2 = { key: "scavenge", matter: tr("mind.target.husk", "Husk"), text: tr("mind.state.scavenge", "Scavenging a husk"), why: tr("mind.state.scavenge.why", "Hungry (energy {e} of the {need} it needs to divide), with a husk in reach to pick over.", { e, need: needs }) };
+      if (fk === HUSK) st2 = { key: "scavenge", matter: tr("mind.target.husk", "Husk"), text: tr("mind.state.scavenge", "Scavenging a husk"), why: tr("mind.state.scavenge.why", "Hungry (energy {e} of {need} needed to divide), with a husk within reach to eat.", { e, need: needs }) };
       else {
         const gq = genomeOf(fk);
         const plant = gq && gq.photo > 0.4;
@@ -32758,19 +32758,19 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const unfamiliar = m.image !== 0 && m.image !== fk && K3.searchImage > 0;
         const hidden = !plant && gq && gq.photo <= 0.4 && m.plantN * K3.plantRefuge >= 0.1;
         const odds = { p: p2, every, verb: plant ? "bite" : "kill", unfamiliar, attack };
-        st2 = plant ? { key: "graze", target: fk, odds, text: tr("mind.state.graze", "Grazing on {sp}", { sp }), why: tr("mind.state.graze.why", "Hungry (energy {e} of the {need} it needs to divide), with a {sp} cell in reach to crop. A bite lands about {p}% of the time, one try every {every} s.", { e, need: needs, sp, p: pct(p2), every: every.toFixed(1) }) } : attack < 0.5 ? { key: "rest", target: fk, odds, text: tr("mind.state.rest", "Fed, letting {sp} pass", { sp }), why: tr("mind.state.rest.why", "Well fed (energy {e} of the {need} it needs to divide): a fed hunter strikes only as often as it is short of food, now at about {attack}% of its chances, so {sp} in reach is mostly left alone. When it does strike, it kills about {strike}% of the time.", { e, need: needs, attack: pct(attack), sp, strike: pct(strike) }) } : { key: "hunt", target: fk, odds, text: tr("mind.state.hunt", "Hunting {sp}", { sp }), why: tr("mind.state.hunt.why", "Hungry (energy {e} of the {need} it needs to divide), with {sp} in reach. {fed, select, part {Partly fed, it takes about {attack}% of its chances; a} other {A}} strike kills about {strike}% of the time, one try every {every} s{unfamiliar, select, yes {; it is used to other prey, so it often misses this one} other {}}{hidden, select, yes {; the producers around hide some of its prey} other {}}.", { e, need: needs, sp, fed: attack < 0.99 ? "part" : "hungry", attack: pct(attack), strike: pct(strike), every: every.toFixed(1), unfamiliar: unfamiliar ? "yes" : "no", hidden: hidden ? "yes" : "no" }) };
+        st2 = plant ? { key: "graze", target: fk, odds, text: tr("mind.state.graze", "Grazing on {sp}", { sp }), why: tr("mind.state.graze.why", "Hungry (energy {e} of {need} needed to divide), with a {sp} cell within reach to graze on. Bites land about {p}% of the time, trying once every {every} s.", { e, need: needs, sp, p: pct(p2), every: every.toFixed(1) }) } : attack < 0.5 ? { key: "rest", target: fk, odds, text: tr("mind.state.rest", "Fed, letting {sp} pass", { sp }), why: tr("mind.state.rest.why", "Well fed (energy {e} of {need} needed to divide). Well-fed predators attack less often — currently taking about {attack}% of its chances, so nearby {sp} is mostly left alone. When it does strike, it kills about {strike}% of the time.", { e, need: needs, attack: pct(attack), sp, strike: pct(strike) }) } : { key: "hunt", target: fk, odds, text: tr("mind.state.hunt", "Hunting {sp}", { sp }), why: tr("mind.state.hunt.why", "Hungry (energy {e} of the {need} it needs to divide), with {sp} in reach. {fed, select, part {Partly fed, it takes about {attack}% of its chances; a} other {A}} strike kills about {strike}% of the time, one try every {every} s{unfamiliar, select, yes {; it is used to other prey, so it often misses this one} other {}}{hidden, select, yes {; the producers around hide some of its prey} other {}}.", { e, need: needs, sp, fed: attack < 0.99 ? "part" : "hungry", attack: pct(attack), strike: pct(strike), every: every.toFixed(1), unfamiliar: unfamiliar ? "yes" : "no", hidden: hidden ? "yes" : "no" }) };
       }
     }
     const left = net < 0 ? E / -net : Infinity;
     if (!st2 && K3.heat && m.x > 0.8) {
-      st2 = { key: "scalding", text: tr("mind.state.scalding", "Scalding"), why: tr("mind.state.scalding.why", "At {t}° it is far above the {opt}° it prefers: it barely works ({perf}%) and may die of the heat any moment.", { t: deg(m.warmth), opt: deg(g2.topt), perf: Math.round(m.perf * 100) }) };
+      st2 = { key: "scalding", text: tr("mind.state.scalding", "Scalding"), why: tr("mind.state.scalding.why", "At {t}°, the water is far above its preferred {opt}°. It is functioning at only {perf}% and could die of heat stress at any moment.", { t: deg(m.warmth), opt: deg(g2.topt), perf: Math.round(m.perf * 100) }) };
     }
     if (!st2 && left < 8) {
-      st2 = { key: "starve", text: tr("mind.state.starve", "Starving"), why: tr("mind.state.starve.why", "Its energy ({e}) is nearly spent: about {left} s left at {rate}/s{hungry, select, yes {, with nothing it eats in reach} other {}}.", { e, left: Math.max(1, Math.round(left)), rate: (-net).toFixed(3), hungry: m.hungry ? "yes" : "no" }) };
+      st2 = { key: "starve", text: tr("mind.state.starve", "Starving"), why: tr("mind.state.starve.why", "Almost out of energy ({e}): about {left} s left at {rate}/s{hungry, select, yes {, with no food within reach} other {}}.", { e, left: Math.max(1, Math.round(left)), rate: (-net).toFixed(3), hungry: m.hungry ? "yes" : "no" }) };
     }
     const chaser = others.filter((s) => s.flee > 0).sort((a, b2) => b2.flee - a.flee)[0];
     if (!st2 && chaser && share2("flee") >= 0.15) {
-      st2 = { key: "flee", target: chaser.kind, text: tr("mind.state.flee", "Fleeing {sp}", { sp }), why: tr("mind.state.flee.why-chased", "{sp} is a hunter, and this cell swims away from hunters near it. It swims harder the closer the hunter gets{known, select, yes {: about {danger}% of their strikes would land} other {}}.", { sp, known: threat && threat.kind === chaser.kind ? "yes" : "no", danger: threat ? pct(threat.danger) : 0 }) };
+      st2 = { key: "flee", target: chaser.kind, text: tr("mind.state.flee", "Fleeing {sp}", { sp }), why: tr("mind.state.flee.why-chased", "{sp} is a predator, so this cell swims away from nearby predators — faster the closer they get{known, select,yes { (about {danger}% of their strikes would land)}other {}}.", { sp, known: threat && threat.kind === chaser.kind ? "yes" : "no", danger: threat ? pct(threat.danger) : 0 }) };
     }
     if (!st2 && threat && g2.photo <= 0.4 && -threat.sig > 0.2 * total) {
       st2 = { key: "flee", target: threat.kind, text: tr("mind.state.flee", "Fleeing {sp}", { sp }), why: tr("mind.state.flee.why-repelled", "{sp} hunts cells like this one: about {danger}% of their strikes would land. This cell's receptors are repelled by {sp}'s surface signature, so it is pushed away from them.", { sp, danger: pct(threat.danger) }) };
@@ -32787,11 +32787,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     if (!st2 && K3.heat && share2("heat") >= 0.25) {
       const warmer = g2.topt > m.warmth;
-      st2 = warmer ? { key: "seekwarm", text: tr("mind.state.seekwarm", "Seeking warmth"), why: tr("mind.state.seekwarm.why", "At {t}° it is colder than the {opt}° it prefers, so it swims up the warmth of the water around it.", { t: deg(m.warmth), opt: deg(g2.topt) }) } : { key: "seekcool", text: tr("mind.state.seekcool", "Seeking cooler water"), why: tr("mind.state.seekcool.why", "At {t}° it is warmer than the {opt}° it prefers, so it swims down the warmth of the water around it.", { t: deg(m.warmth), opt: deg(g2.topt) }) };
+      st2 = warmer ? { key: "seekwarm", text: tr("mind.state.seekwarm", "Seeking warmth"), why: tr("mind.state.seekwarm.why", "At {t}°, the water is colder than its preferred {opt}°, so it swims toward warmer water.", { t: deg(m.warmth), opt: deg(g2.topt) }) } : { key: "seekcool", text: tr("mind.state.seekcool", "Seeking cooler water"), why: tr("mind.state.seekcool.why", "At {t}°, the water is warmer than its preferred {opt}°, so it swims toward cooler water.", { t: deg(m.warmth), opt: deg(g2.topt) }) };
     }
     if (!st2 && share2("light") >= 0.25) {
       const up = (g2.phototaxis || 0) > 0;
-      st2 = up ? { key: "seeklight", text: tr("mind.state.seeklight", "Following the light"), why: tr("mind.state.seeklight.why", "At {light}% light, it pushes itself up the light's slope toward the brightest water{producer, select, yes {, where it photosynthesizes best} other {, where producers bloom}}.", { light: pct(m.light), producer: g2.photo > 0.4 ? "yes" : "no" }) } : { key: "shunlight", text: tr("mind.state.shunlight", "Seeking shade"), why: tr("mind.state.shunlight.why", "At {light}% light, it pushes itself down the light's slope, away from the bright bands where producers bloom and their grazers and hunters gather.", { light: pct(m.light) }) };
+      st2 = up ? { key: "seeklight", text: tr("mind.state.seeklight", "Following the light"), why: tr("mind.state.seeklight.why", "At {light}% light, it steers toward brighter water{producer, select,yes {, where it can photosynthesize faster}other {, where producers bloom}}.", { light: pct(m.light), producer: g2.photo > 0.4 ? "yes" : "no" }) } : { key: "shunlight", text: tr("mind.state.shunlight", "Seeking shade"), why: tr("mind.state.shunlight.why", "At {light}% light, it steers toward dimmer water, away from bright bands where producers, grazers, and predators gather.", { light: pct(m.light) }) };
     }
     if (!st2 && K3.heat && (g2.thermo || 0) > 0.2 && m.bonds > 0 && m.x < 0 && m.water < g2.topt - 1) {
       st2 = { key: "huddle", text: tr("mind.state.huddle", "Keeping warm"), why: tr("mind.state.huddle.why", "A heat-maker: it burns {rate}/s to run {above}° above the {water}° water, and its body holds the warmth in.", { rate: heatMaking.toFixed(3), above: deg(m.warmth - m.water), water: deg(m.water) }) };
@@ -32803,20 +32803,20 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       st2 = { key: "follow", target: draw.kind, text: tr("mind.state.follow", "Drawn to {sp}", { sp }), why: tr("mind.state.follow.why", "Its receptors are attracted to the surface signature of {sp}, so it gathers among them.", { sp }) };
     }
     if (!st2 && g2.photo > 0.4) {
-      st2 = net >= 0 ? { key: "bask", text: tr("mind.state.bask", "Basking"), why: tr("mind.state.bask.why", "Photosynthesizing: {gain}/s from {light}% light{warm, select, yes { in warm water that suits it ({perf}%)} other {}}, more than its {upkeep}/s upkeep.", { gain: m.photoGain.toFixed(3), light: pct(m.light), warm: K3.heat && m.perf > 1.05 ? "yes" : "no", perf: pct(m.perf), upkeep: m.upkeep.toFixed(3) }) } : { key: "dark", text: tr("mind.state.dark", "Waiting out the dark"), why: tr("mind.state.dark.why", "Photosynthesizing {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}}: less than its {upkeep}/s upkeep, so it is living on its reserves.", { gain: m.photoGain.toFixed(3), light: pct(m.light), poor: m.nutr < 3 ? "yes" : "no", upkeep: m.upkeep.toFixed(3) }) };
+      st2 = net >= 0 ? { key: "bask", text: tr("mind.state.bask", "Basking"), why: tr("mind.state.bask.why", "Photosynthesizing at {gain}/s from {light}% light{warm, select, yes { in comfortable water ({perf}% efficiency)} other {}}, exceeding its {upkeep}/s upkeep.", { gain: m.photoGain.toFixed(3), light: pct(m.light), warm: K3.heat && m.perf > 1.05 ? "yes" : "no", perf: pct(m.perf), upkeep: m.upkeep.toFixed(3) }) } : { key: "dark", text: tr("mind.state.dark", "Waiting out the dark"), why: tr("mind.state.dark.why", "Photosynthesizing at only {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}} — below its {upkeep}/s upkeep, so it is draining its energy reserves.", { gain: m.photoGain.toFixed(3), light: pct(m.light), poor: m.nutr < 3 ? "yes" : "no", upkeep: m.upkeep.toFixed(3) }) };
     }
     if (!st2) {
       const top = drives[0];
       const kinSig = species.find((s) => s.kin)?.sig || 0;
       const flowing = len(m.flow) > len(m.vel) && len(m.flow) > 0.05;
-      if (top && top.key === "align") st2 = { key: "school", text: tr("mind.state.school", "Schooling"), why: tr("mind.state.school.why", "Steering to match the heading of its own kind around it.") };
+      if (top && top.key === "align") st2 = { key: "school", text: tr("mind.state.school", "Schooling"), why: tr("mind.state.school.why", "Steering to match the direction of nearby cells of its own species.") };
       else if (top && top.key === "bond") st2 = { key: "body", text: tr("mind.state.body", "Holding its body together"), why: tr("mind.state.body.why", "Its bonds are the strongest pull on it: the body keeps its shape.") };
-      else if (top && top.key === "kin") st2 = kinSig >= 0 ? { key: "gather", text: tr("mind.state.gather", "Gathering with its kind"), why: tr("mind.state.gather.why", "Drawn toward cells of its own species.") } : { key: "spread", text: tr("mind.state.spread", "Spreading from its kind"), why: tr("mind.state.spread.why", "Its own species repels it, so it keeps its distance.") };
+      else if (top && top.key === "kin") st2 = kinSig >= 0 ? { key: "gather", text: tr("mind.state.gather", "Gathering with kin"), why: tr("mind.state.gather.why", "Drawn toward cells of its own species.") } : { key: "spread", text: tr("mind.state.spread", "Spreading out"), why: tr("mind.state.spread.why", "Its own species repels it, so it keeps its distance.") };
       else if (top && top.key === "space") st2 = { key: "jostle", text: tr("mind.state.jostle", "Jostled in a crowd"), why: tr("mind.state.jostle.why", "Packed in tight: the strongest push on it is other cells' personal space.") };
       else if (top && top.key === "stone") st2 = { key: "blocked", text: tr("mind.state.blocked", "Pressed against stone"), why: tr("mind.state.blocked.why", "It is being pushed around a stone grain.") };
-      else if (flowing) st2 = { key: "drift", text: tr("mind.state.drift", "Drifting on the current"), why: tr("mind.state.drift.why", "Nothing nearby pulls on it much; the current carries it.") };
-      else if (top && top.key === "swim") st2 = { key: "cruise", text: tr("mind.state.cruise", "Cruising"), why: m.hungry ? tr("mind.state.cruise.why-hungry", "Hungry (energy {e} of the {need} it needs to divide) but nothing it eats is near, so it swims on.", { e, need: needs }) : tr("mind.state.cruise.why", "Swimming on, with nothing nearby pulling on it much.") };
-      else st2 = { key: "idle", text: tr("mind.state.idle", "Idling"), why: m.hungry ? tr("mind.state.idle.why-hungry", "Hungry (energy {e} of the {need} it needs to divide), but nothing it eats is in sight.", { e, need: needs }) : tr("mind.state.idle.why", "Nothing nearby pulls on it much.") };
+      else if (flowing) st2 = { key: "drift", text: tr("mind.state.drift", "Drifting on the current"), why: tr("mind.state.drift.why", "Nothing nearby is strongly pulling on it, so it drifts with the current.") };
+      else if (top && top.key === "swim") st2 = { key: "cruise", text: tr("mind.state.cruise", "Cruising"), why: m.hungry ? tr("mind.state.cruise.why-hungry", "Hungry (energy {e} of {need} needed to divide), but no food is nearby, so it keeps swimming.", { e, need: needs }) : tr("mind.state.cruise.why", "Swimming forward with no strong pulls from nearby cells.") };
+      else st2 = { key: "idle", text: tr("mind.state.idle", "Idling"), why: m.hungry ? tr("mind.state.idle.why-hungry", "Hungry (energy {e} of {need} needed to divide), with no food in range.", { e, need: needs }) : tr("mind.state.idle.why", "No strong pulls from anything nearby.") };
     }
     const shelter = Math.min(K3.refugeMax, m.stoneN * K3.refuge);
     const meadow = g2.photo <= 0.4 ? Math.min(K3.refugeMax, (m.plantN || 0) * K3.plantRefuge) : 0;
@@ -32824,15 +32824,15 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     const low = Math.max(1, Math.round(left));
     const flags = [
       // i18n: {e} its energy and {need} the energy it divides at, to two decimals
-      { key: "hungry", label: tr("mind.lamp.hungry", "Hungry"), on: m.hungry, hint: m.hungry ? tr("mind.lamp.hungry.on", "Hungry: energy {e} of the {need} it needs to divide. It is drawn to food and eats what comes in reach.", { e, need: needs }) : g2.photo > 0.4 && m.eatEff <= 0.1 ? tr("mind.lamp.hungry.light", "Lives on light alone: too committed to photosynthesis to eat.") : tr("mind.lamp.hungry.off", "Not hungry: energy {e} of the {need} it needs to divide.", { e, need: needs }) },
+      { key: "hungry", label: tr("mind.lamp.hungry", "Hungry"), on: m.hungry, hint: m.hungry ? tr("mind.lamp.hungry.on", "Hungry (energy {e} of {need} needed to divide). Drawn toward food and eats anything within reach.", { e, need: needs }) : g2.photo > 0.4 && m.eatEff <= 0.1 ? tr("mind.lamp.hungry.light", "Lives on light alone: too committed to photosynthesis to eat.") : tr("mind.lamp.hungry.off", "Not hungry (energy {e} of {need} needed to divide).", { e, need: needs }) },
       // i18n: {age} seconds; {own} the energy it divides at for itself, to two decimals
-      { key: "full", label: tr("mind.lamp.full", "Ready to divide"), on: E >= need && m.mature && !m.cyst, hint: E >= need ? m.mature ? tr("mind.lamp.full.on", "Has the energy to divide; {silt, select, yes {a grain of silt is in reach.} other {needs a grain of silt within reach to build a child from.}}", { silt: m.siltNear ? "yes" : "no" }) : tr("mind.lamp.full.young", "Has the energy, but divides only once {age} s old.", { age: Math.round(K3.mature * g2.lifespan) }) : tr("mind.lamp.full.off", "Divides at {need} energy: its own {own} and its child's body.", { need: needs, own: g2.reproE.toFixed(2) }) },
+      { key: "full", label: tr("mind.lamp.full", "Ready to divide"), on: E >= need && m.mature && !m.cyst, hint: E >= need ? m.mature ? tr("mind.lamp.full.on", "Has the energy to divide; {silt, select, yes {a grain of silt is in reach.} other {needs a grain of silt within reach to build a child from.}}", { silt: m.siltNear ? "yes" : "no" }) : tr("mind.lamp.full.young", "Has enough energy, but cannot divide until it is {age} s old.", { age: Math.round(K3.mature * g2.lifespan) }) : tr("mind.lamp.full.off", "Divides at {need} energy: its own {own} and its child's body.", { need: needs, own: g2.reproE.toFixed(2) }) },
       { key: "threat", label: tr("mind.lamp.threat", "Predator in reach"), on: !!threat, target: threat ? threat.kind : null, hint: threat ? tr("mind.lamp.threat.on", "{sp}, within reach, hunts cells like this one: about {danger}% of their strikes would land.", { sp, danger: pct(threat.danger) }) : tr("mind.lamp.threat.off", "Nothing within reach has learned to catch cells like this one.") },
       // i18n: {left} seconds
       { key: "low", label: tr("mind.lamp.low", "Energy running out"), on: left < 30, hint: left < 30 ? tr("mind.lamp.low.on", "About {left} s of energy left without {producer, select, yes {more light} other {a meal}}.", { left: low, producer: g2.photo > 0.4 ? "yes" : "no" }) : tr("mind.lamp.low.off", "Energy reserves are not running out.") },
       { key: "lean", label: tr("mind.lamp.lean", "Saving energy"), on: lean < 0.8, hint: tr("mind.lamp.lean.hint", "A cell low on energy slows its metabolism: this one burns {lean}% of its full upkeep.", { lean: pct(lean) }) },
       // i18n: {n} cells of its own kind around it; {extra} a percentage
-      { key: "crowd", label: tr("mind.lamp.crowd", "Crowded by kin"), on: m.kinCost > 1.01, hint: m.kinCost > 1.01 ? tr("mind.lamp.crowd.on", "Packed among {n} of its own kind: upkeep +{extra}%.", { n: Math.round(m.kinN), extra: pct(m.kinCost - 1) }) : tr("mind.lamp.crowd.off", "Fewer than {n} of its own kind around (bond partners aside): no crowding cost.", { n: K3.kinFree + 1 }) },
+      { key: "crowd", label: tr("mind.lamp.crowd", "Crowded by kin"), on: m.kinCost > 1.01, hint: m.kinCost > 1.01 ? tr("mind.lamp.crowd.on", "Crowded by {n} cells of its own species: upkeep +{extra}%.", { n: Math.round(m.kinN), extra: pct(m.kinCost - 1) }) : tr("mind.lamp.crowd.off", "Fewer than {n} nearby cells of its own species (excluding bond partners): no crowding penalty.", { n: K3.kinFree + 1 }) },
       // i18n: {among}: what hides it (stone, producers or both); {hid} a percentage
       { key: "shelter", label: tr("mind.lamp.shelter", "Sheltered"), on: hid >= 0.05, hint: hid >= 0.05 ? tr("mind.lamp.shelter.on", "{among, select, both {Among stone and producers} stone {Among stone} other {Hidden among producers}}: attacks on it miss about {hid}% of the time.", { among: shelter > 0 && meadow > 0 ? "both" : shelter > 0 ? "stone" : "producers", hid: pct(hid) }) : g2.photo <= 0.4 ? tr("mind.lamp.shelter.off", "No stone or producers nearby to hide among.") : tr("mind.lamp.shelter.off-producer", "No stone nearby to hide among.") }
     ];
@@ -32843,7 +32843,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         tone: cold ? "cold" : hot ? "hot" : "",
         label: cold ? tr("mind.lamp.cold", "Too cold") : hot ? tr("mind.lamp.hot", "Too hot") : tr("mind.lamp.comfortable", "Comfortable"),
         on: cold || hot,
-        hint: tr("mind.lamp.thermal.hint", "{t}°, it prefers {range}: {state, select, cold {{perf}% of its best{torpid, select, yes {; torpid} other {}}.} hot {{perf}% of its best{scald, select, yes {; it may scald} other {}}.} other {comfortable.}}", { t: deg(m.warmth), range, state: cold ? "cold" : hot ? "hot" : "fine", perf: pct(m.perf), torpid: m.torpid ? "yes" : "no", scald: m.x > 0.8 ? "yes" : "no" })
+        hint: tr("mind.lamp.thermal.hint", "Water is {t}° (prefers {range}): {state, select, cold {{perf}% efficiency{torpid, select, yes {; torpid} other {}}.} hot {{perf}% efficiency{scald, select, yes {; at risk of scalding} other {}}.} other {comfortable.}}", { t: deg(m.warmth), range, state: cold ? "cold" : hot ? "hot" : "fine", perf: pct(m.perf), torpid: m.torpid ? "yes" : "no", scald: m.x > 0.8 ? "yes" : "no" })
       });
     }
     if (m.cyst) {
@@ -33013,7 +33013,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           r.kind = k2;
           const g2 = k2 != null ? genomeFor(k2) : null;
           setHTML(r.sig, g2 ? sigil(g2, 16) : "");
-          setHTML(r.name, k2 == null ? "—" : i === 0 ? tr("mind.nb.own", "its own kind") : linkName(k2));
+          setHTML(r.name, k2 == null ? "—" : i === 0 ? tr("mind.nb.own", "own species") : linkName(k2));
         }
         r.row.classList.toggle("empty", !s);
         setText(r.n, s ? String(Math.max(1, Math.round(s.n))) : i === 0 ? "0" : "");
@@ -33230,7 +33230,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       st2.actKey = "";
       render(true);
     });
-    const cardBtn = (serial) => api2.saved(serial) ? `<button type="button" class="btn" data-act="card" data-hint="${tr("spec.act.card.hint", "Species card: name it, share it, load the pipette with it")}">${tr("spec.act.card", "Card")}</button>` : `<button type="button" class="btn" data-act="save" data-hint="${tr("spec.act.save.hint", "Save its card to the cabinet, to carry it to any world")}">${tr("spec.act.save", "Save")}</button>`;
+    const cardBtn = (serial) => api2.saved(serial) ? `<button type="button" class="btn" data-act="card" data-hint="${tr("spec.act.card.hint", "Species card: name it, share it, load the pipette with it")}">${tr("spec.act.card", "Card")}</button>` : `<button type="button" class="btn" data-act="save" data-hint="${tr("spec.act.save.hint", "Save this species card to the cabinet so you can carry it to any world")}">${tr("spec.act.save", "Save")}</button>`;
     const comp2 = (label3, tip, shares, g2, hint) => {
       const types = [0, 1, 2].filter((r) => shares[r] > 5e-4);
       const pct = (v2) => v2 < 0.01 ? "<1" : String(Math.round(v2 * 100));
@@ -33308,13 +33308,13 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       let h = kv(tr("spec.cell.type", "Cell type"), tr("spec.cell.type.value", "{role}-cell", { role: `<span class="greek">${ROLE[p2.role]}</span>` }), "celltype");
       const m = mind && mind.m;
       if (K3.heat && !past && g2) {
-        h += kv(tr("spec.cell.warmth", "Warmth"), !m ? "—" : m.torpid ? tr("spec.cell.warmth.torpid", "{t}° · torpid, {below}° below its range", { t: Math.round(m.warmth), below: belowRange(g2, K3, m.warmth) }) : m.x > 0.8 ? tr("spec.cell.warmth.scalding", "{t}° · scalding, best {opt}°", { t: Math.round(m.warmth), opt: Math.round(g2.topt) }) : tr("spec.cell.warmth.works", "{t}° · works {perf}%, best {opt}°{own, select, yes { · runs {warm}° warm} other {}}", { t: Math.round(m.warmth), perf: Math.round(m.perf * 100), opt: Math.round(g2.topt), own: m.warmth - m.water > 0.4 ? "yes" : "no", warm: Math.round(m.warmth - m.water) }), "thermal");
+        h += kv(tr("spec.cell.warmth", "Warmth"), !m ? "—" : m.torpid ? tr("spec.cell.warmth.torpid", "{t}° · torpid, {below}° below its range", { t: Math.round(m.warmth), below: belowRange(g2, K3, m.warmth) }) : m.x > 0.8 ? tr("spec.cell.warmth.scalding", "{t}° · scalding, best {opt}°", { t: Math.round(m.warmth), opt: Math.round(g2.topt) }) : tr("spec.cell.warmth.works", "{t}° · {perf}% efficiency (best {opt}°){own, select, yes { · +{warm}° self-warmed} other {}}", { t: Math.round(m.warmth), perf: Math.round(m.perf * 100), opt: Math.round(g2.topt), own: m.warmth - m.water > 0.4 ? "yes" : "no", warm: Math.round(m.warmth - m.water) }), "thermal");
       }
       if (p2.cause !== CYST) h += kv(tr("spec.cell.origin", "Origin"), CAUSE[p2.cause] || tr("spec.cell.origin.founder", "a founder of this world"), "origin");
       h += kv(tr("spec.cell.generation", "Generation"), fmt(p2.gen), "generation");
       h += kv(tr("spec.cell.speed", "Speed"), fmtLen(Math.hypot(p2.vx, p2.vy), "/s"), "speed");
       if (K3.beatWill && beats(g2) && p2.cause !== CYST) {
-        h += kv(tr("spec.cell.beating", "Beating"), p2.will <= 0 ? `<span class="nil">${tr("spec.cell.beating.resting", "resting")}</span>` : tr("spec.cell.beating.value", "swings {deg}° · {p}% of full", { deg: Math.round(g2.beat[0] * p2.will * 57.3), p: Math.round(p2.will * 100) }), "beat");
+        h += kv(tr("spec.cell.beating", "Beating"), p2.will <= 0 ? `<span class="nil">${tr("spec.cell.beating.resting", "resting")}</span>` : tr("spec.cell.beating.value", "swings {deg}° · {p}% strength", { deg: Math.round(g2.beat[0] * p2.will * 57.3), p: Math.round(p2.will * 100) }), "beat");
       }
       return blk(past ? tr("spec.cell.title-past", "The cell, last seen") : `<i class="corner cell"></i>${tr("spec.cell.title", "This cell")}`, h);
     }
@@ -33325,14 +33325,14 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       h += kv(tr("spec.budget.upkeep", "Upkeep"), b2 ? `<span class="neg">${signed(-b2.upkeep)}/s</span>` : "—", "upkeep");
       h += kv(tr("spec.budget.crowding", "Crowding"), !b2 ? "—" : b2.crowding > 0.01 ? tr("spec.budget.upkeep-more", "upkeep +{p}%", { p: Math.round(b2.crowding * 100) }) : none, "crowding");
       if (g2 && (g2.adhesion || 0) > K3.adhMin) h += kv(tr("spec.budget.bond-share", "Bond share"), !b2 ? "—" : b2.thrift > 1e-3 ? tr("spec.budget.upkeep-less", "upkeep −{p}%", { p: Math.round(b2.thrift * 100) }) : none, "bondthrift");
-      if (K3.heat) h += kv(tr("spec.budget.heat-stress", "Heat stress"), !b2 ? "—" : mind.m.torpid ? tr("spec.budget.torpid", "torpid: burns {p}% of its upkeep", { p: Math.round(K3.torporCost * 100) }) : b2.stress > 0.01 ? tr("spec.budget.upkeep-more", "upkeep +{p}%", { p: Math.round(b2.stress * 100) }) : none, "thermal");
+      if (K3.heat) h += kv(tr("spec.budget.heat-stress", "Heat stress"), !b2 ? "—" : mind.m.torpid ? tr("spec.budget.torpid", "torpid: {p}% normal upkeep", { p: Math.round(K3.torporCost * 100) }) : b2.stress > 0.01 ? tr("spec.budget.upkeep-more", "upkeep +{p}%", { p: Math.round(b2.stress * 100) }) : none, "thermal");
       if (K3.heat && g2 && (g2.thermo || 0) > 5e-3) h += kv(tr("spec.budget.heat-making", "Heat-making"), b2 ? `<span class="neg">${signed(-b2.heatMaking)}/s</span>` : "—", "heatmaker");
       if (g2 && (1 - g2.photo) ** 2 > 0.1) h += kv(tr("spec.budget.gut", "Gut"), !b2 ? "—" : b2.gut > 0.01 ? tr("spec.budget.gut-full", "{p}% full", { p: Math.round(b2.gut * 100) }) : `<span class="nil">${tr("spec.budget.gut-empty", "empty")}</span>`, "mind-gut");
       if (K3.beatWill && beats(g2)) {
         const cost = K3.beatCost * K3.metab * g2.beat[0] * g2.beat[1] * (p2.will || 0), up = b2 ? b2.upkeep - cost : 0;
         h += kv(tr("spec.budget.beating", "Beating"), !b2 ? "—" : cost > 1e-7 && up > 1e-6 ? tr("spec.budget.upkeep-more", "upkeep +{p}%", { p: (100 * cost / up).toFixed(cost / up < 1e-3 ? 2 : cost / up < 0.1 ? 1 : 0) }) : none, "beat");
       }
-      h += kv(tr("spec.budget.lean", "Saving energy"), !b2 ? "—" : b2.lean < 0.995 ? tr("spec.budget.lean-burns", "burns {p}% of its upkeep", { p: Math.round(b2.lean * 100) }) : none, "lean");
+      h += kv(tr("spec.budget.lean", "Saving energy"), !b2 ? "—" : b2.lean < 0.995 ? tr("spec.budget.lean-burns", "{p}% normal upkeep", { p: Math.round(b2.lean * 100) }) : none, "lean");
       h += kv(tr("spec.budget.net", "Net"), b2 ? tr("spec.budget.net-value", "<net>{rate}/s</net> between meals", { rate: signed(b2.net), net: (c) => `<span class="${b2.net >= 0 ? "pos" : "neg"}">${c.join("")}</span>` }) : "—", "mind-net");
       return blk(tr("spec.budget", "Energy budget"), h, { tip: "energy" });
     }
@@ -33352,7 +33352,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const tot = o.roles[0] + o.roles[1] + o.roles[2] || 1;
         h += comp2(tr("spec.org.cell-types", "Cell types"), "celltype", o.roles.map((c) => c / tot), g2, tr("spec.org.cell-types.hint", "Of its {n, plural, other {# cells}}: {mix}.", { n: tot, mix: [0, 1, 2].filter((r) => o.roles[r]).map((r) => `${fmt(o.roles[r])} ${ROLE[r]}`).join(", ") }));
       }
-      if (K3.beatWill && beats(g2) && o.cells > 1 && o.beating != null) h += kv(tr("spec.org.beating", "Beating"), o.beating ? tr("spec.org.beating-value", "{n} of {total} cells · {p}% of full", { n: o.beating, total: o.cells, p: Math.round(o.will * 100) }) : `<span class="nil">${tr("spec.org.beating-none", "resting")}</span>`, "beat");
+      if (K3.beatWill && beats(g2) && o.cells > 1 && o.beating != null) h += kv(tr("spec.org.beating", "Beating"), o.beating ? tr("spec.org.beating-value", "{n} of {total} cells · {p}% strength", { n: o.beating, total: o.cells, p: Math.round(o.will * 100) }) : `<span class="nil">${tr("spec.org.beating-none", "resting")}</span>`, "beat");
       if ((g2.adhesion || 0) > K3.adhMin) h += kv(tr("spec.org.touching", "Touching"), o.touching ? tr("spec.org.touching-n", "{n} other species", { n: o.touching }) : tr("spec.org.touching-none", "no other species"), "touching");
       return blk(past ? tr("spec.org.title-past", "Its organism, last seen") : `<i class="corner org"></i>${term("organism", tr("spec.org.title", "Organism"))}`, h);
     }
@@ -33388,7 +33388,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       h += `<div class="song-tags">${d.tags.map((t, i) => `<span class="term" data-tip="${["instrument", "register", "tempo"][i]}" tabindex="0">${esc2(t)}</span>`).join("<i>·</i>")}</div>`;
       if (!compact) {
         h += `<p class="note">${esc2(d.line)}</p>`;
-        if (diff) h += `<p class="note song-diff">${diff.length ? tr("spec.song.diff", "Compared with {name}’s song (drawn dashed): {diff}.", { name: spLink(anc.serial, anc.name), diff: esc2(diff.join(", ")) }) : tr("spec.song.same", "The same song as its ancestor {name}.", { name: spLink(anc.serial, anc.name) })}</p>`;
+        if (diff) h += `<p class="note song-diff">${diff.length ? tr("spec.song.diff", "Compared to {name}’s song (dashed line): {diff}.", { name: spLink(anc.serial, anc.name), diff: esc2(diff.join(", ")) }) : tr("spec.song.same", "The same song as its ancestor {name}.", { name: spLink(anc.serial, anc.name) })}</p>`;
       }
       return `<div class="blk song" data-slot="${slot}" data-tag="sp${g2.serial}">${h}</div>`;
     }
@@ -33433,7 +33433,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         s += kv(tr("spec.sp.arose", "Arose"), tr("spec.sp.arose-value", "{at}{founder, select, yes { · {origin}} other {}}", { at: fmtClock(src.born || 0), founder: src.founder ? "yes" : "no", origin: src.founder ? api2.originWord(src) : "" }));
         const gen = life.genera.get(src.genus);
         s += kv(tr("spec.sp.genus", "Genus"), gen ? gen.from ? tr("spec.sp.genus-split", "{name} · split from {from}", { name: esc2(gen.name), from: esc2(gen.from) }) : esc2(gen.name) : "–", "genus");
-        s += kv(tr("spec.sp.mutations", "Mutations"), tr("spec.sp.mutations-value", "{n} from its founder", { n: g2.depth }), "depth");
+        s += kv(tr("spec.sp.mutations", "Mutations"), tr("spec.sp.mutations-value", "{n} steps from founder", { n: g2.depth }), "depth");
         if (K3.heat) s += kv(tr("spec.sp.niche", "Thermal niche"), nicheWords(g2), "optimum");
       }
       h += blk(tr("spec.sp.glance", "At a glance"), s, { tip: "species" });
@@ -33463,18 +33463,18 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         b2 += kv(tr("spec.body.growth", "Growth"), describeGrowth(growPlan(g2, K3), g2, K3), "growth");
         const main = BOND_KINDS[bondKindLike(g2, g2, 0, 0, K3)];
         const tails = !growPlan(g2, K3) && hasTails(g2, K3) ? BOND_KINDS[bondKindLike(g2, g2, 2 ** 31, 2 ** 31, K3)] : main;
-        b2 += kv(tr("spec.body.bonds", "Bonds"), tails !== main ? tr("spec.body.bonds-tails", "{kind}, tails of {tails}", { kind: BOND_NAME[main], tails: BOND_NAME[tails] }) : BOND_NAME[main], "bond");
+        b2 += kv(tr("spec.body.bonds", "Bonds"), tails !== main ? tr("spec.body.bonds-tails", "{kind} (tails: {tails})", { kind: BOND_NAME[main], tails: BOND_NAME[tails] }) : BOND_NAME[main], "bond");
       }
       if (g2.calcify > 5e-3) b2 += trait(tr("spec.body.calcify", "Calcifying"), g2.calcify, 0, 1, `${Math.round(g2.calcify * 100)}%`, "calcify");
-      if (sheathOf(g2)) b2 += kv(tr("spec.body.jelly", "Jelly"), (g2.adhesion || 0) > K3.adhMin && !growPlan(g2, K3) && ((g2.adhesion || 0) - K3.tightFrom) / K3.tightSpan <= 0.9 ? tr("spec.body.jelly-value", "lives in jelly that keeps strangers out") : tr("spec.body.jelly-latent", "makes jelly, but no body to fill"), "jelly");
-      else if (g2.photo <= 0.4) b2 += kv(tr("spec.body.pierce", "Pierces jelly"), pierceOf(g2) ? tr("spec.body.pierce-value", "yes: bursts in when hungry, tearing it open") : tr("spec.body.pierce-no", "no"), "jelly");
+      if (sheathOf(g2)) b2 += kv(tr("spec.body.jelly", "Jelly"), (g2.adhesion || 0) > K3.adhMin && !growPlan(g2, K3) && ((g2.adhesion || 0) - K3.tightFrom) / K3.tightSpan <= 0.9 ? tr("spec.body.jelly-value", "enclosed in protective jelly that blocks other species") : tr("spec.body.jelly-latent", "has the jelly gene, but does not form a body that holds it"), "jelly");
+      else if (g2.photo <= 0.4) b2 += kv(tr("spec.body.pierce", "Pierces jelly"), pierceOf(g2) ? tr("spec.body.pierce-value", "yes (breaks through jelly when hungry, tearing it open)") : tr("spec.body.pierce-no", "no"), "jelly");
       b2 += trait(tr("spec.body.size", "Size"), g2.size, 0.45, 2.6, fmtLen(0.17 * g2.size), "size");
       b2 += kv(tr("spec.body.shape", "Shape"), CELL_SHAPES[cellShape(g2, role)], "size");
       h += blk(tr("spec.body", "Body"), b2);
       let m = trait(tr("spec.move.swimming", "Swimming"), g2.swim * (1 - g2.photo), 0, 3, (g2.swim * (1 - g2.photo)).toFixed(2), "swimming");
       if ((g2.adhesion || 0) > K3.adhMin) {
         const amp = g2.beat?.[0] ?? 0;
-        m += trait(tr("spec.move.beat", "Beat"), amp, 0, 0.6, amp <= 5e-3 ? tr("spec.none", "none") : tr("spec.move.beat-value", "{deg}° · {still, select, yes {holds still} other {{hz} Hz}}", { deg: Math.round(amp * 57.3), hz: (g2.beat[1] ?? 0).toFixed(1), still: beats(g2) ? "no" : "yes" }), "beat");
+        m += trait(tr("spec.move.beat", "Beat"), amp, 0, 0.6, amp <= 5e-3 ? tr("spec.none", "none") : tr("spec.move.beat-value", "{deg}° · {still, select, yes {stationary} other {{hz} Hz}}", { deg: Math.round(amp * 57.3), hz: (g2.beat[1] ?? 0).toFixed(1), still: beats(g2) ? "no" : "yes" }), "beat");
         if (beats(g2)) m += kv(tr("spec.move.beat-wave", "Beat wave"), tr("spec.move.beat-wave-value", "{n} cells crest to crest", { n: Math.round(6.283 / Math.max(g2.beat[2] ?? 0.6, 0.05)) }), "beat");
       }
       m += trait(tr("spec.move.schooling", "Schooling"), g2.align, 0, 1, `${Math.round(g2.align * 100)}%`, "schooling");
@@ -33530,7 +33530,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       let d = "";
       for (let t = 0; t <= 45; t += 0.5) d += `${t ? "L" : "M"}${X2(t).toFixed(1)},${Y2(thermalPerf(g2, t, K3).perf).toFixed(1)}`;
       const water = Math.round(eng.tbg * 2) / 2, live = thermalPerf(g2, water, K3);
-      h += `<svg class="niche" viewBox="0 0 ${W4} ${H4}" preserveAspectRatio="none" aria-label="${tr("spec.temp.curve.aria", "How well it works from 0 to 45°")}"><line x1="0" x2="${W4}" y1="${Y2(1)}" y2="${Y2(1)}" class="n-one"/><path d="${d}" class="n-curve"/><line x1="${X2(water)}" x2="${X2(water)}" y1="0" y2="${H4}" class="n-water"/><circle cx="${X2(water)}" cy="${Y2(live.perf)}" r="2.5" class="n-dot"/></svg><div class="legend-note"><span>0°</span><span>${tr("spec.temp.water", "open water {t}° · {perf}%", { t: water, perf: Math.round(live.perf * 100) })}</span><span>45°</span></div>`;
+      h += `<svg class="niche" viewBox="0 0 ${W4} ${H4}" preserveAspectRatio="none" aria-label="${tr("spec.temp.curve.aria", "Performance curve from 0° to 45°")}"><line x1="0" x2="${W4}" y1="${Y2(1)}" y2="${Y2(1)}" class="n-one"/><path d="${d}" class="n-curve"/><line x1="${X2(water)}" x2="${X2(water)}" y1="0" y2="${H4}" class="n-water"/><circle cx="${X2(water)}" cy="${Y2(live.perf)}" r="2.5" class="n-dot"/></svg><div class="legend-note"><span>0°</span><span>${tr("spec.temp.water", "open water {t}° · {perf}%", { t: water, perf: Math.round(live.perf * 100) })}</span><span>45°</span></div>`;
       return h;
     }
     function setTabs(list) {
@@ -33640,7 +33640,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           const hl2 = sp && api2.focusKey() === `sp:${sp.serial}`;
           const ride = api2.riding();
           const cardB = sp ? cardBtn(sp.serial) : "";
-          const rideB = sel.lost ? api2.rideEnded() ? RIDE_REL : "" : `<button type="button" class="btn" data-act="ride" aria-pressed="${ride}" data-hint="${ride ? tr("spec.act.ride.off-hint", "Get off · Enter") : tr("spec.act.ride.hint", "Ride it: the view follows it; WASD, the arrows or a held click steer · Enter")}">${tr("spec.act.ride", "Ride")}</button>`;
+          const rideB = sel.lost ? api2.rideEnded() ? RIDE_REL : "" : `<button type="button" class="btn" data-act="ride" aria-pressed="${ride}" data-hint="${ride ? tr("spec.act.ride.off-hint", "Stop riding · Enter") : tr("spec.act.ride.hint", "Ride this cell: camera follows it, steer with WASD, arrow keys, or by holding click · Enter")}">${tr("spec.act.ride", "Ride")}</button>`;
           setActs(`c${sel.lost}${api2.rideEnded()}${hl2}${!!sp}${ride}${cardB.length}`, `${rideB}${sp && sp.alive ? `<button type="button" class="btn" data-act="hl" aria-pressed="${!!hl2}" data-hint="${tr("spec.act.highlight.hint", "Highlight its species")}">${tr("spec.act.highlight", "Highlight")}</button>` : ""}${cardB}`);
           if (g2) {
             const dv = divEnergy(g2, K3);
@@ -34058,21 +34058,21 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         { text: tr("help.k2", "Pan · zoom"), keys: [drag, K("W A S D"), K("↑ ← ↓ →"), wheel, K("−"), K("=")], pad: [P("L"), P("LT"), P("RT")] },
         { text: tr("help.zoom-reset", "Reset zoom"), keys: [K("Z")], pad: [P("R3")] },
         { text: tr("help.k5", "Auto camera · go to next scene"), keys: [K("P"), K("X")], pad: [P("UP")] },
-        { text: tr("help.k9", "Back: put the tool down, get off, close a panel, clear the highlight and map"), keys: [esc3], pad: [P("E")] },
+        { text: tr("help.k9", "Back: put away the active tool, stop riding, close a panel, or clear the highlight and map"), keys: [esc3], pad: [P("E")] },
         { text: tr("help.menu", "Menu: save, load, new world, pool events, settings, quit"), keys: [esc3, nothingOpen], pad: [P("MENU")] }
       ] },
       { group: tr("help.group.time", "Time"), rows: [
         { text: tr("help.k3", "Pause · resume"), keys: [space], pad: [P("DOWN")] },
         { text: tr("help.k4", "Slower · faster · real time · max"), keys: [K(","), K("."), K("/"), K(">")], pad: [P("LEFT"), P("RIGHT")] }
       ] },
-      { group: tr("help.group.specimen", "The specimen"), rows: [
+      { group: tr("help.group.specimen", "Specimen"), rows: [
         { text: tr("help.k8", "Ride the specimen: follow and control it · switch to newest kin"), keys: [enter, tab], pad: [P("W"), riding, P("S")] },
         { text: tr("help.k-steer", "Riding: steer the specimen (gathers speed when held); tapping around the specimen also steers"), keys: [K("W A S D"), K("↑ ← ↓ →")], pad: [P("L")] },
-        { text: tr("help.panel", "Into the side panel · scroll it"), keys: [tab, wheel], pad: [P("N"), P("R")] }
+        { text: tr("help.panel", "Focus or scroll the side panel"), keys: [tab, wheel], pad: [P("N"), P("R")] }
       ] },
-      { group: tr("help.group.hand", "The hand"), rows: [
-        { text: tr("help.k16", "Swap tools: 1. loupe, 2. touch, 3. lamp, 4. shade, 5. warm, 6. cold, 7. needle, 8. pipette · 0. pan"), keys: [K("1–8"), K("0")], pad: [P("LB"), W2(tr("pad.lb-tools", "held: the tool rose · tapped: the last tool"))] },
-        { text: tr("help.tool-use", "Use the tool in hand"), keys: [click], pad: [P("S")] },
+      { group: tr("help.group.hand", "Tools"), rows: [
+        { text: tr("help.k16", "Swap tools: 1. loupe, 2. touch, 3. lamp, 4. shade, 5. warm, 6. cold, 7. needle, 8. pipette · 0. pan"), keys: [K("1–8"), K("0")], pad: [P("LB"), W2(tr("pad.lb-tools", "hold: tool wheel · tap: last tool"))] },
+        { text: tr("help.tool-use", "Use active tool"), keys: [click], pad: [P("S")] },
         { text: tr("help.pipette-mode", "Pipette: switch between loading and dispensing"), keys: [K("⇧"), keyHeld], pad: [P("W")] },
         { text: tr("help.k18", "Adjust tool effect radius (with the loupe: its magnification)"), keys: [K("["), K("]"), shiftWheel], pad: [P("R")] },
         { text: tr("help.k17", "The bench · drop tool"), keys: [K("B"), esc3], pad: [P("RB"), tap, P("E")] }
@@ -34085,7 +34085,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         { text: tr("help.k10", "Collapse or open the Field Lab"), keys: [K("K")], pad: [P("VIEW")] },
         { text: tr("help.k-lineage-back", "In the Lab’s Lineage view: go back up a species in the lineage tree"), keys: [esc3, K("⌫")], pad: [P("E")] },
         { text: tr("help.k11", "Settings"), keys: [K("V")], pad: [P("MENU"), toSettings] },
-        { text: tr("help.list", "This list of controls"), keys: [K("?")], pad: [P("MENU"), toControls] },
+        { text: tr("help.list", "Show controls"), keys: [K("?")], pad: [P("MENU"), toControls] },
         { text: tr("help.k12", "Sound on or off"), keys: [K("M")], pad: [inSettings] },
         { text: tr("help.k19", "Full screen · hide readouts · hide everything"), keys: [K("F"), K("I"), K("U")], pad: [inSettings] },
         { text: tr("help.k20", "Discard this world and start a new one"), keys: [K("⇧R ⇧R")], pad: [P("MENU"), toNew] }
@@ -38342,7 +38342,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           const cx = x0 + w0 * (i + 0.5) / row.length;
           at2.set(nd.kind, { cx, cy, l: cx - NODE_W / 2, r: cx + NODE_W / 2, t: cy - NODE_H / 2, b: cy + NODE_H / 2, nd });
         });
-        text2("micro", [tr("notes.web.hunters", "HUNTERS"), tr("notes.web.grazers", "GRAZERS"), tr("notes.web.producers", "PRODUCERS")][lv], x + 12, cy + 4, rgba2(INK32, 1));
+        text2("micro", [tr("notes.web.hunters", "PREDATORS"), tr("notes.web.grazers", "GRAZERS"), tr("notes.web.producers", "PRODUCERS")][lv], x + 12, cy + 4, rgba2(INK32, 1));
       });
       const u = reduced ? 1 : ease3((t - 0.2) / 0.6), ends = /* @__PURE__ */ new Map(), total = W22.edges.reduce((s2, e) => s2 + e.bites + e.kills, 0) || 1;
       const spread = (k2, side, n2) => {
@@ -38469,7 +38469,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         lockBox(a, r);
         P3.anchor = [a[0], a[1] - r];
         P3.pts = [a, b2];
-        P3.label = d.type === "hunt" ? { tone: HOT, eye: tr("notes.hunt.eye", "PREDATOR"), num: String(d.kills), main: nm(d.akind), kind: kd(d.akind), data: [tr("notes.hunt.killed", "KILLED {name}", { name: nm(d.kind) }), tr("notes.hunt.count", "KILLS IN VIEW · LAST 30 S")], dataKinds: [kd(d.kind), null] } : { tone: INK4, eye: tr("notes.scavenge.eye", "SCAVENGER"), num: String(d.meals), main: nm(d.akind), kind: kd(d.akind), data: [tr("notes.scavenge.data", "EATS THE REMAINS OF THE DEAD")] };
+        P3.label = d.type === "hunt" ? { tone: HOT, eye: tr("notes.hunt.eye", "PREDATOR"), num: String(d.kills), main: nm(d.akind), kind: kd(d.akind), data: [tr("notes.hunt.killed", "KILLED {name}", { name: nm(d.kind) }), tr("notes.hunt.count", "KILLS IN VIEW · LAST 30 S")], dataKinds: [kd(d.kind), null] } : { tone: INK4, eye: tr("notes.scavenge.eye", "SCAVENGER"), num: String(d.meals), main: nm(d.akind), kind: kd(d.akind), data: [tr("notes.scavenge.data", "EATS HUSKS AND DUNG")] };
         if (d.type === "hunt") P3.keys.push({ glyph: "cross", text: tr("notes.key.killed", "KILLED"), tone: HOT });
       } else if (d.type === "graze") {
         const pts = group("g", M2.rows(d.census));
@@ -38528,7 +38528,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.pts = pts;
         const s = M2.stats.by.get(d.kind), g22 = sp(d.kind);
         if (d.type === "bloom") P3.label = { tone: INK4, eye: tr("notes.bloom.eye", "DIVIDING"), num: `+${d.births}`, main: nm(d.kind), kind: kd(d.kind), data: [tr("notes.bloom.data", "BORN IN 20 S · {n} IN VIEW", { n: Math.round((s?.n ?? 0) * M2.stats.scale) }), guildUp(g22?.guild)] };
-        else if (d.type === "waking") P3.label = { tone: INK4, eye: tr("notes.waking.eye", "WAKING"), num: String(d.count), main: nm(d.kind), kind: kd(d.kind), data: [tr("notes.waking.data", "CYSTS WAKING IN 20 S"), tr("notes.waking.why", "TO TRY THEIR LUCK AGAIN")] };
+        else if (d.type === "waking") P3.label = { tone: INK4, eye: tr("notes.waking.eye", "WAKING"), num: String(d.count), main: nm(d.kind), kind: kd(d.kind), data: [tr("notes.waking.data", "CYSTS WAKING IN 20 S"), tr("notes.waking.why", "RESUMING ACTIVITY")] };
         else P3.label = { tone: INK4, eye: tr("notes.dormant.eye", "GOING DORMANT"), num: String(d.count), main: nm(d.kind), kind: kd(d.kind), data: [tr("notes.dormant.data", "CURLED INTO CYSTS IN 20 S"), tr("notes.dormant.why", "NOTHING IN REACH TO EAT")] };
         P3.keys.push({ glyph: glyph2, text: d.type === "dormant" ? tr("notes.key.cyst", "{name} CYST", { name: nm(d.kind) }) : cellOf(nm(d.kind)), tone: INK4 });
       } else if (d.type === "heat") {
@@ -38734,7 +38734,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const WHY = {
           bodies: (x) => tr("notes.clump.why.bodies", "{pct} OF ITS CELLS BONDED IN MATS", { pct: pct(x) }),
           grazing: (x) => tr("notes.clump.why.grazing", "GRAZERS ON ITS PRODUCERS · {n} BITES / 30 S", { n: x }),
-          hunters: () => tr("notes.clump.why.hunters", "HUNTERS FOLLOW THE GRAZERS IN"),
+          hunters: () => tr("notes.clump.why.hunters", "PREDATORS FOLLOW THE GRAZERS IN"),
           nursery: (x) => tr("notes.clump.why.nursery", "A NURSERY: {n} BORN HERE IN 30 S", { n: x }),
           current: () => tr("notes.clump.why.current", "THE CURRENT GATHERS DRIFTERS HERE"),
           still: () => tr("notes.clump.why.still", "ITS CELLS HOLD STILL AS THE REST DRIFT")
@@ -38811,7 +38811,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           data: [
             tr("notes.body.cells", "{name} · {n}-CELL {form}", { name: nm(d.kind), n: d.cells, form: formUp(d.form) }),
             d.tail ? tr("notes.beat.tail", "ITS TAIL BEATS: A WAVE RUNS DOWN IT") : tr("notes.beat.wave", "ITS CELLS BEAT IN A WAVE"),
-            moving ? tr("notes.beat.swims", "IT SWIMS {n} BODY LENGTHS / S", { n: d.lengths.toFixed(1) }) : tr("notes.beat.held", "BEATING, BUT HELD WHERE IT IS")
+            moving ? tr("notes.beat.swims", "IT SWIMS {n} BODY LENGTHS / S", { n: d.lengths.toFixed(1) }) : tr("notes.beat.held", "BEATING IN PLACE")
           ],
           dataKinds: [kd(d.kind), null, null],
           wave: { hz: d.hz, amp: d.beat }
@@ -38876,8 +38876,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           main: tr("notes.shelter.main", "CELLS AMONG THE STONE"),
           data: [
             tr("notes.shelter.dens", "{n}× AS CROWDED AS THE OPEN WATER", { n: d.dens.toFixed(1) }),
-            tr("notes.shelter.why", "A HUNTER STRIKING AMONG STONE OFTEN MISSES"),
-            d.kills ? tr("notes.shelter.kills", "{pct} OF {kills} KILLS HERE IN {area} OF THE WATER", { pct: pct(d.killShare), kills: d.kills, area: pct(d.areaShare) }) : tr("notes.shelter.hunters", "{n} HUNTERS ABOUT", { n: d.hunters })
+            tr("notes.shelter.why", "PREDATORS STRIKING AMONG STONE OFTEN MISS"),
+            d.kills ? tr("notes.shelter.kills", "{pct} OF {kills} KILLS HERE IN {area} OF THE WATER", { pct: pct(d.killShare), kills: d.kills, area: pct(d.areaShare) }) : tr("notes.shelter.hunters", "{n} PREDATORS NEARBY", { n: d.hunters })
           ]
         };
         P3.keys.push({ glyph: "ring", text: tr("notes.key.sheltering", "SHELTERING AMONG STONE"), tone: INK4 });
@@ -38902,7 +38902,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           eye: tr("notes.front.eye", "WHERE TWO MEET"),
           main: meet,
           table: [d.a, d.b].map((x) => ({ kind: x.kind, name: up(sp(x.kind)?.name), value: pct(x.share), share: x.share })),
-          data: [tr("notes.front.data", "THE TWO MOST NUMEROUS HERE, EACH HOLDING ITS OWN GROUND")]
+          data: [tr("notes.front.data", "THE TWO MOST COMMON SPECIES HERE, MEETING AT THEIR BORDER")]
         };
         for (const x of parts) P3.keys.push({ glyph: "ring", text: tr("notes.key.range", "RANGE OF {name}", { name: nm(x.kind) }), tone: INK4 });
       } else if (d.type === "barren") {
@@ -38918,8 +38918,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           S.at = [L2.reduce((a, p2) => a + p2[0], 0) / L2.length, L2.reduce((a, p2) => a + p2[1], 0) / L2.length];
         }
         P3.anchor = F2.toScreen(S.at);
-        const why = d.why === "ice" ? tr("notes.barren.ice", "ICE LOCKS IT") : d.why === "stone" ? tr("notes.barren.stone", "STONE FILLS IT") : d.why === "dark" ? tr("notes.barren.dark", "TOO DARK: {pct}% LESS LIGHT THAN WHERE LIFE IS", { pct: Math.round((1 - d.lightE / Math.max(d.lightF, 1e-3)) * 100) }) : d.why === "cold" ? tr("notes.barren.cold", "COLDER: {t}° AGAINST {tf}° WHERE LIFE IS", { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : d.why === "warm" ? tr("notes.barren.warm", "WARMER: {t}° AGAINST {tf}° WHERE LIFE IS", { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : tr("notes.barren.unsettled", "NOTHING HAS SETTLED IT YET");
-        P3.label = { tone: INK22, eye: tr("notes.barren.eye", "BARREN WATER"), num: pctUp(d.share), main: tr("notes.barren.main", "OF THE VIEW NEARLY EMPTY OF LIFE"), data: [why] };
+        const why = d.why === "ice" ? tr("notes.barren.ice", "ICE LOCKS IT") : d.why === "stone" ? tr("notes.barren.stone", "STONE FILLS IT") : d.why === "dark" ? tr("notes.barren.dark", "TOO DARK: {pct}% LESS LIGHT THAN WHERE LIFE IS", { pct: Math.round((1 - d.lightE / Math.max(d.lightF, 1e-3)) * 100) }) : d.why === "cold" ? tr("notes.barren.cold", "COLDER: {t}° AGAINST {tf}° WHERE LIFE IS", { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : d.why === "warm" ? tr("notes.barren.warm", "WARMER: {t}° AGAINST {tf}° WHERE LIFE IS", { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : tr("notes.barren.unsettled", "NO LIFE HAS SPREAD HERE YET");
+        P3.label = { tone: INK22, eye: tr("notes.barren.eye", "BARREN WATER"), num: pctUp(d.share), main: tr("notes.barren.main", "OF THE VIEW NEARLY EMPTY"), data: [why] };
         P3.keys.push({ glyph: "ring", text: tr("notes.key.no-life", "NO LIFE HERE"), tone: INK32 });
       } else if (d.type === "deaths") {
         if (S.deadOf !== d.field) {
@@ -38960,7 +38960,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           main: tr("notes.stranded.main", "CELLS ON DRY LAND"),
           data: [
             tr("notes.stranded.why", "THE WATER WITHDREW AND LEFT THEM: THEY CANNOT SWIM"),
-            d.cysts ? tr("notes.stranded.cysts", "{n} RESTING AS CYSTS AND SPORES TO WAIT IT OUT", { n: d.cysts }) : tr("notes.stranded.film", "THE DRYING FILM PULLS THEM BACK TOWARD THE WATER"),
+            d.cysts ? tr("notes.stranded.cysts", "{n} RESTING AS DORMANT CYSTS", { n: d.cysts }) : tr("notes.stranded.film", "THE DRYING FILM PULLS THEM BACK TOWARD THE WATER"),
             ...d.dried ? [tr("notes.stranded.dried", "{n} DRIED TO DEATH IN 30 S", { n: d.dried })] : []
           ]
         };
@@ -39057,7 +39057,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         });
         P3.boxes.push({ l: c[0] - R0, t: c[1] - R0, r: c[0] + R0, b: c[1] + R0 });
         P3.anchor = [c[0], c[1] - 8];
-        P3.label = { tone: CYAN2, tag: tr("notes.rain.tag", "RAINDROP"), main: tr("notes.rain.main", "A RING WAVE SPREADS"), data: [tr("notes.rain.size", "{size} ACROSS · IT PUSHES THE CELLS OUTWARD", { size: fmtLen(d.size) }), tr("notes.rain.drops", "{n} DROPS IN VIEW AND ABOUT IN 30 S", { n: d.drops })] };
+        P3.label = { tone: CYAN2, tag: tr("notes.rain.tag", "RAINDROP"), main: tr("notes.rain.main", "A RING WAVE SPREADS"), data: [tr("notes.rain.size", "{size} ACROSS · IT PUSHES THE CELLS OUTWARD", { size: fmtLen(d.size) }), tr("notes.rain.drops", "{n} RAINDROPS NEARBY IN 30 S", { n: d.drops })] };
       } else if (d.type === "old") {
         const evs = recent("old", d.kind, 20), pts = [];
         for (const e of evs.slice(0, 40)) {
@@ -41863,33 +41863,33 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
   var ACHIEVEMENTS = [
     // ---- core
     { id: "FIRST_STORY", tier: "core", name: tr("ach.first-story.name", "Once Upon a Tide"), desc: tr("ach.first-story.desc", "Read the chronicler’s first story of a world."), story: () => true },
-    { id: "CYCLE", tier: "core", name: tr("ach.cycle.name", "Boom and Bust"), desc: tr("ach.cycle.desc", "Witness hunter and hunted rise and fall in turn."), story: (s) => s.kind === "cycle" },
+    { id: "CYCLE", tier: "core", name: tr("ach.cycle.name", "Boom and Bust"), desc: tr("ach.cycle.desc", "Witness predator and prey populations rise and fall in cycles."), story: (s) => s.kind === "cycle" },
     { id: "DROUGHT", tier: "core", name: tr("ach.drought.name", "Dry Spell"), desc: tr("ach.drought.desc", "See a world through a drought."), world: (w2) => w2.weathered.drought > 0 },
     { id: "STORM", tier: "core", name: tr("ach.storm.name", "Weathered the Storm"), desc: tr("ach.storm.desc", "See a world through a storm."), world: (w2) => w2.weathered.storm > 0 },
     { id: "FROST", tier: "core", name: tr("ach.frost.name", "The Thaw"), desc: tr("ach.frost.desc", "See a world through a frost."), world: (w2) => w2.weathered.frost > 0 },
     { id: "DUCKWEED", tier: "core", name: tr("ach.duckweed.name", "Green Ceiling"), desc: tr("ach.duckweed.desc", "See a world through a duckweed bloom."), world: (w2) => w2.weathered.duckweed > 0 },
     { id: "RADIATION", tier: "core", name: tr("ach.radiation.name", "Adaptive Radiation"), desc: tr("ach.radiation.desc", "Witness a genus burst into many species."), story: (s) => s.kind === "radiation" },
     { id: "COMEBACK", tier: "core", name: tr("ach.comeback.name", "Lazarus"), desc: tr("ach.comeback.desc", "Witness a species come back after falling to ten cells or fewer."), story: (s) => s.kind === "comeback" && s.low <= 10 },
-    { id: "ARMS_RACE", tier: "core", name: tr("ach.arms-race.name", "Red Queen"), desc: tr("ach.arms-race.desc", "Witness an arms race between hunter and prey."), story: (s) => s.kind === "arms" },
+    { id: "ARMS_RACE", tier: "core", name: tr("ach.arms-race.name", "Red Queen"), desc: tr("ach.arms-race.desc", "Witness an evolutionary arms race between predator and prey."), story: (s) => s.kind === "arms" },
     { id: "MASS_EXTINCTION", tier: "core", name: tr("ach.mass-extinction.name", "Extinction Event"), desc: tr("ach.mass-extinction.desc", "Witness a wave of extinctions."), story: (s) => s.kind === "mass" },
     { id: "REIGN", tier: "core", name: tr("ach.reign.name", "Long Live the King"), desc: tr("ach.reign.desc", "Witness the end of a reign that lasted half an hour or more."), story: (s) => s.kind === "reign" && s.span >= H / 2 },
     { id: "GUILD_LOST", tier: "core", name: tr("ach.guild-lost.name", "The Last of Its Kind"), desc: tr("ach.guild-lost.desc", "Witness the last of a guild perish."), story: (s) => s.kind === "guild" && s.moment !== "back" },
     { id: "STORIES_50", tier: "core", name: tr("ach.stories-50.name", "Natural Historian"), desc: tr("ach.stories-50.desc", "Read fifty of the chronicler’s stories."), stories: 50 },
     { id: "DAY", tier: "core", name: tr("ach.day.name", "A Day in the Life"), desc: tr("ach.day.desc", "Keep one world going for a simulated day."), world: (w2) => w2.t >= 24 * H },
     // ---- rare
-    { id: "COLLAPSE", tier: "rare", name: tr("ach.collapse.name", "Near Silence"), desc: tr("ach.collapse.desc", "Witness life all but fail."), story: (s) => s.kind === "collapse" && s.moment !== "back" },
-    { id: "RETURN", tier: "rare", name: tr("ach.return.name", "Life Finds a Way"), desc: tr("ach.return.desc", "Witness life return after it all but failed."), story: (s) => s.kind === "collapse" && s.moment === "back" },
-    { id: "LAST_FEW", tier: "rare", name: tr("ach.last-few.name", "The Last Few"), desc: tr("ach.last-few.desc", "Witness life dwindle to a last few cells, one in five thousand of its height."), world: (w2) => w2.lowest <= 1 / 5e3 },
-    { id: "SIGNAL", tier: "rare", name: tr("ach.signal.name", "First Contact"), desc: tr("ach.signal.desc", "Witness a species that seems to be trying to communicate take hold in the pool."), world: (w2) => w2.signal > 0 },
-    { id: "MONOCULTURE", tier: "rare", name: tr("ach.monoculture.name", "Monoculture"), desc: tr("ach.monoculture.desc", "See one species make up nine tenths of all life in a world."), world: (w2) => w2.topShare >= 0.9 },
-    { id: "DYNASTY", tier: "rare", name: tr("ach.dynasty.name", "Dynasty"), desc: tr("ach.dynasty.desc", "See one species stay the most numerous for six hours straight."), world: (w2) => w2.reign >= 6 * H },
-    { id: "APEX", tier: "rare", name: tr("ach.apex.name", "Apex"), desc: tr("ach.apex.desc", "See a hunter stay the most numerous species in a world for an hour."), world: (w2) => w2.topGuild === "predator" && w2.reign >= H },
-    { id: "SURVIVOR", tier: "rare", name: tr("ach.survivor.name", "Survivor"), desc: tr("ach.survivor.desc", "See one species live through a drought, a storm, a frost and a duckweed bloom."), world: (w2) => w2.endured >= 4 },
-    { id: "SPARK", tier: "rare", name: tr("ach.spark.name", "From the Silt"), desc: tr("ach.spark.desc", "See life sparked from the silt grow to three quarters of the pool."), world: (w2) => w2.sparkShare >= 0.75 },
+    { id: "COLLAPSE", tier: "rare", name: tr("ach.collapse.name", "Near Silence"), desc: tr("ach.collapse.desc", "Witness life nearly go extinct."), story: (s) => s.kind === "collapse" && s.moment !== "back" },
+    { id: "RETURN", tier: "rare", name: tr("ach.return.name", "Life Finds a Way"), desc: tr("ach.return.desc", "Witness life recover after nearly going extinct."), story: (s) => s.kind === "collapse" && s.moment === "back" },
+    { id: "LAST_FEW", tier: "rare", name: tr("ach.last-few.name", "The Last Few"), desc: tr("ach.last-few.desc", "Witness the population collapse to 0.02% of its peak."), world: (w2) => w2.lowest <= 1 / 5e3 },
+    { id: "SIGNAL", tier: "rare", name: tr("ach.signal.name", "First Contact"), desc: tr("ach.signal.desc", "Witness a species that seems to be trying to communicate thrive in the pool."), world: (w2) => w2.signal > 0 },
+    { id: "MONOCULTURE", tier: "rare", name: tr("ach.monoculture.name", "Monoculture"), desc: tr("ach.monoculture.desc", "See a single species make up 90% of all life in a world."), world: (w2) => w2.topShare >= 0.9 },
+    { id: "DYNASTY", tier: "rare", name: tr("ach.dynasty.name", "Dynasty"), desc: tr("ach.dynasty.desc", "See a single species remain the most populous for six hours straight."), world: (w2) => w2.reign >= 6 * H },
+    { id: "APEX", tier: "rare", name: tr("ach.apex.name", "Apex"), desc: tr("ach.apex.desc", "See a predator remain the most populous species in a world for an hour."), world: (w2) => w2.topGuild === "predator" && w2.reign >= H },
+    { id: "SURVIVOR", tier: "rare", name: tr("ach.survivor.name", "Survivor"), desc: tr("ach.survivor.desc", "See a single species survive a drought, a storm, a frost, and a duckweed bloom."), world: (w2) => w2.endured >= 4 },
+    { id: "SPARK", tier: "rare", name: tr("ach.spark.name", "From the Silt"), desc: tr("ach.spark.desc", "See a species sparked from silt grow to 75% of all life in the pool."), world: (w2) => w2.sparkShare >= 0.75 },
     { id: "LIVING_FOSSIL", tier: "rare", name: tr("ach.living-fossil.name", "Living Fossil"), desc: tr("ach.living-fossil.desc", "See one species live for a simulated day."), world: (w2) => w2.oldest >= 24 * H },
     // ---- the viewer's own
-    { id: "NAMED", tier: "viewer", name: tr("ach.named.name", "Taxonomist"), desc: tr("ach.named.desc", "Give a species a name of your own.") },
-    { id: "CARD", tier: "viewer", name: tr("ach.card.name", "Collector"), desc: tr("ach.card.desc", "Save a species’ card to your cabinet.") },
+    { id: "NAMED", tier: "viewer", name: tr("ach.named.name", "Taxonomist"), desc: tr("ach.named.desc", "Give a species a custom name.") },
+    { id: "CARD", tier: "viewer", name: tr("ach.card.name", "Collector"), desc: tr("ach.card.desc", "Save a species card to your cabinet.") },
     { id: "FILM", tier: "viewer", name: tr("ach.film.name", "Documentarian"), desc: tr("ach.film.desc", "Film a minute of the pool.") },
     { id: "RIDE", tier: "viewer", name: tr("ach.ride.name", "Along for the Ride"), desc: tr("ach.ride.desc", "Ride a cell and steer it through the water.") },
     { id: "STRANGER", tier: "viewer", name: tr("ach.stranger.name", "Stowaway"), desc: tr("ach.stranger.desc", "Carry a species from one world into another.") },
@@ -42691,7 +42691,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       redraw();
       acts();
       tune(sp.genome);
-      note.textContent = ready2 ? "" : tr("card.note.portrait", "Taking its portrait…");
+      note.textContent = ready2 ? "" : tr("card.note.portrait", "Rendering portrait…");
       takeFocus();
       if (ready2) return;
       const p2 = await portraitOf(serial);
@@ -42700,7 +42700,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         art.portrait = p2;
         redraw();
       }
-      note.textContent = p2 ? "" : tr("card.note.no-portrait", "Its portrait could not be taken: its sigil stands in.");
+      note.textContent = p2 ? "" : tr("card.note.no-portrait", "Could not render portrait — showing species sigil instead.");
     }
     let tag = "", songKey = null;
     function tune(g2) {
@@ -42710,7 +42710,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       const [instrument, register, tempo] = d.tags;
       $4("card-roll").innerHTML = songSVG(m, { w: 260, h: 60, col: cssCol(g2.col), col2: cssRgb(roleColor(g2, 1)), label: tr("card.song.label", "{instrument}, {register}, {tempo}: {line}", { instrument, register, tempo, line: d.line }) });
       $4("card-song-read").innerHTML = tr("card.song.read", "<span><b>{n}</b> notes</span><span><b>{s}</b> s</span>", { n: String(m.notes.length).padStart(2, "0"), s: (m.cycle * 0.18).toFixed(1) });
-      $4("card-play").dataset.hint = tr("card.play.hint", "Hear it alone: {instrument}, {register}, {tempo}", { instrument, register, tempo });
+      $4("card-play").dataset.hint = tr("card.play.hint", "Play species song alone: {instrument}, {register}, {tempo}", { instrument, register, tempo });
     }
     function songTick(now, events) {
       if (root.hidden || !tag) return;
@@ -42814,7 +42814,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       rename();
       const b2 = await api2.png(cv, cur);
       if (b2) saveFile(b2, fileName("png"));
-      else api2.flash(tr("card.png.failed", "Could not make the image"));
+      else api2.flash(tr("card.png.failed", "Could not create PNG image"));
     });
     $4("card-save").addEventListener("click", async () => {
       if (cur != null) {
@@ -42848,15 +42848,15 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       const sp = saved ? { genome: saved.genome } : reg().get(cur), btn = $4("card-song");
       if (!sp) return;
       btn.disabled = true;
-      note.textContent = tr("card.song.rendering", "Rendering its song…");
+      note.textContent = tr("card.song.rendering", "Rendering song…");
       try {
         const b2 = await api2.songClip(sp.genome);
         if (b2) {
           saveFile(b2, fileName("wav"));
           note.textContent = "";
-        } else note.textContent = tr("card.song.unsupported", "This browser cannot render sound offline.");
+        } else note.textContent = tr("card.song.unsupported", "This browser does not support offline audio rendering.");
       } catch (e) {
-        note.textContent = tr("card.song.failed", "Could not render its song: {error}", { error: String(e.message || e).slice(0, 80) });
+        note.textContent = tr("card.song.failed", "Could not render song: {error}", { error: String(e.message || e).slice(0, 80) });
       }
       btn.disabled = false;
     });
@@ -43877,7 +43877,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       <div class="sub-h"><span class="bench-t">${tr("bench.pipette", "Pipette")}</span><span class="sub-a" id="pip-n"></span>${modes("pip")}<button type="button" class="chip" id="pip-sort" data-hint="${tr("bench.sort.hint", "Sorts each species’ cells together into one card per species")}">${tr("bench.sort", "Sort")}</button><button type="button" class="chip" id="pip-keep" data-hint="${tr("bench.save-all.hint", "Saves all species cards here not yet saved into the cabinet")}">${tr("bench.save-all", "Save all")}</button></div>
       <div class="strip" id="pip-strip"></div>
     </div>`;
-    held.innerHTML = `<kbd id="held-k"></kbd><b id="held-n"></b><span class="held-reach"><button type="button" class="ghost" data-d="-1" aria-label="${tr("bench.held.less.aria", "Less reach")}"><svg><use href="#i-minus"/></svg></button><b id="held-r" translate="no"></b><button type="button" class="ghost" data-d="1" aria-label="${tr("bench.held.more.aria", "More reach")}"><svg><use href="#i-plus"/></svg></button></span>${modes("held")}<button type="button" class="ghost" id="held-down" aria-label="${tr("bench.held.down.aria", "Put the tool down")}" data-hint="${tr("bench.held.down.hint", "Put it down · Esc")}"><svg><use href="#i-close"/></svg></button><div class="strip flat" id="held-strip"></div>`;
+    held.innerHTML = `<kbd id="held-k"></kbd><b id="held-n"></b><span class="held-reach"><button type="button" class="ghost" data-d="-1" aria-label="${tr("bench.held.less.aria", "Less reach")}"><svg><use href="#i-minus"/></svg></button><b id="held-r" translate="no"></b><button type="button" class="ghost" data-d="1" aria-label="${tr("bench.held.more.aria", "More reach")}"><svg><use href="#i-plus"/></svg></button></span>${modes("held")}<button type="button" class="ghost" id="held-down" aria-label="${tr("bench.held.down.aria", "Deselect tool")}" data-hint="${tr("bench.held.down.hint", "Deselect · Esc")}"><svg><use href="#i-close"/></svg></button><div class="strip flat" id="held-strip"></div>`;
     const slider = $("reach"), strip = $("pip-strip"), hstrip = $("held-strip");
     [strip, hstrip, drawer.querySelector(".tiles")].forEach(fadeEdges);
     const toolClick = (e) => {
@@ -43939,7 +43939,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         if (on2 && b2.getAttribute("aria-checked") !== "true" && !drawer.hidden) b2.scrollIntoView({ block: "nearest", inline: "nearest" });
         b2.setAttribute("aria-checked", String(on2));
       }
-      $("bench-held").innerHTML = up ? tr("bench.in-hand", "{tool} selected<note> · Esc puts it down</note>", { tool: t.name, note: (c) => `<i class="bench-esc">${[].concat(c).join("")}</i>` }) : t.id === "loupe" ? tr("bench.in-hand.loupe", "Loupe selected") : tr("bench.in-hand.none", "Panning");
+      $("bench-held").innerHTML = up ? tr("bench.in-hand", "{tool} selected<note> · Esc to deselect</note>", { tool: t.name, note: (c) => `<i class="bench-esc">${[].concat(c).join("")}</i>` }) : t.id === "loupe" ? tr("bench.in-hand.loupe", "Loupe selected") : tr("bench.in-hand.none", "Panning");
       $("bench-hint").innerHTML = tr("bench.hint", "<b>{tool}</b> · {hint}", { tool: t.name, hint: coarse && t.touch || t.hint });
       if (document.activeElement !== slider) slider.value = toSlider(sz.v, sz);
       $("reach-v").textContent = t.id === "needle" ? tr("bench.reach.point", "a point") : t.id === "none" ? "–" : sz.text;
@@ -44332,9 +44332,9 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
   }) {
     step("gpu");
     const noGpu = (message) => Object.assign(new Error(message), { noGpu: true });
-    if (!navigator.gpu) throw noGpu(tr("linked.portrait.err.no-webgpu", "This browser has no WebGPU."));
+    if (!navigator.gpu) throw noGpu(tr("linked.portrait.err.no-webgpu", "This browser does not support WebGPU."));
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter) throw noGpu(tr("linked.portrait.err.no-adapter", "WebGPU offered no graphics adapter (hardware acceleration may be off)."));
+    if (!adapter) throw noGpu(tr("linked.portrait.err.no-adapter", "No WebGPU graphics adapter found (hardware acceleration may be turned off)."));
     const d = await adapter.requestDevice();
     try {
       step("compile");
@@ -48533,7 +48533,7 @@ Reason: ${h}`));
     }
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) {
-      fail(tr("err.no-adapter", "No GPU adapter available"), tr("err.no-adapter.detail", "WebGPU is present but no graphics adapter was offered. Hardware acceleration may be turned off in your browser settings."));
+      fail(tr("err.no-adapter", "No GPU adapter available"), tr("err.no-adapter.detail", "WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings."));
       return;
     }
     const hasTS = adapter.features.has("timestamp-query");
@@ -48553,7 +48553,7 @@ Reason: ${h}`));
       if (started) fail(
         tr("err.device-lost", "The GPU device was lost"),
         // i18n: {why} is the driver's own words (English, from the browser) or err.device-lost.reset
-        tr("err.device-lost.detail", "{why} The world running on the device was lost; reload the page to start a new one.", { why: info.message || tr("err.device-lost.reset", "The driver reset the device.") }),
+        tr("err.device-lost.detail", "{why} The running simulation was lost. Reload the page to start a new world.", { why: info.message || tr("err.device-lost.reset", "The driver reset the device.") }),
         [RELOAD],
         { id: "err.device-lost", extra: { reason: info.reason, message: info.message } }
       );
@@ -49143,7 +49143,7 @@ Reason: ${h}`));
         const level = !K3.pond || !low && !wasLow ? "none" : !low ? "rises" : wasLow ? "stays" : "falls";
         pushEvent(tr(
           "log.era",
-          "A new era: <b>{name}</b> · {dir, select, rises {light rises} dims {light dims} other {light holds}} to {light}%{water, select, warms { · water warms to {temp}°} cools { · water cools to {temp}°} holds { · water holds to {temp}°} other {}}{level, select, rises { · the water rises over the islands} stays { · the water stays low: {bare}% of the floor lies bare} falls { · the water falls: {bare}% of the floor lies bare} other {}} · currents shift",
+          "A new era: <b>{name}</b> · {dir, select,rises {light rises}dims {light dims}other {light holds}} to {light}%{water, select,warms { · water warms to {temp}°}cools { · water cools to {temp}°}holds { · water holds at {temp}°}other {}}{level, select,rises { · water rises over the islands}stays { · water stays low ({bare}% dry land)}falls { · water falls ({bare}% dry land)}other {}} · currents shift",
           { name: esc2(eraName(climate.name)), dir: light, light: Math.round(era.ambient * 100), water, temp: Math.round(era.temp), level, bare: Math.round((1 - era.level) * 100) }
         ), 4288734193, "era");
         chron.note("era", { t: eng.simTime, name: climate.name, prev: prev && prev.name, reg: life.reg, living: life.counts[3] });
@@ -49176,19 +49176,19 @@ Reason: ${h}`));
             pushEvent(p2 && p2.pools > 1 ? tr("log.drought-dry-parted", "The water has fallen: the pool has parted into <b>{pools} pools</b>; stranded cells rest as dormant cysts", { pools: p2.pools }) : tr("log.drought-dry", "The water has fallen; stranded cells rest as dormant cysts"), col, "pond");
             flash(p2 && p2.pools > 1 ? tr("flash.drought-pools", "{n} pools", { n: p2.pools }) : tr("flash.drought-dry", "Low water"));
           } else if (phase === "rain") {
-            pushEvent(tr("log.drought-rain", "<b>Rain</b>: the pool refills, cold under the cloud, and the cysts on the drying mud wake"), col, "pond");
+            pushEvent(tr("log.drought-rain", "<b>Rain</b>: cold rain refills the pool, and dormant cysts in the mud wake up"), col, "pond");
             flash(tr("flash.drought-rain", "Rain"));
           } else if (!phase) pushEvent(tr("log.drought-passed", "The drought has passed{tally}", { tally: tally() }), col, "pond");
         } else if (ev.type === "storm") {
           if (phase === "storm") {
             begin();
-            pushEvent(tr("log.storm", "<b>A storm</b>: cold rain, raindrops ringing the surface, the water rough and the light dim"), col, "pond");
+            pushEvent(tr("log.storm", "<b>A storm</b>: cold rain ripples the surface, rough currents stir the pool, and the light dims"), col, "pond");
             flash(tr("flash.storm", "A storm"));
           } else if (!phase) pushEvent(tr("log.storm-passed", "The storm has passed{tally}", { tally: tally() }), col, "pond");
         } else if (ev.type === "frost") {
           if (phase === "cooling") {
             begin();
-            pushEvent(tr("log.frost", "<b>A frost</b>: night falls and the water chills toward freezing"), col, "pond");
+            pushEvent(tr("log.frost", "<b>A frost</b>: temperatures drop and the water chills toward freezing"), col, "pond");
             flash(tr("flash.frost", "A frost"));
           } else if (phase === "freezing") {
             pushEvent(tr("log.frost-ice", "Ice grows over the pool: ice crystals will freeze {pct}% of the pool, pushing cells into the veins of water between ice sheets", { pct: Math.round(ev.max * 100) }), col, "pond");
@@ -49442,7 +49442,7 @@ Reason: ${h}`));
     });
     const fileWhere = (f3) => f3.where === "media" ? tr("files.where-media", "Memory card · {name}", { name: f3.volume }) : { downloads: tr("files.where-downloads", "Downloads"), documents: tr("files.where-documents", "Documents"), desktop: tr("files.where-desktop", "Desktop"), home: tr("files.where-home", "Home folder") }[f3.where] || "";
     const fileLine = (f3) => tr("files.row", "{where} · {size} · {when}", { where: fileWhere(f3), size: `${(f3.size / 1048576).toFixed(1)} MB`, when: when(f3.at) });
-    const NO_FILES = () => tr("files.none", "No .tidemote files found in Downloads, Documents, the Desktop, the home folder or on a memory card. Copy one into one of those, or open it in Desktop Mode.");
+    const NO_FILES = () => tr("files.none", "No .tidemote files found in Downloads, Documents, Desktop, your home folder, or on a memory card. Copy a file into one of those locations, or open it in Desktop Mode.");
     const fileRows = (files, attr, busyAt = -1) => files.map((f3, i) => `<button type="button" class="f-row" ${attr}="${i}"${busyAt >= 0 ? " disabled" : ""}><b>${esc2(f3.name)}</b><span>${busyAt === i ? tr("menu.opening", "Opening") : esc2(fileLine(f3))}</span></button>`).join("");
     let steamOn = { on: false };
     desk2?.steam().then((x) => {
@@ -49450,7 +49450,7 @@ Reason: ${h}`));
       gameMenu?.render();
     }).catch(() => {
     });
-    const pwa = createPwa({ onChange: () => gameMenu?.render(), onInstalled: () => flash(tr("flash.installed", "Tidemote is installed: open it from its icon")) });
+    const pwa = createPwa({ onChange: () => gameMenu?.render(), onInstalled: () => flash(tr("flash.installed", "Tidemote is installed")) });
     const ACHIEVED = "tidemote.achieved";
     const achieved = new Set((() => {
       try {
@@ -49544,9 +49544,9 @@ Reason: ${h}`));
     async function openWorld(bytes) {
       const w2 = await decodeWorld(bytes);
       const want = eng.stateSizes(w2.cpu.count);
-      if (Object.entries(want).some(([k2, size]) => w2.gpu[k2]?.byteLength !== size)) throw new Error(tr("worlds.err.mismatch", "This world’s file does not match its version."));
+      if (Object.entries(want).some(([k2, size]) => w2.gpu[k2]?.byteLength !== size)) throw new Error(tr("worlds.err.mismatch", "This world file does not match its version number."));
       w2.gpu = Object.fromEntries(Object.keys(want).map((k2) => [k2, w2.gpu[k2]]));
-      if (w2.cpu.count > maxParticles()) throw new Error(tr("worlds.err.too-big", "Its {n, plural, other {# particles}} are more than this GPU can hold.", { n: w2.cpu.count }));
+      if (w2.cpu.count > maxParticles()) throw new Error(tr("worlds.err.too-big", "This world’s {n, plural, other {# particles}} exceed what this GPU can hold.", { n: w2.cpu.count }));
       return w2;
     }
     function applyWorld({ cpu, gpu: gpu2, page }) {
@@ -50116,7 +50116,7 @@ Reason: ${h}`));
         const prev = life.reg.get(life.top);
         if (!prev || !prev.alive || best.pop > prev.pop * 1.25) {
           life.topSince = t;
-          if (prev && t > 30) pushEvent(tr("log.top", "{name} is now the most numerous · {n, plural, other {# cells}}", { name: spLink(best.serial, best.name), n: best.pop }), best.genome.col, "top");
+          if (prev && t > 30) pushEvent(tr("log.top", "{name} is now the most populous species · {n, plural, other {# cells}}", { name: spLink(best.serial, best.name), n: best.pop }), best.genome.col, "top");
           life.top = best.serial;
         }
       }
@@ -50342,7 +50342,7 @@ Reason: ${h}`));
       const cyst = sel.particle.cause === CYST;
       if (cyst && held && !ride.slept) {
         ride.slept = true;
-        flash(tr("flash.ride-cyst", "Dormant, a cyst · it moves when it wakes"));
+        flash(tr("flash.ride-cyst", "Dormant cyst · it will move when it wakes"));
       }
       if (!cyst) ride.slept = false;
       const g2 = genomeFor(sel.particle.kind), v2 = ride.top = willSpeed(g2, K3);
@@ -50492,7 +50492,7 @@ Reason: ${h}`));
       beginTracking(best, sel.nbr, true);
     }
     function transitionText(a, b2) {
-      if (a.kind >= FIRST_LIFE && b2.kind === 2) return tr("story.died-husk", "Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its body is now a husk.", { cause: b2.cause === 2 ? "old" : b2.cause === 3 ? "killed" : "starved", age: fmtDur(a.age) });
+      if (a.kind >= FIRST_LIFE && b2.kind === 2) return tr("story.died-husk", "Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its body is now a husk.", { cause: b2.cause === 2 ? "old" : b2.cause === 3 ? "killed" : "starved", age: fmtDur(a.age) });
       if (a.kind >= FIRST_LIFE && b2.kind === 0) return tr("story.eaten", "Was eaten. What remained is silt.");
       if (a.kind >= FIRST_LIFE && b2.kind >= FIRST_LIFE) return tr("story.changed-species", "Changed species.");
       if (a.kind >= FIRST_LIFE && b2.kind === 3) return tr("story.died-stone", "Died: {cause, select, old {old age} other {starved}} at age {age}. Its skeleton is now stone.", { cause: b2.cause === 2 ? "old" : "starved", age: fmtDur(a.age) });
@@ -50503,9 +50503,9 @@ Reason: ${h}`));
       return tr("story.became", "Became {kind, select, 0 {silt} 2 {husk} 3 {stone} 4 {framboid} other {a living cell}}.", { kind: b2.kind < FIRST_LIFE ? b2.kind : "life" });
     }
     function rehomeText(a, b2) {
-      if (a.kind >= FIRST_LIFE && (b2.kind === 2 || b2.kind === 3)) return tr("story.died-body-lives", "Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its organism lives on; now watching another of its cells.", { cause: b2.cause === 2 ? "old" : b2.cause === 3 && b2.kind === 2 ? "killed" : "starved", age: fmtDur(a.age) });
-      if (a.kind >= FIRST_LIFE && b2.kind === 0) return tr("story.eaten-body-lives", "Was eaten. Its organism lives on; now watching another of its cells.");
-      return tr("story.body-lives", "{was} Its organism lives on; now watching another of its cells.", { was: transitionText(a, b2) });
+      if (a.kind >= FIRST_LIFE && (b2.kind === 2 || b2.kind === 3)) return tr("story.died-body-lives", "Died ({cause, select,old {old age}killed {killed by a predator or grazed}other {starved}}) at age {age}. Its organism lives on — now watching another cell in the body.", { cause: b2.cause === 2 ? "old" : b2.cause === 3 && b2.kind === 2 ? "killed" : "starved", age: fmtDur(a.age) });
+      if (a.kind >= FIRST_LIFE && b2.kind === 0) return tr("story.eaten-body-lives", "Was eaten. Its organism lives on — now watching another cell in the body.");
+      return tr("story.body-lives", "{was} Its organism lives on — now watching another cell in the body.", { was: transitionText(a, b2) });
     }
     function applySample(cur, t) {
       if (!sel || t < sel.sampleT) return;
@@ -50545,7 +50545,7 @@ Reason: ${h}`));
         sel.lost = true;
         eng.trackId = NONE7;
         setMembers(null);
-        story(sel.particle && sel.particle.kind === 0 ? tr("story.lost-built", "Built into a new cell by a parent nearby. Lost track.") : tr("story.lost", "Lost track."));
+        story(sel.particle && sel.particle.kind === 0 ? tr("story.lost-built", "Used by a nearby cell to build offspring. Lost track.") : tr("story.lost", "Lost track."));
         return;
       }
       applySample(r.tracked, r.simTime);
@@ -50747,7 +50747,7 @@ Reason: ${h}`));
       sel.rehome = null;
       sel.members = null;
       story(transitionText(sel.particle, cell));
-      story(tr("story.organism-gone", "None of its organism survived."));
+      story(tr("story.organism-gone", "The entire organism died."));
       sel.diedAt = t;
       sel.particle = cell;
       sel.sampleT = Math.max(sel.sampleT, t);
@@ -51026,12 +51026,12 @@ Reason: ${h}`));
     async function saveCard(serial, quiet = false) {
       const sp = life.reg.get(serial);
       if (!sp || savedCard(serial)) return;
-      if (!quiet) flash(tr("flash.card-drawing", "Drawing its card…"));
+      if (!quiet) flash(tr("flash.card-drawing", "Drawing species card…"));
       const cv = await cards.render(serial), p2 = fulls.get(`s${serial}`);
       await new Promise(requestAnimationFrame);
       const blob = cv && await cardPng(cv, serial);
       if (!blob || !life.reg.has(serial)) {
-        flash(tr("flash.card-failed", "Could not draw its card"));
+        flash(tr("flash.card-failed", "Could not draw species card"));
         return;
       }
       const c = carry(serial);
@@ -51052,7 +51052,7 @@ Reason: ${h}`));
       unlock(["CARD"]);
       if (quiet) return;
       flyCard(cv);
-      flash(tr("flash.card-kept", "{name} is in the cabinet", { name: sp.name }));
+      flash(tr("flash.card-kept", "Saved {name} to the cabinet", { name: sp.name }));
       cards.refresh();
       dirty = true;
     }
@@ -51446,7 +51446,7 @@ Reason: ${h}`));
       const peakWords = (p2) => tr("settings.display.hdr-peak-x", "{x}×", { x: +p2.toFixed(p2 < 10 ? 1 : 0) });
       let cal = null, calUntil = 0, calTimer = 0, calHeld = false;
       const calShown = () => calHeld || performance.now() < calUntil;
-      const calWords = () => calShown() ? tr("settings.display.hdr-calibrate", "Set slider to the lowest value at which the inner gray disk disappears into the outer white circle") : tr("settings.display.hdr-calibrate-idle", "Hold the highlights slider to show the test pattern");
+      const calWords = () => calShown() ? tr("settings.display.hdr-calibrate", "Set the slider to the lowest value where the inner gray disk is still barely visible in the outer white circle") : tr("settings.display.hdr-calibrate-idle", "Hold the highlights slider to show the test pattern");
       const drawCal = () => {
         const cv = $3("hdr-cal");
         if (!cv) return;
@@ -51474,7 +51474,7 @@ Reason: ${h}`));
       function simWords() {
         const share2 = simWarn();
         simShown = share2 > 0;
-        return simShown ? `<p class="sim-bound" id="perf-sim">${tr("settings.perf.sim-bound", "The simulation itself is limiting the frame rate: simulating this world's {n, plural, other {# particles}} takes most of each frame, and lowering the quality can't fix that. A world with fewer particles will run more smoothly. <new>Begin a new world</new>", { n: eng.count, new: (c) => `<button type="button" class="link" data-o="new-world" data-v="0">${c.join("")}</button>` })}</p>` : "";
+        return simShown ? `<p class="sim-bound" id="perf-sim">${tr("settings.perf.sim-bound", "The simulation itself is limiting the frame rate. Simulating {n, plural, other {# particles}} takes most of each frame, so lowering visual quality won't help. Starting a new world with fewer particles will run more smoothly. <new>Start a new world</new>", { n: eng.count, new: (c) => `<button type="button" class="link" data-o="new-world" data-v="0">${c.join("")}</button>` })}</p>` : "";
       }
       const scanChoices = () => [.../* @__PURE__ */ new Set([...KNOBS.neighbors.levels, ...[1.5, 2].map((f3) => Math.round(K3.maxScan * f3 / 8) * 8), state.perf.scan ?? K3.maxScan])].sort((a, b2) => a - b2);
       function performance_() {
@@ -51571,7 +51571,7 @@ Reason: ${h}`));
         setText2("ro-rate", state.phase === "running" && !state.paused ? tr("readout.rate", "×{n}", { n: perf.rate < 10 ? perf.rate.toFixed(1) : Math.round(perf.rate) }) : "–");
         setText2("ro-world", perf.fps ? perf.worldFps.toFixed(0) : "–");
         const outside = !perf.why && now - perf.externalAt < 1e4;
-        setText2("ro-why", state.speed > 1 ? tr("readout.why-fast", "running fast") : outside ? tr("readout.why-external", "skips from other apps") : WHY_WORDS[perf.why] ?? (perf.why || "–"));
+        setText2("ro-why", state.speed > 1 ? tr("readout.why-fast", "running fast") : outside ? tr("readout.why-external", "stutters from other apps") : WHY_WORDS[perf.why] ?? (perf.why || "–"));
       }
       const strip = $3("sys");
       const EASED = tr("dock.adapt.eased", "Eased"), FIXED = tr("dock.adapt.fixed", "Fixed"), ON = tr("settings.on", "On");
@@ -51901,16 +51901,16 @@ Reason: ${h}`));
         const sw = [0, 1, 2, 3].map((i) => `<i${m.cols?.[i] != null ? ` style="background:${cssCol(m.cols[i])}"` : ""}></i>`).join("");
         const a = ask2 && ask2.id === m.id ? ask2.kind : null, ws2 = m.from === "workshop";
         const can = m.downloading != null ? "ok" : openable(m.version);
-        const line2 = a === "load" ? `<em>${tr("worlds.ask-load", "Discard this world?")}</em>` : can !== "ok" ? tr("worlds.cannot-open", "<em>{why, select, newer {Needs a newer Tidemote} other {From an older Tidemote}}</em> · {when}", { why: can, when: when(m.savedAt) }) : a === "del" ? `<em>${ws2 ? tr("worlds.ask-unsubscribe", "Unsubscribe from it?") : tr("worlds.ask-delete", "Delete this save?")}</em>` : a === "share" ? `<em>${m.workshop ? tr("worlds.ask-update", "Update it on the Steam Workshop?") : tr("worlds.ask-share", "Share it on the Steam Workshop for anyone to see?")}</em>` : m.downloading != null ? tr("worlds.downloading", "Downloading · {pct}%", { pct: Math.round(m.downloading * 100) }) : tr("worlds.row", "{age} · {count} · {species, plural, other {{species} species}} · {when}", { age: fmtDur(m.simTime), count: kfmt(m.count), species: +m.thriving || 0, when: when(m.savedAt) });
+        const line2 = a === "load" ? `<em>${tr("worlds.ask-load", "Discard this world?")}</em>` : can !== "ok" ? tr("worlds.cannot-open", "<em>{why, select, newer {Needs a newer Tidemote} other {From an older Tidemote}}</em> · {when}", { why: can, when: when(m.savedAt) }) : a === "del" ? `<em>${ws2 ? tr("worlds.ask-unsubscribe", "Unsubscribe from this world?") : tr("worlds.ask-delete", "Delete this save?")}</em>` : a === "share" ? `<em>${m.workshop ? tr("worlds.ask-update", "Update this world on the Steam Workshop?") : tr("worlds.ask-share", "Share this world publicly on the Steam Workshop?")}</em>` : m.downloading != null ? tr("worlds.downloading", "Downloading · {pct}%", { pct: Math.round(m.downloading * 100) }) : tr("worlds.row", "{age} · {count} · {species, plural, other {{species} species}} · {when}", { age: fmtDur(m.simTime), count: kfmt(m.count), species: +m.thriving || 0, when: when(m.savedAt) });
         const CANCEL = tr("worlds.cancel", "Cancel"), LOAD = tr("worlds.load", "Load"), UNSUB = tr("worlds.unsubscribe", "Unsubscribe"), DEL = tr("worlds.delete", "Delete");
-        const acts = a === "load" ? mini("w-no", m.id, CANCEL) + mini("w-first", m.id, tr("worlds.save-first", "Save first")) + mini("w-yes", m.id, wBusy === "load" ? tr("worlds.loading", "Loading") : LOAD, " hot-btn") : a === "del" ? mini("w-no", m.id, CANCEL) + mini("w-yes", m.id, ws2 ? UNSUB : DEL, " hot-btn") : a === "share" ? mini("w-no", m.id, CANCEL) + mini("w-yes", m.id, wBusy === "share" ? tr("worlds.sharing", "Sharing") : m.workshop ? tr("worlds.update", "Update") : tr("worlds.share", "Share"), " hot-btn") : ws2 ? (m.downloading != null || can !== "ok" ? "" : mini("w-load", m.id, LOAD)) + ghost("w-page", m.id, "share", tr("worlds.on-steam", "On Steam"), tr("worlds.on-steam.hint", "Its page on the Steam Workshop")) + ghost("w-del", m.id, "close", UNSUB, UNSUB) : (can !== "ok" ? "" : mini("w-load", m.id, LOAD) + (steamOn.on ? ghost("w-share", m.id, "share", tr("worlds.share", "Share"), m.workshop ? tr("worlds.share.hint-update", "Update it on the Steam Workshop") : tr("worlds.share.hint", "Share on the Steam Workshop")) : "")) + ghost("w-dl", m.id, "down", tr("worlds.download", "Download"), desk2 ? tr("worlds.download.hint-desktop", "Save a copy as a file") : tr("worlds.download.hint", "Download a file to open on another device")) + ghost("w-del", m.id, "close", DEL, DEL);
+        const acts = a === "load" ? mini("w-no", m.id, CANCEL) + mini("w-first", m.id, tr("worlds.save-first", "Save first")) + mini("w-yes", m.id, wBusy === "load" ? tr("worlds.loading", "Loading") : LOAD, " hot-btn") : a === "del" ? mini("w-no", m.id, CANCEL) + mini("w-yes", m.id, ws2 ? UNSUB : DEL, " hot-btn") : a === "share" ? mini("w-no", m.id, CANCEL) + mini("w-yes", m.id, wBusy === "share" ? tr("worlds.sharing", "Sharing") : m.workshop ? tr("worlds.update", "Update") : tr("worlds.share", "Share"), " hot-btn") : ws2 ? (m.downloading != null || can !== "ok" ? "" : mini("w-load", m.id, LOAD)) + ghost("w-page", m.id, "share", tr("worlds.on-steam", "On Steam"), tr("worlds.on-steam.hint", "View on the Steam Workshop")) + ghost("w-del", m.id, "close", UNSUB, UNSUB) : (can !== "ok" ? "" : mini("w-load", m.id, LOAD) + (steamOn.on ? ghost("w-share", m.id, "share", tr("worlds.share", "Share"), m.workshop ? tr("worlds.share.hint-update", "Update this world on the Steam Workshop") : tr("worlds.share.hint", "Share on the Steam Workshop")) : "")) + ghost("w-dl", m.id, "down", tr("worlds.download", "Download"), desk2 ? tr("worlds.download.hint-desktop", "Save a copy as a file") : tr("worlds.download.hint", "Download a file to open on another device")) + ghost("w-del", m.id, "close", DEL, DEL);
         return `<div class="w-row"><span class="w-sw" aria-hidden="true">${sw}</span><div class="w-txt"><b>${esc2(m.name)}</b><span>${line2}</span></div><div class="w-act">${acts}</div></div>`;
       }
       function worlds_() {
         const off = wBusy || state.phase !== "running" ? " disabled" : "";
         const save2 = `<div class="w-save"><input type="text" id="w-name" maxlength="60" autocomplete="off" spellcheck="false" placeholder="${esc2(defaultName())}" value="${esc2(wName)}" aria-label="${tr("worlds.name.aria", "Name this save")}"${off}><button type="button" class="btn hot-btn" data-o="w-save" data-v="0"${off}>${wBusy === "save" ? tr("worlds.saving", "Saving") : tr("worlds.save", "Save")}</button></div>`;
         const own2 = saves && saves.filter((m) => m.from !== "workshop"), ws2 = saves && saves.filter((m) => m.from === "workshop");
-        const list = saves == null ? `<p class="note">${tr("worlds.reading", "Reading the saved worlds…")}</p>` : own2.length ? own2.map(saveRow).join("") : `<p class="note">${tr("worlds.none", "No saved worlds yet.")}</p>`;
+        const list = saves == null ? `<p class="note">${tr("worlds.reading", "Loading saved worlds…")}</p>` : own2.length ? own2.map(saveRow).join("") : `<p class="note">${tr("worlds.none", "No saved worlds yet.")}</p>`;
         const browse = `<div class="w-more"><button type="button" class="link" data-o="w-browse" data-v="0">${tr("worlds.browse", "Browse the Workshop")}</button></div>`;
         const wsList = !steamOn.on || saves == null ? "" : section("w-ws", tr("worlds.workshop", "From the Workshop"), block("", (ws2.length ? ws2.map(saveRow).join("") : `<p class="note">${tr("worlds.workshop-none", "Subscribed worlds from the Steam Workshop.")}</p>`) + browse));
         return group("w-save", tr("worlds.save-heading", "Save this world"), save2) + section("w-list", tr("worlds.saved-heading", "Saved worlds"), block("", list, { aside: own2 && own2.length ? tr("worlds.used", "{n} · {size}", { n: own2.length, size: mb(used) }) : "", tip: "saves" })) + wsList;
@@ -52026,8 +52026,8 @@ Reason: ${h}`));
         if (f3) keepFile(f3.name, () => f3.arrayBuffer());
       });
       function files_() {
-        const list = files == null ? `<p class="note">${tr("files.reading", "Looking for saved-world files…")}</p>` : files.length ? `<div class="f-list">${fileRows(files, 'data-o="w-pick" data-v', fileAt)}</div>` : `<p class="note">${NO_FILES()}</p>`;
-        return group("files", "", list + (files?.length ? `<p class="gm-note">${tr("files.where-looked", "From Downloads, Documents, the Desktop, the home folder and memory cards.")}</p>` : ""));
+        const list = files == null ? `<p class="note">${tr("files.reading", "Searching for saved world files…")}</p>` : files.length ? `<div class="f-list">${fileRows(files, 'data-o="w-pick" data-v', fileAt)}</div>` : `<p class="note">${NO_FILES()}</p>`;
+        return group("files", "", list + (files?.length ? `<p class="gm-note">${tr("files.where-looked", "Searched Downloads, Documents, Desktop, your home folder, and memory cards.")}</p>` : ""));
       }
       async function refreshFiles() {
         try {
@@ -52044,16 +52044,16 @@ Reason: ${h}`));
       const ext = (href, text2) => `<a class="sp" target="_blank" rel="noopener" href="${href}">${text2}</a>`;
       function about_() {
         const link = (href) => (c) => ext(href, c.join(""));
-        const privacy = tr("settings.about.privacy", "{app, select,desktop {Everything runs on this computer: there is no account, and no analytics or tracking. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account, and no analytics or tracking. Saved worlds stay in this browser unless you download them.}}", { app: globalThis.tidemoteDesktop ? "desktop" : "web" }) + (canReport ? ` ${tr("settings.about.reports", "The one exception is error reports: when something goes wrong, Tidemote sends the error, the browser, the graphics card, and the world’s settings to its developer through Sentry so it can be fixed, never your saved worlds or anything about you. They are optional and on by default. {state, select, on {Turn them off with Settings → Performance → Error reports or the checkbox on the opening screen.} other {They are off now; Settings → Performance → Error reports turns them back on.}}", { state: reporting() ? "on" : "off" })}` : "");
+        const privacy = tr("settings.about.privacy", "{app, select,desktop {Everything runs locally on this computer — no account, no analytics, and no tracking. Saved worlds are stored as files on this computer and synced to Steam Cloud if connected.}other {Everything runs locally on this device — no account, no analytics, and no tracking. Saved worlds stay in this browser unless you download them.}}", { app: globalThis.tidemoteDesktop ? "desktop" : "web" }) + (canReport ? ` ${tr("settings.about.reports", "The only exception is error reports. When something goes wrong, Tidemote sends the error details, browser, graphics card, and world settings to the developer via Sentry so bugs can be fixed. It never sends your saved worlds or personal information. Error reports are optional and on by default. {state, select,on {You can turn them off in Settings → Performance → Error reports, or on the opening screen.}other {They are currently off. You can turn them back on in Settings → Performance → Error reports.}}", { state: reporting() ? "on" : "off" })}` : "");
         return group("intro", "", `<div class="about"><p>${tr("settings.about.p1", "A sealed biosphere of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view.")}</p>
 <p>${tr("settings.about.p2", "No hand steers any of this: every ecological rule is local. The complex interacting colonies emerge from simple rules acting on the mutating genome each cell carries. The Field Lab's <guide>Guide</guide> explains how it works.", { guide: (c) => `<button type="button" class="link" data-o="guide" data-v="0">${c.join("")}</button>` })}</p></div>`) + group("made", tr("settings.about.made-by", "Made by"), `<div class="about"><p>${tr("settings.about.credits", "Developed by <a1>Tyler Hallada</a1> with AI coding tools (<a2>Claude Code</a2> and <a4>Codex</a4>), which wrote most of the code. Graphics and sounds in this game are procedurally generated from code. No generative image, video, or sound AI model content is used in this game. The soundtrack is composed live from the simulation and the cells in view, played in a custom browser port of <a3>SuperCollider</a3>. Every line of text in the interface was reviewed and edited by hand.", { a1: link("https://www.hallada.net"), a2: link("https://claude.com/claude-code"), a3: link("https://supercollider.github.io/"), a4: link("https://openai.com/codex/") })}</p></div>`) + group("src", tr("settings.about.source", "Source"), `<div class="about"><p>${tr("settings.about.license", "Free software under the <a1>GPL-3.0</a1>: the code, design notes, and tools used in development are on <a2>GitHub</a2>. Feedback, bug reports, and ideas are welcome as issues.", { a1: link("https://www.gnu.org/licenses/gpl-3.0.html"), a2: link("https://github.com/thallada/tidemote") })}</p>
-<p>${privacy}</p></div>`) + (globalThis.tidemoteDesktop ? "" : group("desktop", tr("settings.about.desktop", "Desktop"), `<div class="about"><p>${tr("settings.about.desktop-p", "Tidemote is also a desktop app, at its best on a computer with a dedicated graphics card.")}</p><div class="stores">${storeLinks()}</div></div>`));
+<p>${privacy}</p></div>`) + (globalThis.tidemoteDesktop ? "" : group("desktop", tr("settings.about.desktop", "Desktop"), `<div class="about"><p>${tr("settings.about.desktop-p", "Tidemote is also available as a desktop app, which runs best on a computer with a dedicated graphics card.")}</p><div class="stores">${storeLinks()}</div></div>`));
       }
       function install_() {
-        return group("install", "", `<div class="about"><p>${tr("gamemenu.install-how", "Tap Share <share></share>, then Add to Home Screen. Tidemote then opens from its icon in full screen, even offline.", { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p><p>${tr("gamemenu.install-saves", "The installed app keeps its own saved worlds, apart from this browser's. To bring a world along, download it from Save and load, then open the file in the app.")}</p></div>`);
+        return group("install", "", `<div class="about"><p>${tr("gamemenu.install-how", "Tap Share <share></share>, then Add to Home Screen. You can then open Tidemote full screen from its icon, even offline.", { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p><p>${tr("gamemenu.install-saves", "The installed app stores its saved worlds separately from this browser. To transfer a world, download it from Save and load, then open the file in the app.")}</p></div>`);
       }
       function worldsFoot() {
-        const kept = !desk2 ? tr("settings.worlds.kept-browser", "Kept in this browser.") : steamOn.cloud ? tr("settings.worlds.kept-cloud", "Kept on this computer and in Steam Cloud.") : tr("settings.worlds.kept-computer", "Kept on this computer.");
+        const kept = !desk2 ? tr("settings.worlds.kept-browser", "Saved in this browser.") : steamOn.cloud ? tr("settings.worlds.kept-cloud", "Saved on this computer and synced to Steam Cloud.") : tr("settings.worlds.kept-computer", "Saved on this computer.");
         return `<div class="set-foot"><span class="keys-note">${kept}</span><button type="button" class="link set-reset" data-o="w-open" data-v="0"${wBusy ? " disabled" : ""}>${tr("settings.worlds.open-file", "Open a file")}</button></div>`;
       }
       function new_() {
@@ -52062,7 +52062,7 @@ Reason: ${h}`));
         const auto = measuredN ? tr("gamemenu.auto-measured", "Auto {n}", { n: kfmt(measuredN) }) : tr("settings.auto", "Auto");
         const off = wBusy ? " disabled" : "";
         const hot = (n2) => heavyN(n2) ? tr("menu.count.hint-heavy", "{n, plural, other {# particles}}\nMore than this GPU's measured capability ({measured})", { n: n2, measured: kfmt(gpuN()) }) : "";
-        return group("new", "", choice("n", tr("settings.perf.particles", "Particles"), "", [["auto", auto], ...sizes2.map((n2) => [n2, kfmt(n2), false, hot(n2)])], cur, "particles") + `<p class="gm-note">${tr("gamemenu.new-note", "This world ends when the new one begins.")}</p><div class="gm-acts">${unsaved() ? `<button type="button" class="btn" data-o="new-first" data-v="0"${off}>${tr("gamemenu.new-save-first", "Save this one first")}</button>` : ""}<button type="button" class="btn hot-btn" data-o="new-go" data-v="0"${off}>${wBusy === "new" ? tr("gamemenu.new-saving", "Saving") : tr("gamemenu.new-begin", "Begin a new world")}</button></div>`);
+        return group("new", "", choice("n", tr("settings.perf.particles", "Particles"), "", [["auto", auto], ...sizes2.map((n2) => [n2, kfmt(n2), false, hot(n2)])], cur, "particles") + `<p class="gm-note">${tr("gamemenu.new-note", "Starting a new world will replace the current one.")}</p><div class="gm-acts">${unsaved() ? `<button type="button" class="btn" data-o="new-first" data-v="0"${off}>${tr("gamemenu.new-save-first", "Save current world first")}</button>` : ""}<button type="button" class="btn hot-btn" data-o="new-go" data-v="0"${off}>${wBusy === "new" ? tr("gamemenu.new-saving", "Saving") : tr("gamemenu.new-begin", "Start a new world")}</button></div>`);
       }
       async function begin(saveFirst) {
         if (wBusy || state.phase !== "running") return;
@@ -52087,7 +52087,7 @@ Reason: ${h}`));
       function quitRow() {
         if (quitting) return `<button type="button" class="gm-item" data-g="quit" disabled><span>${quitting === "save" ? tr("gamemenu.quitting-save", "Saving and quitting") : tr("gamemenu.quitting", "Quitting")}</span></button>`;
         if (!quitAsk) return item("quit", tr("gamemenu.quit", "Quit Tidemote"));
-        return `<div class="gm-quit" role="group" aria-label="${tr("gamemenu.quit", "Quit Tidemote")}"><p>${tr("gamemenu.quit-ask", "Save this world before quitting? It will be kept as the last session, to continue from.")}</p><div class="gm-acts"><button type="button" class="btn" data-g="quit-no">${tr("gamemenu.quit-cancel", "Cancel")}</button><button type="button" class="btn" data-g="quit-now">${tr("gamemenu.quit-without", "Quit without saving")}</button><button type="button" class="btn hot-btn" data-g="quit-save">${tr("gamemenu.quit-save", "Save and quit")}</button></div></div>`;
+        return `<div class="gm-quit" role="group" aria-label="${tr("gamemenu.quit", "Quit Tidemote")}"><p>${tr("gamemenu.quit-ask", "Save this world before quitting? It will be kept as your last session so you can continue where you left off.")}</p><div class="gm-acts"><button type="button" class="btn" data-g="quit-no">${tr("gamemenu.quit-cancel", "Cancel")}</button><button type="button" class="btn" data-g="quit-now">${tr("gamemenu.quit-without", "Quit without saving")}</button><button type="button" class="btn hot-btn" data-g="quit-save">${tr("gamemenu.quit-save", "Save and quit")}</button></div></div>`;
       }
       const item = (g2, text2, key = "", dis = false) => `<button type="button" class="gm-item" data-g="${g2}"${dis ? " disabled" : ""}><span>${text2}</span>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
       function root_() {
@@ -52096,12 +52096,12 @@ Reason: ${h}`));
       }
       const TITLE = () => ({ worlds: tr("gamemenu.worlds-title", "Save and load"), files: tr("gamemenu.files-title", "Open a file"), new: tr("gamemenu.new-title", "New world"), events: tr("gamemenu.events-title", "Pool events"), about: tr("gamemenu.about-title", "About Tidemote"), install: tr("gamemenu.install-title", "Install Tidemote") });
       function header() {
-        const x = `<button type="button" class="ghost" data-g="close" aria-label="${tr("gamemenu.close", "Close the menu")}"><svg><use href="#i-close"/></svg></button>`;
+        const x = `<button type="button" class="ghost" data-g="close" aria-label="${tr("gamemenu.close", "Close menu")}"><svg><use href="#i-close"/></svg></button>`;
         if (page === "root") {
           const sub = state.phase === "running" ? tr("gamemenu.world", "{era} · {age} · {count}", { era: eraName(climate.name), age: fmtDur(eng.simTime), count: kfmt(eng.count) }) : "";
           return `<h2 class="gm-title"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg><span translate="no">Tidemote</span></h2>${x}<p class="gm-sub">${sub}</p>`;
         }
-        return `<button type="button" class="ghost gm-back" data-g="root" aria-label="${tr("gamemenu.back-list", "Back to the menu")}"><svg><use href="#i-back"/></svg></button><h2>${TITLE()[page]}</h2>${x}`;
+        return `<button type="button" class="ghost gm-back" data-g="root" aria-label="${tr("gamemenu.back-list", "Back to menu")}"><svg><use href="#i-back"/></svg></button><h2>${TITLE()[page]}</h2>${x}`;
       }
       function render() {
         if (el3.hidden) return;
@@ -52367,7 +52367,7 @@ Reason: ${h}`));
         await navigator.clipboard.writeText(json);
         flash(tr("flash.profile-copied", "Profile copied"));
       } catch {
-        prompt(tr("settings.perf.profile-prompt", "The profile, to copy:"), json);
+        prompt(tr("settings.perf.profile-prompt", "Copy performance profile:"), json);
       }
     }
     const fsBtn = $3("fs");
@@ -52555,7 +52555,7 @@ Reason: ${h}`));
       }
       lab.render(true);
       cards.refresh();
-      flash(todo.length > 1 ? tr("flash.cards-kept", "{n, plural, other {{n} cards into the cabinet}}", { n: todo.length }) : tr("flash.card-kept", "{name} is in the cabinet", { name: todo[0].name }));
+      flash(todo.length > 1 ? tr("flash.cards-kept", "{n, plural,one {Saved # card to the cabinet}other {Saved # cards to the cabinet}}", { n: todo.length }) : tr("flash.card-kept", "Saved {name} to the cabinet", { name: todo[0].name }));
       bench.render();
     }
     const HAND_AFTER = 180;
@@ -53600,7 +53600,7 @@ Reason: ${h}`));
       toDispense: tr("legend.to-dispense", "Switch to dispense"),
       steer: tr("legend.steer", "Steer"),
       hop: tr("legend.hop", "Next of kin"),
-      off: tr("legend.off", "Get off"),
+      off: tr("legend.off", "Stop riding"),
       choose: tr("legend.choose", "Choose"),
       tabs: tr("legend.tabs", "Tabs"),
       zoom: tr("legend.zoom", "Zoom"),
@@ -54004,11 +54004,11 @@ Reason: ${h}`));
       }
       function wPanel() {
         const ws2 = listed();
-        const list = saves == null ? `<p class="menu-note">${tr("worlds.reading", "Reading the saved worlds…")}</p>` : ws2.length ? `<div class="menu-list">${ws2.map(row).join("")}</div>` : `<p class="menu-note">${tr("menu.no-saves", "No saved worlds yet. Save one from the menu (Esc).")}</p>`;
+        const list = saves == null ? `<p class="menu-note">${tr("worlds.reading", "Loading saved worlds…")}</p>` : ws2.length ? `<div class="menu-list">${ws2.map(row).join("")}</div>` : `<p class="menu-note">${tr("menu.no-saves", "No saved worlds yet. Save one from the menu (Esc).")}</p>`;
         return `<div class="menu-h"><span>${tr("menu.open-saved", "Open a saved world")}</span><b>${ws2.length || ""}</b></div>${list}` + (err ? `<p class="menu-note"><em>${esc2(err)}</em></p>` : "") + `<div class="menu-foot"><span class="lbl">${desk2 ? tr("menu.kept-computer", "On this computer") : tr("menu.kept-browser", "In this browser")}</span><button type="button" class="btn" data-m="file" data-hint="${tr("menu.file.hint", "Open a .tidemote file\nSaved from the menu")}"${busy ? " disabled" : ""}>${busy === "file" ? tr("menu.opening", "Opening") : tr("menu.file", "Open a file")}</button></div>`;
       }
       function fPanel() {
-        const list = files == null ? `<p class="menu-note">${tr("files.reading", "Looking for saved-world files…")}</p>` : files.length ? `<div class="menu-list f-list">${fileRows(files, "data-f", busy.startsWith("f:") ? +busy.slice(2) : busy ? -2 : -1)}</div>` : `<p class="menu-note">${NO_FILES()}</p>`;
+        const list = files == null ? `<p class="menu-note">${tr("files.reading", "Searching for saved world files…")}</p>` : files.length ? `<div class="menu-list f-list">${fileRows(files, "data-f", busy.startsWith("f:") ? +busy.slice(2) : busy ? -2 : -1)}</div>` : `<p class="menu-note">${NO_FILES()}</p>`;
         return `<div class="menu-h"><span>${tr("gamemenu.files-title", "Open a file")}</span><b>${files?.length || ""}</b></div>${list}` + (err ? `<p class="menu-note"><em>${esc2(err)}</em></p>` : "") + `<div class="menu-foot"><span class="lbl"></span><button type="button" class="btn" data-m="saves"${busy ? " disabled" : ""}>${tr("menu.back-saves", "Saved worlds")}</button></div>`;
       }
       function render() {
@@ -54267,10 +54267,10 @@ Reason: ${h}`));
       if (Math.abs(ex) > 0.5) causes.push(ex > 0 ? tr("rail.heat.cause-wave", "a heat wave") : tr("rail.heat.cause-snap", "a cold snap"));
       if (Math.abs(ev) > 0.5) {
         const e = climate.event;
-        causes.push(e?.type === "storm" ? tr("rail.heat.cause-storm", "the storm’s cold rain, lingering a few minutes after it stops") : e?.type === "drought" ? ev > 0 ? tr("rail.heat.cause-drought", "the drought’s warm, dry weather") : tr("rail.heat.cause-drought-rain", "the cold rain that ends the drought") : e?.type === "frost" ? tr("rail.heat.cause-frost", "the frost’s night, chilling the water toward freezing") : ev > 0 ? tr("rail.heat.cause-warmth", "passing warmth") : tr("rail.heat.cause-chill", "a passing chill"));
+        causes.push(e?.type === "storm" ? tr("rail.heat.cause-storm", "cold storm rain") : e?.type === "drought" ? ev > 0 ? tr("rail.heat.cause-drought", "warm, dry drought weather") : tr("rail.heat.cause-drought-rain", "cold rain ending the drought") : e?.type === "frost" ? tr("rail.heat.cause-frost", "the frost chilling the water toward freezing") : ev > 0 ? tr("rail.heat.cause-warmth", "passing warmth") : tr("rail.heat.cause-chill", "a passing chill"));
       }
       const because = causes.length > 1 ? tr("rail.heat.causes", "{a}, and {b}", { a: causes[0], b: causes[1] }) : causes.join("");
-      return tr("rail.heat.off", "The water is {deg}° {dir, select, warmer {warmer} other {colder}} than the era’s usual: {because}.", { deg: Math.abs(d).toFixed(1), dir: d > 0 ? "warmer" : "colder", because });
+      return tr("rail.heat.off", "The water is {deg}° {dir, select, warmer {warmer} other {colder}} than normal for this era due to {because}.", { deg: Math.abs(d).toFixed(1), dir: d > 0 ? "warmer" : "colder", because });
     }
     const PHASE_NAMES = {
       storm: tr("rail.event.phase-storm", "raining"),
@@ -54952,7 +54952,7 @@ Reason: ${h}`));
       const t = hand.tool;
       if (t === "lamp" || t === "shade" || t === "warm" || t === "cold") return tr("hand.doing.level", "{doing, select, lamp {Brightening} shade {Darkening} warm {Warming toward a boil} cold {Chilling toward ice} other {Over the water}} · {pct}%{held, select, yes {} other { · hold for more}}", { doing: hand.held ? t : "over", pct: Math.min(100, Math.round(hand.level * 100)), held: hand.held ? "yes" : "no" });
       const dragging = ptr.dragging || !!input.apply?.moved;
-      if (t === "touch") return !hand.held ? tr("hand.doing.touch-over", "Press: the rod into the water") : dragging ? tr("hand.doing.touch-drag", "Plowing") : tr("hand.doing.touch-in", "In the water · pushing aside");
+      if (t === "touch") return !hand.held ? tr("hand.doing.touch-over", "Press to dip the rod into the water") : dragging ? tr("hand.doing.touch-drag", "Plowing") : tr("hand.doing.touch-in", "In the water · pushing aside");
       if (t === "needle") return !hand.held ? tr("hand.doing.needle-over", "Press: the needle into the water") : dragging ? tr("hand.doing.needle-drag", "Cutting through") : tr("hand.doing.needle-in", "Pricking");
       if (t === "pipette") {
         const tip = pipette.tip, now = performance.now();
@@ -55268,7 +55268,7 @@ Reason: ${h}`));
       deaths: [tr("caption.reason.deaths", "A die-off"), tr("caption.reason.deaths-note", "Many are dying")],
       // i18n: {n} about how many species meet
       diverse: [tr("caption.reason.diverse", "A meeting of many species"), (div) => div >= 3 ? tr("caption.reason.diverse-note-n", "About {n} species meet", { n: div }) : tr("caption.reason.diverse-note", "Several species meet")],
-      bodies: [tr("caption.reason.bodies", "A gathering of bodies"), tr("caption.reason.bodies-note", "Many-celled bodies gather")],
+      bodies: [tr("caption.reason.bodies", "A gathering of bodies"), tr("caption.reason.bodies-note", "Multicellular bodies gather")],
       swift: [tr("caption.reason.swift", "Swift swimmers"), tr("caption.reason.swift-note", "The cells here move fast")],
       dense: [tr("caption.reason.dense", "The thickest crowd of life"), tr("caption.reason.dense-note", "Life is crowded here")]
     };
@@ -55359,7 +55359,7 @@ Reason: ${h}`));
           drought: {
             drying: [tr("caption.drought.drying", "The pool is drying"), tr("caption.drought.drying-sub", "Cells crowd the shrinking water; the edge drags stragglers with it")],
             dry: [tr("caption.drought.dry", "Low water"), tr("caption.drought.dry-sub", "Stranded on the mud, cells rest as dormant cysts")],
-            rain: [tr("caption.drought.rain", "Rain"), tr("caption.drought.rain-sub", "The water returns, and the cysts on the mud wake")]
+            rain: [tr("caption.drought.rain", "Rain"), tr("caption.drought.rain-sub", "The water returns and dormant cysts wake up")]
           },
           storm: { storm: [tr("caption.storm", "A storm"), tr("caption.storm-sub", "Raindrops ripple the surface and the water runs rough")] },
           duckweed: { duckweed: [tr("caption.duckweed", "Duckweed"), tr("caption.duckweed-sub", "In the shade of its fronds the producers go hungry")] },
@@ -55675,7 +55675,7 @@ Reason: ${h}`));
     let glassFilming = false;
     function filmAct() {
       if (!film.supported) {
-        flash(tr("flash.film-unsupported", "This browser cannot record the view"));
+        flash(tr("flash.film-unsupported", "This browser does not support video recording"));
         return;
       }
       if (film.state === "saving") return;
@@ -56088,14 +56088,14 @@ Reason: ${h}`));
       const report = () => `${e && e.stack || e}
 
 Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} particles · ${navigator.userAgent}`;
-      fail(tr("err.stopped", "The world stopped"), tr("err.stopped.detail", "Something went wrong while running it: {why}. It stopped at {time} of world time.", { why: String(e && e.message || e), time: fmtClock(eng.simTime) }), [
-        ...again ? [] : [{ label: tr("err.go-on", "Try to go on"), run: go2 }],
+      fail(tr("err.stopped", "The world stopped"), tr("err.stopped.detail", "Something went wrong while running the simulation: {why}. It stopped at {time} of simulated time.", { why: String(e && e.message || e), time: fmtClock(eng.simTime) }), [
+        ...again ? [] : [{ label: tr("err.go-on", "Try to continue"), run: go2 }],
         { label: tr("err.save", "Save this world"), run: async (b2) => {
           b2.disabled = true;
           b2.textContent = tr("err.saving", "Saving…");
           try {
             await saveWorld(tr("err.saved-name", "{era} · {age} (stopped)", { era: eraName(climate.name), age: fmtDur(eng.simTime) }));
-            b2.textContent = tr("err.saved", "Saved: load it from the menu");
+            b2.textContent = tr("err.saved", "Saved — you can load it from the menu");
           } catch (err) {
             console.error("[tidemote] saving the stopped world:", err);
             b2.textContent = tr("err.save-failed", "Could not save: {why}", { why: String(err.message || err) });
@@ -56285,7 +56285,7 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
     const blob = await new Promise((res) => cv.toBlob(res, "image/png"));
     return cardIntoPng(new Uint8Array(await blob.arrayBuffer()), bytes);
   }
-  var PORTRAIT_STEPS = { gpu: tr("linked.portrait.gpu", "Looking for a GPU"), compile: tr("linked.portrait.compile", "Compiling the studio"), draw: tr("linked.portrait.draw", "Drawing its portrait") };
+  var PORTRAIT_STEPS = { gpu: tr("linked.portrait.gpu", "Looking for a GPU"), compile: tr("linked.portrait.compile", "Preparing portrait renderer"), draw: tr("linked.portrait.draw", "Drawing portrait") };
   function portraitStatus(state, text2, hint = "") {
     const el3 = $3("linked-status");
     el3.dataset.state = state;

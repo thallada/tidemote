@@ -44,7 +44,7 @@ export function openable(v) {
 // i18n: why a saved world cannot be opened
 export const WHY_NOT = {
   newer: tr('worlds.store.newer', 'This world was saved by a newer version of Tidemote. Update Tidemote to open it.'),
-  older: tr('worlds.store.older', 'This world was saved by an older version of Tidemote, which this one can no longer open.'),
+  older: tr('worlds.store.older', 'This world was saved by an older version of Tidemote that is no longer supported.'),
 };
 const TYPED = { Float32Array, Float64Array, Uint32Array, Int32Array, Uint16Array, Int16Array, Uint8Array, Int8Array };
 
@@ -243,7 +243,7 @@ export function createWorldStore(name = 'tidemote') {
     const out = fn(...stores.map((s) => t.objectStore(s)));
     return new Promise((res, rej) => {
       t.oncomplete = () => res(out && 'result' in out ? out.result : out);
-      t.onerror = t.onabort = () => rej(t.error || new Error(tr('worlds.store.refused', 'The browser refused to store the world.')));
+      t.onerror = t.onabort = () => rej(t.error || new Error(tr('worlds.store.refused', 'The browser could not save the world (storage may be full or blocked).')));
     });
   }
   return {
