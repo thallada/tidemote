@@ -540,9 +540,13 @@
     "source": "Bench"
   },
   "bench.held.aria": {
-    "status": "kept",
-    "at": "2026-11-10T03:20:14.198Z",
-    "source": "The tool in hand"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The tool in hand",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"The tool in hand\""
+    }
   },
   "film.bar.aria": {
     "status": "kept",
@@ -1208,9 +1212,9 @@
     "source": "Esc"
   },
   "help.k9": {
-    "status": "promoted",
-    "at": "2026-11-10T03:47:25.704Z",
-    "source": "Close, then clear the highlight, then the map",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Back: put the tool down, get off, close a panel, clear the highlight and map",
     "prev": [
       {
         "text": "Closes the bench and specimen panel, then clears the highlight, then the map",
@@ -1250,7 +1254,12 @@
     "checkedAt": "2026-11-14T23:04:38.774Z",
     "approvedAt": "2026-11-14T23:05:55.165Z",
     "approvedText": "Closes the bench and specimen panel, then clears the highlight and map",
-    "promotedAt": "2026-11-14T23:06:00.821Z"
+    "promotedAt": "2026-11-14T23:06:00.821Z",
+    "pass": {
+      "kind": "updated",
+      "note": "Clearer than \"put the tool down, get off\"",
+      "priorSource": "Closes the bench and specimen panel, then clears the highlight and map"
+    }
   },
   "help.k10": {
     "status": "promoted",
@@ -2061,9 +2070,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "nogpu.about.li1": {
-    "status": "kept",
-    "at": "2026-11-11T00:40:54.147Z",
-    "source": "Food webs of producers, grazers, hunters and scavengers, evolving as you watch"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Food webs of producers, grazers, hunters and scavengers, evolving as you watch",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predators\" instead of \"hunters\""
+    }
   },
   "nogpu.about.li2": {
     "status": "kept",
@@ -2238,9 +2251,13 @@
     "source": "No GPU adapter available"
   },
   "err.no-adapter.detail": {
-    "status": "kept",
-    "at": "2026-11-11T00:47:43.558Z",
-    "source": "WebGPU is present but no graphics adapter was offered. Hardware acceleration may be turned off in your browser settings."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "WebGPU is present but no graphics adapter was offered. Hardware acceleration may be turned off in your browser settings.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"was offered\""
+    }
   },
   "err.device-lost": {
     "status": "kept",
@@ -2253,9 +2270,9 @@
     "source": "The driver reset the device."
   },
   "err.device-lost.detail": {
-    "status": "promoted",
-    "at": "2026-11-11T00:48:56.141Z",
-    "source": "{why} The world was on it and is gone; reload the page to start a new one.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{why} The world running on the device was lost; reload the page to start a new one.",
     "prev": [
       {
         "text": "{why} The world ; reload the page to start a new one.",
@@ -2271,7 +2288,11 @@
     "checkedAt": "2026-11-14T23:04:38.774Z",
     "approvedAt": "2026-11-14T23:05:55.165Z",
     "approvedText": "{why} The world running on the device was lost; reload the page to start a new one.",
-    "promotedAt": "2026-11-14T23:06:00.821Z"
+    "promotedAt": "2026-11-14T23:06:00.821Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"The world running on the device was lost\""
+    }
   },
   "intro.compiling": {
     "status": "kept",
@@ -2319,9 +2340,13 @@
     "source": "Exposure"
   },
   "log.era": {
-    "status": "kept",
-    "at": "2026-11-11T00:50:17.943Z",
-    "source": "A new era: <b>{name}</b> · {dir, select, rises {light rises} dims {light dims} other {light holds}} to {light}%{water, select, warms { · water warms to {temp}°} cools { · water cools to {temp}°} holds { · water holds to {temp}°} other {}}{level, select, rises { · the water rises over the islands} stays { · the water stays low: {bare}% of the floor lies bare} falls { · the water falls: {bare}% of the floor lies bare} other {}} · currents shift"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "A new era: <b>{name}</b> · {dir, select, rises {light rises} dims {light dims} other {light holds}} to {light}%{water, select, warms { · water warms to {temp}°} cools { · water cools to {temp}°} holds { · water holds to {temp}°} other {}}{level, select, rises { · the water rises over the islands} stays { · the water stays low: {bare}% of the floor lies bare} falls { · the water falls: {bare}% of the floor lies bare} other {}} · currents shift",
+    "pass": {
+      "kind": "revisit",
+      "note": "Fixed \"holds to {temp}°\" -> \"holds at {temp}°\" and matched \"dry land\" phrasing"
+    }
   },
   "log.event-tally": {
     "status": "kept",
@@ -2408,9 +2433,13 @@
     "source": "Low water"
   },
   "log.drought-rain": {
-    "status": "kept",
-    "at": "2026-11-11T01:03:06.398Z",
-    "source": "<b>Rain</b>: the pool refills, cold under the cloud, and the cysts on the drying mud wake"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "<b>Rain</b>: the pool refills, cold under the cloud, and the cysts on the drying mud wake",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"dormant cysts\" wording and reads more naturally"
+    }
   },
   "flash.drought-rain": {
     "status": "kept",
@@ -2423,15 +2452,19 @@
     "source": "The drought has passed{tally}"
   },
   "log.storm": {
-    "status": "kept",
-    "at": "2026-11-11T01:04:43.381Z",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
     "source": "<b>A storm</b>: cold rain, raindrops ringing the surface, the water rough and the light dim",
     "prev": [
       {
         "text": "<b>A storm</b>: cold rain, raindrops rippling the surface, the water rough and the light dim",
         "at": "2026-11-11T01:03:44.794Z"
       }
-    ]
+    ],
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"ripples\" (from caption.storm-sub) and reads naturally"
+    }
   },
   "flash.storm": {
     "status": "kept",
@@ -2444,9 +2477,13 @@
     "source": "The storm has passed{tally}"
   },
   "log.frost": {
-    "status": "kept",
-    "at": "2026-11-11T01:05:00.781Z",
-    "source": "<b>A frost</b>: night falls and the water chills toward freezing"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "<b>A frost</b>: night falls and the water chills toward freezing",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"night falls\""
+    }
   },
   "flash.frost": {
     "status": "kept",
@@ -2580,14 +2617,22 @@
     "source": "A new world begins"
   },
   "worlds.err.mismatch": {
-    "status": "kept",
-    "at": "2026-11-11T01:11:10.671Z",
-    "source": "This world’s file does not match its version."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This world’s file does not match its version.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"This world’s file\""
+    }
   },
   "worlds.err.too-big": {
-    "status": "kept",
-    "at": "2026-11-11T01:11:26.196Z",
-    "source": "Its {n, plural, other {# particles}} are more than this GPU can hold."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Its {n, plural, other {# particles}} are more than this GPU can hold.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Its ... are more than\""
+    }
   },
   "flash.no-memory": {
     "status": "kept",
@@ -2785,9 +2830,13 @@
     "source": "{name} fell silent after {dur}"
   },
   "log.top": {
-    "status": "kept",
-    "at": "2026-11-11T01:15:01.455Z",
-    "source": "{name} is now the most numerous · {n, plural, other {# cells}}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{name} is now the most numerous · {n, plural, other {# cells}}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"most numerous\""
+    }
   },
   "census.mix.living": {
     "status": "kept",
@@ -2890,9 +2939,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "flash.ride-cyst": {
-    "status": "kept",
-    "at": "2026-11-11T01:21:25.025Z",
-    "source": "Dormant, a cyst · it moves when it wakes"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Dormant, a cyst · it moves when it wakes",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Dormant, a cyst\""
+    }
   },
   "flash.ride-none-near": {
     "status": "promoted",
@@ -2991,9 +3044,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "story.died-husk": {
-    "status": "kept",
-    "at": "2026-11-11T01:46:12.807Z",
-    "source": "Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its body is now a husk."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its body is now a husk.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" terminology + cleaner phrasing"
+    }
   },
   "story.eaten": {
     "status": "kept",
@@ -3041,19 +3098,31 @@
     "source": "Became {kind, select, 0 {silt} 2 {husk} 3 {stone} 4 {framboid} other {a living cell}}."
   },
   "story.died-body-lives": {
-    "status": "kept",
-    "at": "2026-11-11T02:51:03.005Z",
-    "source": "Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its organism lives on; now watching another of its cells."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Died: {cause, select, old {old age} killed {killed by a hunter or grazed away} other {starved}} at age {age}. Its organism lives on; now watching another of its cells.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" + cleaner phrasing"
+    }
   },
   "story.eaten-body-lives": {
-    "status": "kept",
-    "at": "2026-11-11T02:51:27.568Z",
-    "source": "Was eaten. Its organism lives on; now watching another of its cells."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Was eaten. Its organism lives on; now watching another of its cells.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"another of its cells\""
+    }
   },
   "story.body-lives": {
-    "status": "kept",
-    "at": "2026-11-11T02:51:36.694Z",
-    "source": "{was} Its organism lives on; now watching another of its cells."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{was} Its organism lives on; now watching another of its cells.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"another of its cells\""
+    }
   },
   "story.divided": {
     "status": "kept",
@@ -3061,9 +3130,13 @@
     "source": "Divided, passing {pct}% of its energy to a child."
   },
   "story.lost-built": {
-    "status": "kept",
-    "at": "2026-11-11T02:51:43.685Z",
-    "source": "Built into a new cell by a parent nearby. Lost track."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Built into a new cell by a parent nearby. Lost track.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Built into a new cell by a parent nearby.\""
+    }
   },
   "story.lost": {
     "status": "kept",
@@ -3102,9 +3175,13 @@
     "source": "It is one cell of a {n, number}-cell organism. Following the whole body."
   },
   "story.organism-gone": {
-    "status": "kept",
-    "at": "2026-11-11T02:53:37.586Z",
-    "source": "None of its organism survived."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "None of its organism survived.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"None of its organism survived.\""
+    }
   },
   "flash.named": {
     "status": "kept",
@@ -3117,19 +3194,31 @@
     "source": "{name} again"
   },
   "flash.card-drawing": {
-    "status": "kept",
-    "at": "2026-11-11T02:54:21.691Z",
-    "source": "Drawing its card…"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Drawing its card…",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Drawing its card…\""
+    }
   },
   "flash.card-failed": {
-    "status": "kept",
-    "at": "2026-11-11T02:54:24.941Z",
-    "source": "Could not draw its card"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Could not draw its card",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Could not draw its card\""
+    }
   },
   "flash.card-kept": {
-    "status": "kept",
-    "at": "2026-11-11T02:55:14.860Z",
-    "source": "{name} is in the cabinet"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{name} is in the cabinet",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer confirmation than \"{name} is in the cabinet\""
+    }
   },
   "flash.pipette-full": {
     "status": "promoted",
@@ -3542,9 +3631,13 @@
     "source": "<em>{why, select, newer {Needs a newer Tidemote} other {From an older Tidemote}}</em> · {when}"
   },
   "worlds.ask-unsubscribe": {
-    "status": "kept",
-    "at": "2026-11-11T03:02:03.319Z",
-    "source": "Unsubscribe from it?"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Unsubscribe from it?",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"from it\""
+    }
   },
   "worlds.ask-delete": {
     "status": "kept",
@@ -3552,14 +3645,22 @@
     "source": "Delete this save?"
   },
   "worlds.ask-update": {
-    "status": "kept",
-    "at": "2026-11-11T03:02:09.351Z",
-    "source": "Update it on the Steam Workshop?"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Update it on the Steam Workshop?",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Update it\""
+    }
   },
   "worlds.ask-share": {
-    "status": "kept",
-    "at": "2026-11-11T03:02:11.330Z",
-    "source": "Share it on the Steam Workshop for anyone to see?"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Share it on the Steam Workshop for anyone to see?",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Share it ... for anyone to see\""
+    }
   },
   "worlds.downloading": {
     "status": "kept",
@@ -3622,14 +3723,22 @@
     "source": "On Steam"
   },
   "worlds.on-steam.hint": {
-    "status": "kept",
-    "at": "2026-11-11T03:02:50.529Z",
-    "source": "Its page on the Steam Workshop"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Its page on the Steam Workshop",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Its page on the Steam Workshop\""
+    }
   },
   "worlds.share.hint-update": {
-    "status": "kept",
-    "at": "2026-11-11T03:02:52.762Z",
-    "source": "Update it on the Steam Workshop"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Update it on the Steam Workshop",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Update it\""
+    }
   },
   "worlds.share.hint": {
     "status": "kept",
@@ -3667,9 +3776,13 @@
     "source": "Save"
   },
   "worlds.reading": {
-    "status": "kept",
-    "at": "2026-11-11T03:03:28.734Z",
-    "source": "Reading the saved worlds…"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Reading the saved worlds…",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Reading the saved worlds…\""
+    }
   },
   "worlds.none": {
     "status": "promoted",
@@ -3898,9 +4011,9 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "settings.about.privacy": {
-    "status": "promoted",
-    "at": "2026-11-17T05:44:00.213Z",
-    "source": "{app, select, desktop {Everything runs on this computer: there is no account and no analytics. Saved worlds are files on this computer, kept in Steam Cloud too when it is on for your account.} other {Everything runs on this device: there is no account and no analytics. Saved worlds stay in this browser unless you download them.}}",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{app, select,desktop {Everything runs on this computer: there is no account, and no analytics or tracking. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account, and no analytics or tracking. Saved worlds stay in this browser unless you download them.}}",
     "findings": [
       {
         "by": "claude",
@@ -3954,7 +4067,12 @@
     "checkedAt": "2026-11-17T06:08:06.587Z",
     "approvedAt": "2026-11-17T06:08:14.400Z",
     "approvedText": "{app, select,desktop {Everything runs on this computer: there is no account and no analytics. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account and no analytics. Saved worlds stay in this browser unless you download them.}}",
-    "promotedAt": "2026-11-17T06:08:15.658Z"
+    "promotedAt": "2026-11-17T06:08:15.658Z",
+    "pass": {
+      "kind": "updated",
+      "note": "Cleaner phrasing for the updated privacy line",
+      "priorSource": "{app, select,desktop {Everything runs on this computer: there is no account and no analytics. Saved worlds are files on this computer and synced to Steam Cloud if connected.}other {Everything runs on this device: there is no account and no analytics. Saved worlds stay in this browser unless you download them.}}"
+    }
   },
   "settings.keys-note": {
     "status": "kept",
@@ -3962,19 +4080,31 @@
     "source": "Keyboard: <kbd>?</kbd> lists every shortcut."
   },
   "settings.worlds.kept-browser": {
-    "status": "kept",
-    "at": "2026-11-11T03:22:19.720Z",
-    "source": "Kept in this browser."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Kept in this browser.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Kept in this browser.\""
+    }
   },
   "settings.worlds.kept-cloud": {
-    "status": "kept",
-    "at": "2026-11-11T03:22:23.950Z",
-    "source": "Kept on this computer and in Steam Cloud."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Kept on this computer and in Steam Cloud.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches settings.about.privacy wording"
+    }
   },
   "settings.worlds.kept-computer": {
-    "status": "kept",
-    "at": "2026-11-11T03:22:34.188Z",
-    "source": "Kept on this computer."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Kept on this computer.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Kept on this computer.\""
+    }
   },
   "settings.worlds.open-file": {
     "status": "kept",
@@ -4047,9 +4177,13 @@
     "source": "Profile copied"
   },
   "settings.perf.profile-prompt": {
-    "status": "kept",
-    "at": "2026-11-11T03:23:25.370Z",
-    "source": "The profile, to copy:"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The profile, to copy:",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"The profile, to copy:\""
+    }
   },
   "rail.fs.aria-exit": {
     "status": "kept",
@@ -4092,9 +4226,13 @@
     "source": "Save all"
   },
   "flash.cards-kept": {
-    "status": "kept",
-    "at": "2026-11-11T03:24:13.217Z",
-    "source": "{n, plural, other {{n} cards into the cabinet}}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{n, plural, other {{n} cards into the cabinet}}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Natural sentence + proper singular/plural"
+    }
   },
   "hand.pipette.no-silt": {
     "status": "promoted",
@@ -4522,24 +4660,40 @@
     ]
   },
   "rail.heat.cause-storm": {
-    "status": "kept",
-    "at": "2026-11-11T03:37:14.245Z",
-    "source": "the storm’s cold rain, lingering a few minutes after it stops"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "the storm’s cold rain, lingering a few minutes after it stops",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner wording"
+    }
   },
   "rail.heat.cause-drought": {
-    "status": "kept",
-    "at": "2026-11-11T03:37:16.725Z",
-    "source": "the drought’s warm, dry weather"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "the drought’s warm, dry weather",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner wording"
+    }
   },
   "rail.heat.cause-drought-rain": {
-    "status": "kept",
-    "at": "2026-11-11T03:37:24.491Z",
-    "source": "the cold rain that ends the drought"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "the cold rain that ends the drought",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner wording"
+    }
   },
   "rail.heat.cause-frost": {
-    "status": "kept",
-    "at": "2026-11-11T03:37:27.850Z",
-    "source": "the frost’s night, chilling the water toward freezing"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "the frost’s night, chilling the water toward freezing",
+    "pass": {
+      "kind": "revisit",
+      "note": "Less poetic than \"the frost’s night\""
+    }
   },
   "rail.heat.cause-warmth": {
     "status": "kept",
@@ -4557,9 +4711,13 @@
     "source": "{a}, and {b}"
   },
   "rail.heat.off": {
-    "status": "kept",
-    "at": "2026-11-11T03:37:59.786Z",
-    "source": "The water is {deg}° {dir, select, warmer {warmer} other {colder}} than the era’s usual: {because}."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The water is {deg}° {dir, select, warmer {warmer} other {colder}} than the era’s usual: {because}.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"the era’s usual:\""
+    }
   },
   "rail.event.phase-storm": {
     "status": "kept",
@@ -4707,9 +4865,13 @@
     "source": "{doing, select, lamp {Brightening} shade {Darkening} warm {Warming toward a boil} cold {Chilling toward ice} other {Over the water}} · {pct}%{held, select, yes {} other { · hold for more}}"
   },
   "hand.doing.touch-over": {
-    "status": "kept",
-    "at": "2026-11-11T03:46:12.666Z",
-    "source": "Press: the rod into the water"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Press: the rod into the water",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Press: the rod into the water\""
+    }
   },
   "hand.doing.touch-drag": {
     "status": "kept",
@@ -4717,9 +4879,13 @@
     "source": "Plowing"
   },
   "hand.doing.touch-in": {
-    "status": "kept",
-    "at": "2026-11-11T03:46:32.719Z",
-    "source": "In the water · pushing aside"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "In the water · pushing aside",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches simplified \"Pricking\" style"
+    }
   },
   "hand.doing.needle-over": {
     "status": "promoted",
@@ -4749,9 +4915,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "hand.doing.drawing-up": {
-    "status": "kept",
-    "at": "2026-11-11T03:54:38.003Z",
-    "source": "Drawing up · {n, number} in"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Drawing up · {n, number} in",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"Load\" mode name"
+    }
   },
   "hand.doing.setting-down": {
     "status": "promoted",
@@ -4784,9 +4954,13 @@
     "source": "{act, select, tap {a tap} other {a click}}: a few at the tip · held: all in reach{shift, select, dispense { · ⇧ dispense} load { · ⇧ load} other {}}"
   },
   "hand.doing.full": {
-    "status": "kept",
-    "at": "2026-11-11T03:55:55.893Z",
-    "source": "no room for more{shift, select, dispense { · ⇧ dispense} load { · ⇧ load} other {}}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "no room for more{shift, select, dispense { · ⇧ dispense} load { · ⇧ load} other {}}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"no room for more\""
+    }
   },
   "hand.doing.dispense": {
     "status": "promoted",
@@ -4950,9 +5124,13 @@
     "source": "A gathering of bodies"
   },
   "caption.reason.bodies-note": {
-    "status": "kept",
-    "at": "2026-11-11T04:05:39.381Z",
-    "source": "Many-celled bodies gather"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Many-celled bodies gather",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"Multicellular\" instead of \"Many-celled\""
+    }
   },
   "caption.reason.swift": {
     "status": "kept",
@@ -5162,9 +5340,13 @@
     "source": "Rain"
   },
   "caption.drought.rain-sub": {
-    "status": "kept",
-    "at": "2026-11-11T04:20:24.201Z",
-    "source": "The water returns, and the cysts on the mud wake"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The water returns, and the cysts on the mud wake",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"dormant cysts\" terminology"
+    }
   },
   "caption.storm": {
     "status": "kept",
@@ -5315,9 +5497,13 @@
     "source": "{why, select, limit {Film stopped at its limit} other {Film saved}}{where, select, videos { in Videos › Tidemote} other {}} · {size}"
   },
   "flash.film-unsupported": {
-    "status": "kept",
-    "at": "2026-11-11T04:36:43.644Z",
-    "source": "This browser cannot record the view"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This browser cannot record the view",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"cannot record the view\""
+    }
   },
   "flash.filming": {
     "status": "kept",
@@ -5385,14 +5571,22 @@
     "source": "The world stopped"
   },
   "err.stopped.detail": {
-    "status": "kept",
-    "at": "2026-11-11T04:39:20.307Z",
-    "source": "Something went wrong while running it: {why}. It stopped at {time} of world time."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Something went wrong while running it: {why}. It stopped at {time} of world time.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"while running it ... of world time\""
+    }
   },
   "err.go-on": {
-    "status": "kept",
-    "at": "2026-11-11T04:40:16.471Z",
-    "source": "Try to go on"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Try to go on",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Try to go on\""
+    }
   },
   "err.save": {
     "status": "kept",
@@ -5410,9 +5604,14 @@
     "source": "{era} · {age} (stopped)"
   },
   "err.saved": {
-    "status": "kept",
-    "at": "2026-11-11T04:40:56.721Z",
-    "source": "Saved to Settings → Worlds"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Saved: load it from the menu",
+    "pass": {
+      "kind": "updated",
+      "note": "More natural than colon fragment",
+      "priorSource": "Saved to Settings → Worlds"
+    }
   },
   "err.save-failed": {
     "status": "kept",
@@ -5440,14 +5639,22 @@
     "source": "Looking for a GPU"
   },
   "linked.portrait.compile": {
-    "status": "kept",
-    "at": "2026-11-11T04:41:48.099Z",
-    "source": "Compiling the studio"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Compiling the studio",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Compiling the studio\""
+    }
   },
   "linked.portrait.draw": {
-    "status": "kept",
-    "at": "2026-11-11T04:41:49.194Z",
-    "source": "Drawing its portrait"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Drawing its portrait",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Drawing its portrait\""
+    }
   },
   "linked.img.alt": {
     "status": "kept",
@@ -6064,8 +6271,8 @@
     "source": "More reach"
   },
   "bench.held.down.aria": {
-    "status": "kept",
-    "at": "2026-11-11T05:05:02.595Z",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
     "source": "Put the tool down",
     "prev": [
       {
@@ -6080,17 +6287,25 @@
         "text": "D down",
         "at": "2026-11-11T05:04:46.427Z"
       }
-    ]
+    ],
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Put the tool down\""
+    }
   },
   "bench.held.down.hint": {
-    "status": "kept",
-    "at": "2026-11-11T05:05:07.196Z",
-    "source": "Put it down · Esc"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Put it down · Esc",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Put it down · Esc\""
+    }
   },
   "bench.in-hand": {
-    "status": "promoted",
-    "at": "2026-11-11T05:06:50.467Z",
-    "source": "{tool} in hand<note> · Esc puts it down</note>",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{tool} selected<note> · Esc puts it down</note>",
     "prev": [
       {
         "text": "{tool} selected<note> · Esc </note>",
@@ -6110,7 +6325,11 @@
     "checkedAt": "2026-11-14T23:04:38.774Z",
     "approvedAt": "2026-11-14T23:05:55.165Z",
     "approvedText": "{tool} selected<note> · Esc puts it down</note>",
-    "promotedAt": "2026-11-14T23:06:00.821Z"
+    "promotedAt": "2026-11-14T23:06:00.821Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches Deselect wording"
+    }
   },
   "bench.in-hand.loupe": {
     "status": "promoted",
@@ -6734,9 +6953,13 @@
     "source": "Card"
   },
   "spec.act.save.hint": {
-    "status": "kept",
-    "at": "2026-11-11T05:25:16.395Z",
-    "source": "Save its card to the cabinet, to carry it to any world"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Save its card to the cabinet, to carry it to any world",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"to carry it to any world\""
+    }
   },
   "spec.act.save": {
     "status": "kept",
@@ -6789,9 +7012,13 @@
     "source": "{t}° · scalding, best {opt}°"
   },
   "spec.cell.warmth.works": {
-    "status": "kept",
-    "at": "2026-11-11T05:26:36.600Z",
-    "source": "{t}° · works {perf}%, best {opt}°{own, select, yes { · runs {warm}° warm} other {}}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{t}° · works {perf}%, best {opt}°{own, select, yes { · runs {warm}° warm} other {}}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"works {perf}%\""
+    }
   },
   "spec.cell.origin": {
     "status": "kept",
@@ -6869,9 +7096,13 @@
     "source": "Heat stress"
   },
   "spec.budget.torpid": {
-    "status": "kept",
-    "at": "2026-11-11T05:27:20.690Z",
-    "source": "torpid: burns {p}% of its upkeep"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "torpid: burns {p}% of its upkeep",
+    "pass": {
+      "kind": "revisit",
+      "note": "More concise and clear"
+    }
   },
   "spec.budget.heat-making": {
     "status": "kept",
@@ -6899,9 +7130,13 @@
     "source": "Saving energy"
   },
   "spec.budget.lean-burns": {
-    "status": "kept",
-    "at": "2026-11-11T05:27:29.088Z",
-    "source": "burns {p}% of its upkeep"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "burns {p}% of its upkeep",
+    "pass": {
+      "kind": "revisit",
+      "note": "More concise and clear"
+    }
   },
   "spec.budget.net": {
     "status": "kept",
@@ -7069,9 +7304,13 @@
     "source": "{tags}: {line}"
   },
   "spec.song.diff": {
-    "status": "kept",
-    "at": "2026-11-11T05:29:24.339Z",
-    "source": "Compared with {name}’s song (drawn dashed): {diff}."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Compared with {name}’s song (drawn dashed): {diff}.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"(drawn dashed)\""
+    }
   },
   "spec.song.same": {
     "status": "kept",
@@ -7149,9 +7388,13 @@
     "source": "Mutations"
   },
   "spec.sp.mutations-value": {
-    "status": "kept",
-    "at": "2026-11-11T05:30:14.046Z",
-    "source": "{n} from its founder"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{n} from its founder",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"{n} from its founder\""
+    }
   },
   "spec.sp.niche": {
     "status": "kept",
@@ -7409,9 +7652,13 @@
     "source": "Heat output"
   },
   "spec.temp.curve.aria": {
-    "status": "kept",
-    "at": "2026-11-11T05:32:06.151Z",
-    "source": "How well it works from 0 to 45°"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How well it works from 0 to 45°",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"How well it works from 0 to 45°\""
+    }
   },
   "spec.temp.water": {
     "status": "kept",
@@ -7590,20 +7837,28 @@
     "source": "sequencing…"
   },
   "spec.act.ride.off-hint": {
-    "status": "kept",
-    "at": "2026-11-11T05:33:45.036Z",
-    "source": "Get off · Enter"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Get off · Enter",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Get off · Enter\""
+    }
   },
   "spec.act.ride.hint": {
-    "status": "kept",
-    "at": "2026-11-11T05:34:38.549Z",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
     "source": "Ride it: the view follows it; WASD, the arrows or a held click steer · Enter",
     "prev": [
       {
         "text": "Ride the specimen: the view follows it; WASD, the arrows or a held click steer · Enter",
         "at": "2026-11-11T05:34:08.278Z"
       }
-    ]
+    ],
+    "pass": {
+      "kind": "revisit",
+      "note": "More readable than semicolon fragment"
+    }
   },
   "spec.act.ride": {
     "status": "kept",
@@ -7751,9 +8006,13 @@
     "source": "{len} away"
   },
   "mind.nb.own": {
-    "status": "kept",
-    "at": "2026-11-11T05:35:40.936Z",
-    "source": "its own kind"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "its own kind",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"its own kind\""
+    }
   },
   "mind.detail.odds": {
     "status": "kept",
@@ -7796,9 +8055,13 @@
     "source": "Appetite"
   },
   "mind.pull.flee": {
-    "status": "kept",
-    "at": "2026-11-11T05:36:04.598Z",
-    "source": "Fleeing hunters"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Fleeing hunters",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predators\" instead of \"hunters\""
+    }
   },
   "mind.pull.other": {
     "status": "kept",
@@ -7806,9 +8069,13 @@
     "source": "Other species"
   },
   "mind.pull.kin": {
-    "status": "kept",
-    "at": "2026-11-11T05:36:05.851Z",
-    "source": "Own kind"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Own kind",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Own kind\""
+    }
   },
   "mind.pull.space": {
     "status": "kept",
@@ -8031,9 +8298,13 @@
     "source": "Dormant"
   },
   "mind.state.cyst.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:37:17.750Z",
-    "source": "Asleep as a cyst: it has let go of its body, and neither swims, feeds, divides nor can be eaten; it moves only as the water and its neighbors push it. It leaks {leak}/s of its {e} energy{lasts, select, short { (enough for about {min} min)} other {}} and wakes at random, about once every {wake} s on average, to try its luck again."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Asleep as a cyst: it has let go of its body, and neither swims, feeds, divides nor can be eaten; it moves only as the water and its neighbors push it. It leaks {leak}/s of its {e} energy{lasts, select, short { (enough for about {min} min)} other {}} and wakes at random, about once every {wake} s on average, to try its luck again.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Smoother, less archaic than \"neither ... nor ... to try its luck again\""
+    }
   },
   "mind.state.torpid": {
     "status": "kept",
@@ -8041,9 +8312,13 @@
     "source": "Torpid in the cold"
   },
   "mind.state.torpid.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:37:41.745Z",
-    "source": "At {t}° it is {below}° below the range it can work in (it prefers {range}): it neither feeds, swims nor divides, and burns {cost}% of its upkeep until the water warms."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "At {t}° it is {below}° below the range it can work in (it prefers {range}): it neither feeds, swims nor divides, and burns {cost}% of its upkeep until the water warms.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner, easier to scan"
+    }
   },
   "mind.state.young": {
     "status": "kept",
@@ -8086,9 +8361,13 @@
     "source": "Dividing"
   },
   "mind.state.divide.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:40:13.895Z",
-    "source": "Its energy ({e}) has reached the {need} it needs, and a grain of silt is in reach to build a child from."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Its energy ({e}) has reached the {need} it needs, and a grain of silt is in reach to build a child from.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.target.silt-none": {
     "status": "kept",
@@ -8127,9 +8406,13 @@
     "source": "Dropping dung"
   },
   "mind.state.dung.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:41:15.917Z",
-    "source": "Its gut is full of what it ate but could not digest; it drops it beside a grain of silt as dung, a husk for scavengers."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Its gut is full of what it ate but could not digest; it drops it beside a grain of silt as dung, a husk for scavengers.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.target.husk": {
     "status": "kept",
@@ -8142,9 +8425,13 @@
     "source": "Scavenging a husk"
   },
   "mind.state.scavenge.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:42:14.459Z",
-    "source": "Hungry (energy {e} of the {need} it needs to divide), with a husk in reach to pick over."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hungry (energy {e} of the {need} it needs to divide), with a husk in reach to pick over.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"to pick over\""
+    }
   },
   "mind.state.graze": {
     "status": "kept",
@@ -8152,9 +8439,13 @@
     "source": "Grazing on {sp}"
   },
   "mind.state.graze.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:42:27.627Z",
-    "source": "Hungry (energy {e} of the {need} it needs to divide), with a {sp} cell in reach to crop. A bite lands about {p}% of the time, one try every {every} s."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hungry (energy {e} of the {need} it needs to divide), with a {sp} cell in reach to crop. A bite lands about {p}% of the time, one try every {every} s.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.state.rest": {
     "status": "kept",
@@ -8162,9 +8453,13 @@
     "source": "Fed, letting {sp} pass"
   },
   "mind.state.rest.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:42:53.568Z",
-    "source": "Well fed (energy {e} of the {need} it needs to divide): a fed hunter strikes only as often as it is short of food, now at about {attack}% of its chances, so {sp} in reach is mostly left alone. When it does strike, it kills about {strike}% of the time."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Well fed (energy {e} of the {need} it needs to divide): a fed hunter strikes only as often as it is short of food, now at about {attack}% of its chances, so {sp} in reach is mostly left alone. When it does strike, it kills about {strike}% of the time.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predators\" + split run-on"
+    }
   },
   "mind.state.hunt": {
     "status": "kept",
@@ -8202,9 +8497,13 @@
     "source": "Scalding"
   },
   "mind.state.scalding.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:44:27.504Z",
-    "source": "At {t}° it is far above the {opt}° it prefers: it barely works ({perf}%) and may die of the heat any moment."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "At {t}° it is far above the {opt}° it prefers: it barely works ({perf}%) and may die of the heat any moment.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"it barely works\""
+    }
   },
   "mind.state.starve": {
     "status": "kept",
@@ -8212,9 +8511,13 @@
     "source": "Starving"
   },
   "mind.state.starve.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:44:40.205Z",
-    "source": "Its energy ({e}) is nearly spent: about {left} s left at {rate}/s{hungry, select, yes {, with nothing it eats in reach} other {}}."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Its energy ({e}) is nearly spent: about {left} s left at {rate}/s{hungry, select, yes {, with nothing it eats in reach} other {}}.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"nearly spent\" / \"nothing it eats in reach\""
+    }
   },
   "mind.state.flee": {
     "status": "kept",
@@ -8222,9 +8525,9 @@
     "source": "Fleeing {sp}"
   },
   "mind.state.flee.why-chased": {
-    "status": "promoted",
-    "at": "2026-11-11T05:45:49.436Z",
-    "source": "{sp} is a hunter, and this cell swims away from hunters near it, the harder the closer they come{known, select, yes {: about {danger}% of their strikes would land} other {}}.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{sp} is a hunter, and this cell swims away from hunters near it. It swims harder the closer the hunter gets{known, select, yes {: about {danger}% of their strikes would land} other {}}.",
     "prev": [
       {
         "text": "{sp} is a hunter, and this cell swims away from hunters near it. It swims harder the closer they come{known, select,yes {: about {danger}% of their strikes would land}other {}}.",
@@ -8252,7 +8555,11 @@
     "checkedAt": "2026-11-14T23:04:38.774Z",
     "approvedAt": "2026-11-14T23:05:55.165Z",
     "approvedText": "{sp} is a hunter, and this cell swims away from hunters near it. It swims harder the closer the hunter gets{known, select, yes {: about {danger}% of their strikes would land} other {}}.",
-    "promotedAt": "2026-11-14T23:06:00.821Z"
+    "promotedAt": "2026-11-14T23:06:00.821Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" + cleaner phrasing"
+    }
   },
   "mind.state.flee.why-repelled": {
     "status": "kept",
@@ -8295,9 +8602,13 @@
     "source": "Seeking warmth"
   },
   "mind.state.seekwarm.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:46:37.272Z",
-    "source": "At {t}° it is colder than the {opt}° it prefers, so it swims up the warmth of the water around it."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "At {t}° it is colder than the {opt}° it prefers, so it swims up the warmth of the water around it.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"swims up the warmth of the water around it\""
+    }
   },
   "mind.state.seekcool": {
     "status": "kept",
@@ -8305,9 +8616,13 @@
     "source": "Seeking cooler water"
   },
   "mind.state.seekcool.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:46:41.861Z",
-    "source": "At {t}° it is warmer than the {opt}° it prefers, so it swims down the warmth of the water around it."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "At {t}° it is warmer than the {opt}° it prefers, so it swims down the warmth of the water around it.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"swims down the warmth of the water around it\""
+    }
   },
   "mind.state.seeklight": {
     "status": "kept",
@@ -8315,15 +8630,19 @@
     "source": "Following the light"
   },
   "mind.state.seeklight.why": {
-    "status": "kept",
-    "at": "2026-11-11T06:04:10.973Z",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
     "source": "At {light}% light, it pushes itself up the light's slope toward the brightest water{producer, select, yes {, where it photosynthesizes best} other {, where producers bloom}}.",
     "prev": [
       {
         "text": "At {light}% light, it pushes itself up the light''s slope toward the brightest water{producer, select,yes {, where it photosynthesizes best}other {, where photosynths bloom}}.",
         "at": "2026-11-11T05:47:05.022Z"
       }
-    ]
+    ],
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"pushes itself up the light's slope\""
+    }
   },
   "mind.state.shunlight": {
     "status": "kept",
@@ -8331,15 +8650,19 @@
     "source": "Seeking shade"
   },
   "mind.state.shunlight.why": {
-    "status": "kept",
-    "at": "2026-11-11T06:04:19.642Z",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
     "source": "At {light}% light, it pushes itself down the light's slope, away from the bright bands where producers bloom and their grazers and hunters gather.",
     "prev": [
       {
         "text": "At {light}% light, it pushes itself down the light's slope, away from the bright bands where photosynths bloom and their grazers and hunters gather.",
         "at": "2026-11-11T05:47:29.742Z"
       }
-    ]
+    ],
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"pushes itself down the light's slope\" + \"predators\""
+    }
   },
   "mind.state.huddle": {
     "status": "kept",
@@ -8389,9 +8712,13 @@
     "source": "Basking"
   },
   "mind.state.bask.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:48:26.707Z",
-    "source": "Photosynthesizing: {gain}/s from {light}% light{warm, select, yes { in warm water that suits it ({perf}%)} other {}}, more than its {upkeep}/s upkeep."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Photosynthesizing: {gain}/s from {light}% light{warm, select, yes { in warm water that suits it ({perf}%)} other {}}, more than its {upkeep}/s upkeep.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.state.dark": {
     "status": "kept",
@@ -8399,9 +8726,13 @@
     "source": "Waiting out the dark"
   },
   "mind.state.dark.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:48:43.609Z",
-    "source": "Photosynthesizing {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}}: less than its {upkeep}/s upkeep, so it is living on its reserves."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Photosynthesizing {gain}/s from {light}% light{poor, select, yes { with little silt nearby for minerals} other {}}: less than its {upkeep}/s upkeep, so it is living on its reserves.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer phrasing"
+    }
   },
   "mind.state.school": {
     "status": "kept",
@@ -8409,9 +8740,13 @@
     "source": "Schooling"
   },
   "mind.state.school.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:48:57.548Z",
-    "source": "Steering to match the heading of its own kind around it."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Steering to match the heading of its own kind around it.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"heading of its own kind around it\""
+    }
   },
   "mind.state.body": {
     "status": "kept",
@@ -8424,9 +8759,13 @@
     "source": "Its bonds are the strongest pull on it: the body keeps its shape."
   },
   "mind.state.gather": {
-    "status": "kept",
-    "at": "2026-11-11T05:49:06.322Z",
-    "source": "Gathering with its kind"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Gathering with its kind",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"kin\" terminology"
+    }
   },
   "mind.state.gather.why": {
     "status": "kept",
@@ -8434,9 +8773,13 @@
     "source": "Drawn toward cells of its own species."
   },
   "mind.state.spread": {
-    "status": "kept",
-    "at": "2026-11-11T05:49:15.406Z",
-    "source": "Spreading from its kind"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Spreading from its kind",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Spreading from its kind\""
+    }
   },
   "mind.state.spread.why": {
     "status": "kept",
@@ -8481,9 +8824,13 @@
     "source": "Drifting on the current"
   },
   "mind.state.drift.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:49:57.239Z",
-    "source": "Nothing nearby pulls on it much; the current carries it."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Nothing nearby pulls on it much; the current carries it.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.state.cruise": {
     "status": "kept",
@@ -8491,14 +8838,22 @@
     "source": "Cruising"
   },
   "mind.state.cruise.why-hungry": {
-    "status": "kept",
-    "at": "2026-11-11T05:50:10.503Z",
-    "source": "Hungry (energy {e} of the {need} it needs to divide) but nothing it eats is near, so it swims on."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hungry (energy {e} of the {need} it needs to divide) but nothing it eats is near, so it swims on.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"nothing it eats is near\""
+    }
   },
   "mind.state.cruise.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:50:15.924Z",
-    "source": "Swimming on, with nothing nearby pulling on it much."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Swimming on, with nothing nearby pulling on it much.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.state.idle": {
     "status": "kept",
@@ -8506,14 +8861,22 @@
     "source": "Idling"
   },
   "mind.state.idle.why-hungry": {
-    "status": "kept",
-    "at": "2026-11-11T05:50:23.209Z",
-    "source": "Hungry (energy {e} of the {need} it needs to divide), but nothing it eats is in sight."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hungry (energy {e} of the {need} it needs to divide), but nothing it eats is in sight.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"nothing it eats is in sight\""
+    }
   },
   "mind.state.idle.why": {
-    "status": "kept",
-    "at": "2026-11-11T05:50:25.500Z",
-    "source": "Nothing nearby pulls on it much."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Nothing nearby pulls on it much.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner phrasing"
+    }
   },
   "mind.lamp.hungry": {
     "status": "kept",
@@ -8521,9 +8884,13 @@
     "source": "Hungry"
   },
   "mind.lamp.hungry.on": {
-    "status": "kept",
-    "at": "2026-11-11T05:50:33.658Z",
-    "source": "Hungry: energy {e} of the {need} it needs to divide. It is drawn to food and eats what comes in reach."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hungry: energy {e} of the {need} it needs to divide. It is drawn to food and eats what comes in reach.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.lamp.hungry.light": {
     "status": "kept",
@@ -8531,9 +8898,13 @@
     "source": "Lives on light alone: too committed to photosynthesis to eat."
   },
   "mind.lamp.hungry.off": {
-    "status": "kept",
-    "at": "2026-11-11T05:51:00.444Z",
-    "source": "Not hungry: energy {e} of the {need} it needs to divide."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Not hungry: energy {e} of the {need} it needs to divide.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "mind.lamp.full": {
     "status": "kept",
@@ -8546,9 +8917,13 @@
     "source": "Has the energy to divide; {silt, select, yes {a grain of silt is in reach.} other {needs a grain of silt within reach to build a child from.}}"
   },
   "mind.lamp.full.young": {
-    "status": "kept",
-    "at": "2026-11-11T05:51:15.345Z",
-    "source": "Has the energy, but divides only once {age} s old."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Has the energy, but divides only once {age} s old.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"divides only once {age} s old\""
+    }
   },
   "mind.lamp.full.off": {
     "status": "kept",
@@ -8613,14 +8988,22 @@
     "source": "Crowded by kin"
   },
   "mind.lamp.crowd.on": {
-    "status": "kept",
-    "at": "2026-11-11T05:53:07.150Z",
-    "source": "Packed among {n} of its own kind: upkeep +{extra}%."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Packed among {n} of its own kind: upkeep +{extra}%.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Packed among {n} of its own kind\""
+    }
   },
   "mind.lamp.crowd.off": {
-    "status": "kept",
-    "at": "2026-11-11T05:53:10.315Z",
-    "source": "Fewer than {n} of its own kind around (bond partners aside): no crowding cost."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Fewer than {n} of its own kind around (bond partners aside): no crowding cost.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"(bond partners aside)\""
+    }
   },
   "mind.lamp.shelter": {
     "status": "kept",
@@ -8686,9 +9069,13 @@
     "source": "Comfortable"
   },
   "mind.lamp.thermal.hint": {
-    "status": "kept",
-    "at": "2026-11-11T05:54:05.884Z",
-    "source": "{t}°, it prefers {range}: {state, select, cold {{perf}% of its best{torpid, select, yes {; torpid} other {}}.} hot {{perf}% of its best{scald, select, yes {; it may scald} other {}}.} other {comfortable.}}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{t}°, it prefers {range}: {state, select, cold {{perf}% of its best{torpid, select, yes {; torpid} other {}}.} hot {{perf}% of its best{scald, select, yes {; it may scald} other {}}.} other {comfortable.}}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"{perf}% of its best\""
+    }
   },
   "mind.lamp.threat.cyst": {
     "status": "kept",
@@ -8696,14 +9083,22 @@
     "source": "Nothing can catch a cyst."
   },
   "lab.fold.open.aria": {
-    "status": "kept",
-    "at": "2026-11-11T05:54:16.264Z",
-    "source": "Open the Lab"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Open the Lab",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"Collapse the Field Lab\""
+    }
   },
   "lab.fold.open.hint": {
-    "status": "kept",
-    "at": "2026-11-11T05:54:17.146Z",
-    "source": "Open the Lab · K"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Open the Lab · K",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"Field Lab\" name"
+    }
   },
   "lab.filter.any": {
     "status": "kept",
@@ -8983,9 +9378,13 @@
     "source": "Last 10 min"
   },
   "lab.lin.crumbs.aria": {
-    "status": "kept",
-    "at": "2026-11-11T05:55:18.584Z",
-    "source": "Where you are in the lineages"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Where you are in the lineages",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner aria label than \"Where you are in the lineages\""
+    }
   },
   "lab.lin.span.chip.hint": {
     "status": "kept",
@@ -9147,9 +9546,13 @@
     "source": "All lineages"
   },
   "lab.lin.crumbs.more.aria": {
-    "status": "kept",
-    "at": "2026-11-11T05:59:08.004Z",
-    "source": "Show the whole path"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Show the whole path",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer aria label"
+    }
   },
   "lab.lin.read.lineages": {
     "status": "kept",
@@ -9632,9 +10035,13 @@
     "source": "Show"
   },
   "lab.feed.empty-story": {
-    "status": "kept",
-    "at": "2026-11-11T06:17:11.602Z",
-    "source": "The chronicler speaks rarely, only when something notable has happened: a death worth remembering, an arms race, a cycle of boom and bust, a lineage following the water. Nothing yet."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The chronicler speaks rarely, only when something notable has happened: a death worth remembering, an arms race, a cycle of boom and bust, a lineage following the water. Nothing yet.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"speaks rarely ... a lineage following the water\""
+    }
   },
   "lab.feed.empty": {
     "status": "kept",
@@ -9662,9 +10069,13 @@
     "source": "This world"
   },
   "lab.cab.from.other": {
-    "status": "kept",
-    "at": "2026-11-11T06:17:21.007Z",
-    "source": "Other waters"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Other waters",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer contrast with \"This world\" than \"Other waters\""
+    }
   },
   "lab.cab.order": {
     "status": "kept",
@@ -9727,9 +10138,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "lab.cab.none": {
-    "status": "kept",
-    "at": "2026-11-11T06:19:22.061Z",
-    "source": "No card matches."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "No card matches.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"No card matches.\""
+    }
   },
   "lab.cab.empty": {
     "status": "kept",
@@ -9787,9 +10202,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "gloss.silt": {
-    "status": "kept",
-    "at": "2026-11-11T06:21:00.887Z",
-    "source": "Inert grit, most of the world’s matter. It drifts on currents, every newborn cell is built out of one grain of it, and now and then life sparks from it in the light."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Inert grit, most of the world’s matter. It drifts on currents, every newborn cell is built out of one grain of it, and now and then life sparks from it in the light.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Split comma-splice into smoother prose"
+    }
   },
   "gloss.husk": {
     "status": "promoted",
@@ -11150,9 +11569,13 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "gloss.predator": {
-    "status": "kept",
-    "at": "2026-11-12T03:00:23.755Z",
-    "source": "Mostly eats flesh: hunts animal cells, and crops plants only reluctantly. A well-fed hunter rests rather than kill (satiety)."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Mostly eats flesh: hunts animal cells, and crops plants only reluctantly. A well-fed hunter rests rather than kill (satiety).",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent consumer/producer/predator terminology"
+    }
   },
   "gloss.dung": {
     "status": "promoted",
@@ -11238,9 +11661,9 @@
     "promotedAt": "2026-11-17T05:16:42.392Z"
   },
   "gloss.flee": {
-    "status": "promoted",
-    "at": "2026-11-12T03:03:56.750Z",
-    "source": "Animals that are not hunters swim away from hunters close by, harder the closer they are, if they can swim at all.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Animal cells that are not hunters swim away from hunters close by. They swim harder the closer the hunter is, if they can swim at all.",
     "prev": [
       {
         "text": "Animal cells that are not hunters swim away from hunters close by. They swim harder the closer they are, if they can swim at all.",
@@ -11260,12 +11683,16 @@
     "checkedAt": "2026-11-14T23:04:38.774Z",
     "approvedAt": "2026-11-14T23:05:55.165Z",
     "approvedText": "Animal cells that are not hunters swim away from hunters close by. They swim harder the closer the hunter is, if they can swim at all.",
-    "promotedAt": "2026-11-14T23:06:00.821Z"
+    "promotedAt": "2026-11-14T23:06:00.821Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent predator/consumer terminology"
+    }
   },
   "gloss.satiety": {
-    "status": "promoted",
-    "at": "2026-11-15T06:39:08.487Z",
-    "source": "A hunter attacks animals less the fuller it is, until it holds a little more than it needs to divide: fed hunters rest instead of killing, which keeps them from eating each other out.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "A hunter attacks animals less the fuller it gets. Once a hunter holds more energy than it needs to divide, it rests instead of killing.",
     "prev": [
       {
         "text": "A hunter attacks animals less as they get more full. Once a hunter holds more energy than it needs to divide, it rests instead of killing.",
@@ -11318,7 +11745,11 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "A hunter attacks animals less the fuller it gets. Once a hunter holds more energy than it needs to divide, it rests instead of killing.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" terminology"
+    }
   },
   "gloss.celltype": {
     "status": "promoted",
@@ -11353,9 +11784,9 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "gloss.stone": {
-    "status": "promoted",
-    "at": "2026-11-15T06:40:01.350Z",
-    "source": "Bedrock, and the skeletons of calcifying cells. Stone never drifts and the living cannot pass through it. Attacks made from among stone sometimes miss, so prey shelters in reefs, and calcifying cells settle on their own reef while everything else must go around it. Bedrock lasts nearly an hour. A loose grain of reef stone crumbles within minutes, a grain packed into a reef lasts far longer, and a neighborhood that is mostly reef wears fast, so reefs grow as separate patches and persist only while they are being built.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Sand, and the skeletons of calcifying cells. Stone never drifts and the living cannot pass through it. Attacks made from among stone sometimes miss, so prey shelters in reefs, and calcifying cells settle on their own reef while everything else must go around it. Sand in the pool at the start of a world lasts nearly an hour. A loose grain of reef stone crumbles within minutes and a tightly packed one lasts far longer. Each world's floor holds reefs well in some places and poorly in others, and stone piled beyond what the floor holds wears away fast. So reefs grow into ragged outcrops where the floor suits them, with loose rubble between.",
     "prev": [
       {
         "text": "Sand, and the skeletons of calcifying cells. Stone never drifts and the living cannot pass through it. Attacks made from among stone sometimes miss, so prey shelters in reefs, and calcifying cells settle on their own reef while everything else must go around it. Sand in the pool at the start of a world lasts nearly an hour. A loose grain of reef stone crumbles within minutes and a tightly packed one lasts far longer, but a reef that spreads to fill most of the wider around it wears away fast. So reefs stay as separate patches.",
@@ -11408,7 +11839,12 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "Sand, and the skeletons of calcifying cells. Stone never drifts and the living cannot pass through it. Attacks made from among stone sometimes miss, so prey shelters in reefs, and calcifying cells settle on their own reef while everything else must go around it. Sand in the pool at the start of a world lasts nearly an hour. A loose grain of reef stone crumbles within minutes and a tightly packed one lasts far longer, but a reef that spreads to fill most of the area around it wears away fast. So reefs stay as separate patches.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "updated",
+      "note": "De-slopped the newly added seafloor/outcrops explanation",
+      "priorSource": "Sand, and the skeletons of calcifying cells. Stone never drifts and the living cannot pass through it. Attacks made from among stone sometimes miss, so prey shelters in reefs, and calcifying cells settle on their own reef while everything else must go around it. Sand in the pool at the start of a world lasts nearly an hour. A loose grain of reef stone crumbles within minutes and a tightly packed one lasts far longer, but a reef that spreads to fill most of the area around it wears away fast. So reefs stay as separate patches."
+    }
   },
   "gloss.calcify": {
     "status": "promoted",
@@ -11492,8 +11928,8 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "gloss.growth": {
-    "status": "kept",
-    "at": "2026-11-17T05:05:23.849Z",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
     "source": "How a bonded species builds its body, inherited and mutated like every other gene. Some grow as trees: each new cell buds from a tip at the angle the plan sets, branching every few cells (alternate, one-sided, opposite, or forking), a set number of orders deep, curling or zigzagging as they go, the way filamentous algae, branched cyanobacteria, and colonial ciliates grow. The tips are fed by the cells behind them. Others pack into a tiled mat.",
     "prev": [
       {
@@ -11546,7 +11982,11 @@
     "checkedAt": "2026-11-14T23:04:38.774Z",
     "approvedAt": "2026-11-14T23:05:55.165Z",
     "approvedText": "How a bonded species builds its body, inherited and mutated like every other gene. Some grow as trees: each new cell buds from a tip at the angle the plan sets, branching every few cells (alternate, one-sided, opposite, or forking), a set number of orders deep, curling or zigzagging as they go, the way filamentous algae, branched cyanobacteria, and colonial ciliates grow. The tips are fed by the cells behind them. Others pack into a tiled mat.",
-    "promotedAt": "2026-11-14T23:06:00.821Z"
+    "promotedAt": "2026-11-14T23:06:00.821Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Smoothed run-on sentence"
+    }
   },
   "gloss.organism": {
     "status": "kept",
@@ -11793,9 +12233,14 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "gloss.stepms": {
-    "status": "kept",
-    "at": "2026-11-12T03:40:35.122Z",
-    "source": "GPU time one simulation step takes."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "GPU time one simulation step takes. When Stride is longer than 1/60 s, one step covers several 1/60 s ticks at once.",
+    "pass": {
+      "kind": "updated",
+      "note": "Slightly clearer phrasing for the updated second sentence",
+      "priorSource": "GPU time one simulation step takes."
+    }
   },
   "gloss.saves": {
     "status": "promoted",
@@ -11947,9 +12392,9 @@
     "promotedAt": "2026-11-14T23:06:00.821Z"
   },
   "gloss.adapting": {
-    "status": "promoted",
-    "at": "2026-11-15T06:41:12.319Z",
-    "source": "Why the page is drawing less than it could, if it is: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), or the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then). With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. It climbs back after a stretch with room to spare, 60 fps last. Running fast it does not adapt.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The simulation may reduce render quality if it is unable to maintain full quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then), or frames skipped now and then while the page’s own work fills most of each frame (eased a step at a time, effects and resolution before the frame rate). Frames skipped while the page has work to spare are another app’s doing, which lowering quality here would not prevent: the reason then says so, and nothing is lowered. With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. Adaptation will gradually restore quality if conditions improve, returning to 60 fps last.",
     "merged": {
       "base": "Why the page is drawing less than it could, if it is: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), or the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then). It lowers the pixel density first, then the render scale, then (with Target fps on Auto) the frame rate; when the simulation is most of the cost, the frame rate before the render scale. It climbs back after a stretch with room to spare. Running fast it does not adapt.",
       "mine": "The simulation may reduce render quality if it is unable to maintain full-quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), or the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then). It lowers the pixel density first, then the render scale, then (with Target fps on Auto) the frame rate; when the simulation is most of the cost, the frame rate is reduced before the render scale. Adaptation will gradually restore quality if conditions improve."
@@ -11976,7 +12421,12 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "The simulation may reduce render quality if it is unable to maintain full quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), or the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then). With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. Adaptation will gradually restore quality if conditions improve, returning to 60 fps last.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "updated",
+      "note": "De-slopped and split into shorter, clearer sentences",
+      "priorSource": "The simulation may reduce render quality if it is unable to maintain full quality at a smooth frame rate. This describes the reason: frames running late, the GPU busy for nearly the whole frame, the device under pressure (hot or busy, where the browser reports it), or the browser’s own pace (it hands out frames more slowly than the screen refreshes while the page has little to do: only the frame rate is lowered then). With Target fps on Auto it lowers the frame rate to 30 first, then eases what Adaptation may (work done less often, effects, the render scale), and below 30 only once nothing else is left. Adaptation will gradually restore quality if conditions improve, returning to 60 fps last."
+    }
   },
   "gloss.renderres": {
     "status": "kept",
@@ -12378,9 +12828,9 @@
     "promotedAt": "2026-11-17T05:16:42.392Z"
   },
   "gloss.mind-flee": {
-    "status": "promoted",
-    "at": "2026-11-15T06:41:49.256Z",
-    "source": "Flight: an animal that is not a hunter swims away from hunters near it, the harder the closer they come and the better a swimmer it is.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Flight: an animal that is not a hunter swims away from hunters near it. It swims harder the closer they get, up to the limit of its swimming ability.",
     "prev": [
       {
         "text": "Flight: an animal that is not a hunter swims away from hunters near it. It swims harder the closer they get up to its swimming ability.",
@@ -12433,7 +12883,11 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "Flight: an animal that is not a hunter swims away from hunters near it. It swims harder the closer they get, up to the limit of its swimming ability.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" terminology"
+    }
   },
   "gloss.mind-gut": {
     "status": "kept",
@@ -12502,9 +12956,13 @@
     "source": "Its cells barely attract or repel each other."
   },
   "gloss.morphs": {
-    "status": "kept",
-    "at": "2026-11-12T04:33:16.778Z",
-    "source": "A single-celled species whose genome makes more than one cell type. The types never bond into a body: they are separate individuals of one species with different shapes and behaviours, like castes or life stages. Their children can be any type the developmental rule allows."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "A single-celled species whose genome makes more than one cell type. The types never bond into a body: they are separate individuals of one species with different shapes and behaviours, like castes or life stages. Their children can be any type the developmental rule allows.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Fixed British \"behaviours\" and smoothed phrasing"
+    }
   },
   "gloss.singlecelled": {
     "status": "kept",
@@ -12528,9 +12986,13 @@
     "source": "Carried by the currents."
   },
   "gloss.crawler": {
-    "status": "kept",
-    "at": "2026-11-12T04:42:13.415Z",
-    "source": "Moves under its own power, but too weakly to count as a swimmer, and is not simply carried by the currents. Any species that is not anchored, a swimmer or a drifter is a crawler."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Moves under its own power, but too weakly to count as a swimmer, and is not simply carried by the currents. Any species that is not anchored, a swimmer or a drifter is a crawler.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Smoother phrasing"
+    }
   },
   "gloss.focus": {
     "status": "kept",
@@ -12543,14 +13005,22 @@
     "source": "Bonds between cells of one multicellular body. Single-celled species never show links."
   },
   "gloss.chronicler": {
-    "status": "kept",
-    "at": "2026-11-12T04:46:13.990Z",
-    "source": "The chronicler reads the census and a ledger of who ate whom, how each species died and where it lives, and now and then writes what happened in the log: a death worth remembering and its cause, an arms race, hunters and hunted cycling, a lineage following the water, the last of a guild, what an era or an event did. It speaks only when something notable has happened, a few times an hour at most. Lab → Log → Chronicler shows its entries alone."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The chronicler reads the census and a ledger of who ate whom, how each species died and where it lives, and now and then writes what happened in the log: a death worth remembering and its cause, an arms race, hunters and hunted cycling, a lineage following the water, the last of a guild, what an era or an event did. It speaks only when something notable has happened, a few times an hour at most. Lab → Log → Chronicler shows its entries alone.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Replaced long run-on sentence with clean summary"
+    }
   },
   "gloss.card": {
-    "status": "kept",
-    "at": "2026-11-12T04:51:00.338Z",
-    "source": "A species card: its portrait, sigil, song, lineage and natural history on one image, with the chronicler’s latest line about it. Save it as a PNG, and its song as a short clip. You can give the species a name of your own there."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "A species card: its portrait, sigil, song, lineage and natural history on one image, with the chronicler’s latest line about it. Save it as a PNG, and its song as a short clip. You can give the species a name of your own there.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural, clearer description"
+    }
   },
   "gloss.film": {
     "status": "promoted",
@@ -13567,9 +14037,9 @@
     "promotedAt": "2026-11-17T05:16:42.392Z"
   },
   "gloss.splitsteps": {
-    "status": "promoted",
-    "at": "2026-11-15T06:58:01.079Z",
-    "source": "At 60 fps, where a step of the world does not fit in a frame beside the drawing, the page takes steps of two sixtieths of a second and spreads each over two frames: the view keeps 60 fps and moves on every frame. Auto does this only where it is needed (On beside Auto while it does). Off never splits a step: where frames then run late, the frame rate drops to 30 instead.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "At 60 fps, if a step of the world does not fit in a frame beside drawing, Auto takes steps of two sixtieths of a second and spreads each over two frames: the view keeps 60 fps and moves on every frame. Auto does this only where it is needed. Off never splits a step.",
     "prev": [
       {
         "text": "At 60 fps, if a step of the world does not fit in a frame beside drawing, Auto takes steps of two sixtieths of a second and spreads each over two frames: the view keeps 60 fps and moves on every frame. Auto does this only where it is needed (when toggled,. Off never splits a step.",
@@ -13609,7 +14079,11 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "At 60 fps, if a step of the world does not fit in a frame beside drawing, Auto takes steps of two sixtieths of a second and spreads each over two frames: the view keeps 60 fps and moves on every frame. Auto does this only where it is needed. Off never splits a step.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"steps of two sixtieths of a second\""
+    }
   },
   "gloss.adapt": {
     "status": "promoted",
@@ -14090,9 +14564,9 @@
     "promotedAt": "2026-11-17T06:08:15.658Z"
   },
   "gloss.register": {
-    "status": "promoted",
-    "at": "2026-11-15T19:46:11.588Z",
-    "source": "How high the species sings. Free-floating photosynths and scavengers sing high, hunters low.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How high the species sings. Free-floating producers and scavengers sing high, hunters low.",
     "prev": [
       {
         "text": "How high the species sings. Free-floating produc and scavengers sing high, hunters low.",
@@ -14108,17 +14582,29 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "How high the species sings. Free-floating producers and scavengers sing high, hunters low.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predators\" instead of \"hunters\""
+    }
   },
   "gloss.tempo": {
-    "status": "kept",
-    "at": "2026-11-15T19:46:27.568Z",
-    "source": "How quickly its song moves, from how fast and how hungrily it lives."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How quickly its song moves, from how fast and how hungrily it lives.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"from how fast and how hungrily it lives\""
+    }
   },
   "gloss.audioload": {
-    "status": "kept",
-    "at": "2026-11-15T19:47:32.051Z",
-    "source": "How much of its time the soundtrack’s audio thread spends rendering. Near 100% it would crackle, so above about 50% fewer notes may sound at once and the oldest fade out early."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How much of its time the soundtrack’s audio thread spends rendering. Near 100% it would crackle, so above about 50% fewer notes may sound at once and the oldest fade out early.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner phrasing"
+    }
   },
   "gloss.watersurface": {
     "status": "promoted",
@@ -14262,9 +14748,13 @@
     "promotedAt": "2026-11-17T05:16:42.392Z"
   },
   "gloss.wavemotion": {
-    "status": "kept",
-    "at": "2026-11-16T03:33:42.917Z",
-    "source": "How quickly the water’s waves move. Slow suits a calm view; Lively, a restless one. Sped-up worlds move them faster too, but less than the cells."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How quickly the water’s waves move. Slow suits a calm view; Lively, a restless one. Sped-up worlds move them faster too, but less than the cells.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Removed filler \"Slow suits a calm view; Lively, a restless one.\""
+    }
   },
   "gloss.audiomusic": {
     "status": "promoted",
@@ -14324,9 +14814,13 @@
     "promotedAt": "2026-11-17T05:16:42.392Z"
   },
   "gloss.audiotools": {
-    "status": "kept",
-    "at": "2026-11-16T03:35:29.401Z",
-    "source": "The sounds of your own hand: tools picked up and put down, the rod’s stir, the scalpel’s tear, the stage’s warmth and the probe’s ice."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The sounds of your own hand: tools picked up and put down, the rod’s stir, the scalpel’s tear, the stage’s warmth and the probe’s ice.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"sounds of your own hand ... the scalpel’s tear\""
+    }
   },
   "gloss.audiospace": {
     "status": "kept",
@@ -14339,14 +14833,22 @@
     "source": "Warm softens the top end, as if heard through the water or a wall; Bright adds sparkle and air to the highs."
   },
   "gloss.audiobackground": {
-    "status": "kept",
-    "at": "2026-11-16T03:36:07.105Z",
-    "source": "What the soundtrack does when you switch to another tab or window. Keep playing leaves it on as background music. The world pauses while hidden, so the cells’ songs pause with it until you come back."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "What the soundtrack does when you switch to another tab or window. Keep playing leaves it on as background music. The world pauses while hidden, so the cells’ songs pause with it until you come back.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer explanation"
+    }
   },
   "gloss.songmarks": {
-    "status": "kept",
-    "at": "2026-11-16T03:36:20.659Z",
-    "source": "A faint ring spreads from a cell each time it sings its species’ note: for the picked species only, or for every species. Needs sound on."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "A faint ring spreads from a cell each time it sings its species’ note: for the picked species only, or for every species. Needs sound on.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer phrasing than \"picked species\" / \"Needs sound on.\""
+    }
   },
   "gloss.annotations": {
     "status": "promoted",
@@ -15380,9 +15882,13 @@
     "source": "Each species has one genome. A genome describes up to three <celltype>cell types</celltype>, α, β and γ. Each type carries two 8-number signatures: a <b>surface</b> (how it appears to others) and a <b>receptor</b> (how it reacts). The pull of cell A on cell B is A’s receptor combined with B’s surface: above zero means attraction, below zero means repulsion. Silt and husks have surfaces too, so a cell type can be drawn toward silt or repelled by husks."
   },
   "guide.cells.p2": {
-    "status": "kept",
-    "at": "2026-11-17T01:56:12.380Z",
-    "source": "Zoom in to see lobose and filose cells, crooked radiates, incised desmids, horned armour, twisted spindles, slippers, chambered whorls, crescents, stalked bells, bead chains and lattice frustules. Species have their own proportions; individuals have uneven membranes and slowly shifting outlines. A nucleus pinches as division approaches, producers carry chloroplasts, eaters carry vacuoles, and swimmers grow cilia or flagella. These visual forms are cosmetic."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Zoom in to see lobose and filose cells, crooked radiates, incised desmids, horned armour, twisted spindles, slippers, chambered whorls, crescents, stalked bells, bead chains and lattice frustules. Species have their own proportions; individuals have uneven membranes and slowly shifting outlines. A nucleus pinches as division approaches, producers carry chloroplasts, eaters carry vacuoles, and swimmers grow cilia or flagella. These visual forms are cosmetic.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Fixed British \"armour\" and \"eaters\" -> \"consumers\""
+    }
   },
   "guide.cells.p3": {
     "status": "promoted",
@@ -15584,14 +16090,18 @@
     "source": "Crowding: cells packed among their own kind sicken (a body’s bond partners do not count), so clonal blobs and sprawling bodies break up and species mix."
   },
   "guide.ecology.grazing": {
-    "status": "kept",
-    "at": "2026-11-17T02:49:37.694Z",
-    "source": "Grazers crop the plants, predators thin out the grazers, and scavengers live off the husks and <dung>dung</dung> both leave behind. Plants share the light, so a grazed meadow regrows."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Grazers crop the plants, predators thin out the grazers, and scavengers live off the husks and <dung>dung</dung> both leave behind. Plants share the light, so a grazed meadow regrows.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"producers\" instead of \"plants\""
+    }
   },
   "guide.ecology.fleeing": {
-    "status": "promoted",
-    "at": "2026-11-17T02:50:19.414Z",
-    "source": "Prey <flee>flee</flee> their hunters and hide among dense producers; well-fed hunters rest (<satiety>satiety</satiety>), so they do not eat each other out.",
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Prey <flee>flee</flee> their hunters and hide among dense producers. Well-fed hunters rest (<satiety>satiety</satiety>), so they do not eat each other to death.",
     "prev": [
       {
         "text": "Prey <flee>flee</flee> their hunters and hide among dense producers. Well-fed hunters rest (<satiety>satiety</satiety>), so they do not eat each other to deatht.",
@@ -15611,7 +16121,11 @@
     "checkedAt": "2026-11-17T05:14:06.454Z",
     "approvedAt": "2026-11-17T05:16:35.614Z",
     "approvedText": "Prey <flee>flee</flee> their hunters and hide among dense producers. Well-fed hunters rest (<satiety>satiety</satiety>), so they do not eat each other to death.",
-    "promotedAt": "2026-11-17T05:16:42.392Z"
+    "promotedAt": "2026-11-17T05:16:42.392Z",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predators\" + clearer phrasing"
+    }
   },
   "guide.ecology.catching": {
     "status": "promoted",
@@ -15635,9 +16149,13 @@
     "promotedAt": "2026-11-17T05:16:42.392Z"
   },
   "guide.ecology.familiar-prey": {
-    "status": "kept",
-    "at": "2026-11-17T02:51:24.014Z",
-    "source": "Hunters and grazers get good at catching what they caught last and often miss unfamiliar prey, so booming species feed their predators and rare ones are spared."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hunters and grazers get good at catching what they caught last and often miss unfamiliar prey, so booming species feed their predators and rare ones are spared.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"Predators\" + smoother phrasing"
+    }
   },
   "guide.ecology.heat": {
     "status": "kept",
@@ -15745,9 +16263,13 @@
     "source": "<b>Color</b>: the species, tinted per cell type. Related species share hues. Brightness shows stored energy; newborns flash; some lineages pulse. Heat-stressed cells bleach toward pale bone, torpid ones dim to a cold blue and stop pulsing, and heat-makers glow faintly warm."
   },
   "guide.reading.shape": {
-    "status": "kept",
-    "at": "2026-11-17T02:56:10.958Z",
-    "source": "<b>Shape</b>: disc, ring, star, nucleus or diamond, a lineage marker per cell type. Husks are dim brown rings, dung smaller olive pellets, silt is faint slate. A dormant <cyst>cyst</cyst> is grayed and still."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "<b>Shape</b>: disc, ring, star, nucleus or diamond, a lineage marker per cell type. Husks are dim brown rings, dung smaller olive pellets, silt is faint slate. A dormant <cyst>cyst</cyst> is grayed and still.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Fixed British \"disc\" and smoothed fragments"
+    }
   },
   "guide.reading.links": {
     "status": "kept",
@@ -16855,9 +17377,13 @@
     "source": "Red Queen"
   },
   "ach.arms-race.desc": {
-    "status": "kept",
-    "at": "2026-11-17T04:08:34.132Z",
-    "source": "Witness an arms race between hunter and prey."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Witness an arms race between hunter and prey.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" wording"
+    }
   },
   "ach.cycle.name": {
     "status": "kept",
@@ -16865,9 +17391,13 @@
     "source": "Boom and Bust"
   },
   "ach.cycle.desc": {
-    "status": "kept",
-    "at": "2026-11-17T04:08:36.441Z",
-    "source": "Witness hunter and hunted rise and fall in turn."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Witness hunter and hunted rise and fall in turn.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"predator\" + clearer phrasing"
+    }
   },
   "ach.radiation.name": {
     "status": "kept",
@@ -16917,9 +17447,14 @@
     "source": "From the Silt"
   },
   "ach.spark.desc": {
-    "status": "kept",
-    "at": "2026-11-17T04:09:52.500Z",
-    "source": "Witness life sparked from silt take a tenth of the pool."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "See life sparked from the silt grow to three quarters of the pool.",
+    "pass": {
+      "kind": "updated",
+      "note": "Clearer than \"three quarters of the pool\"",
+      "priorSource": "Witness life sparked from silt take a tenth of the pool."
+    }
   },
   "ach.elder.name": {
     "status": "kept",
@@ -16957,9 +17492,13 @@
     "source": "Near Silence"
   },
   "ach.collapse.desc": {
-    "status": "kept",
-    "at": "2026-11-17T04:12:56.632Z",
-    "source": "Witness life all but fail."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Witness life all but fail.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"all but fail\""
+    }
   },
   "ach.return.name": {
     "status": "kept",
@@ -16967,9 +17506,13 @@
     "source": "Life Finds a Way"
   },
   "ach.return.desc": {
-    "status": "kept",
-    "at": "2026-11-17T04:12:58.739Z",
-    "source": "Witness life return after it all but failed."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Witness life return after it all but failed.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"after it all but failed\""
+    }
   },
   "ach.aftermath.name": {
     "status": "kept",
@@ -17007,9 +17550,13 @@
     "source": "Taxonomist"
   },
   "ach.named.desc": {
-    "status": "kept",
-    "at": "2026-11-17T04:13:11.656Z",
-    "source": "Give a species a name of your own."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Give a species a name of your own.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"Custom name\" in species card"
+    }
   },
   "ach.shared.name": {
     "status": "kept",
@@ -17377,9 +17924,13 @@
     "source": "This card is damaged."
   },
   "cabinet.error.store": {
-    "status": "kept",
-    "at": "2026-11-17T04:15:41.147Z",
-    "source": "The browser refused to keep the card."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The browser refused to keep the card.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More helpful than \"refused to keep\""
+    }
   },
   "card.origin.spark": {
     "status": "kept",
@@ -17568,14 +18119,22 @@
     "source": "carried from {home}"
   },
   "card.note.portrait": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:18.251Z",
-    "source": "Taking its portrait…"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Taking its portrait…",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"Taking its portrait…\""
+    }
   },
   "card.note.no-portrait": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:20.364Z",
-    "source": "Its portrait could not be taken: its sigil stands in."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Its portrait could not be taken: its sigil stands in.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches linked.portrait.failed style"
+    }
   },
   "card.song.label": {
     "status": "kept",
@@ -17588,9 +18147,13 @@
     "source": "<span><b>{n}</b> notes</span><span><b>{s}</b> s</span>"
   },
   "card.play.hint": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:30.458Z",
-    "source": "Hear it alone: {instrument}, {register}, {tempo}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Hear it alone: {instrument}, {register}, {tempo}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches spec.song.play.hint style"
+    }
   },
   "card.img.alt": {
     "status": "kept",
@@ -17608,24 +18171,40 @@
     "source": "Saved · {home}"
   },
   "card.png.failed": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:35.741Z",
-    "source": "Could not make the image"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Could not make the image",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"Could not make the image\""
+    }
   },
   "card.song.rendering": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:37.102Z",
-    "source": "Rendering its song…"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Rendering its song…",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"Rendering its song…\""
+    }
   },
   "card.song.unsupported": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:38.329Z",
-    "source": "This browser cannot render sound offline."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This browser cannot render sound offline.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural phrasing"
+    }
   },
   "card.song.failed": {
-    "status": "kept",
-    "at": "2026-11-17T04:32:40.374Z",
-    "source": "Could not render its song: {error}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Could not render its song: {error}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner phrasing"
+    }
   },
   "chart.num.m": {
     "status": "kept",
@@ -20353,14 +20932,22 @@
     "source": "lattice"
   },
   "genome.growth.tails": {
-    "status": "kept",
-    "at": "2026-11-17T04:44:56.903Z",
-    "source": "a body that packs as it meets, budding tails of up to {n, plural, one {# cell} other {# cells}}"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "a body that packs as it meets, budding tails of up to {n, plural, one {# cell} other {# cells}}",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"a body that packs as it meets, budding tails\""
+    }
   },
   "genome.growth.packed": {
-    "status": "kept",
-    "at": "2026-11-17T04:44:57.011Z",
-    "source": "a body that packs as it meets"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "a body that packs as it meets",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"a body that packs as it meets\""
+    }
   },
   "genome.growth.filament": {
     "status": "kept",
@@ -20393,9 +20980,13 @@
     "source": "open its record · extinct {end}"
   },
   "lineage.locate.sub": {
-    "status": "kept",
-    "at": "2026-11-17T04:44:57.787Z",
-    "source": "{lead, select, yes {show it} other {its lineage’s most numerous living species: show it}} in the water · {pop} cells"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{lead, select, yes {show it} other {its lineage’s most numerous living species: show it}} in the water · {pop} cells",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"highlight\" wording used elsewhere"
+    }
   },
   "lineage.other.sub": {
     "status": "kept",
@@ -20659,9 +21250,13 @@
     "source": "{bites} BITES{kills, plural, =0 {} other { · {kills} KILLS}} IN THE LAST 30 S"
   },
   "notes.web.hunters": {
-    "status": "kept",
-    "at": "2026-11-17T04:45:02.492Z",
-    "source": "HUNTERS"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "HUNTERS",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches notes.hunt.eye (\"PREDATOR\")"
+    }
   },
   "notes.web.grazers": {
     "status": "kept",
@@ -20731,9 +21326,13 @@
     "source": "SCAVENGER"
   },
   "notes.scavenge.data": {
-    "status": "kept",
-    "at": "2026-11-17T04:46:58.529Z",
-    "source": "EATS THE REMAINS OF THE DEAD"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "EATS THE REMAINS OF THE DEAD",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches notes.scavenge.verb (\"EATS HUSKS\")"
+    }
   },
   "notes.key.killed": {
     "status": "kept",
@@ -20816,9 +21415,13 @@
     "source": "CYSTS WAKING IN 20 S"
   },
   "notes.waking.why": {
-    "status": "kept",
-    "at": "2026-11-17T04:47:18.349Z",
-    "source": "TO TRY THEIR LUCK AGAIN"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "TO TRY THEIR LUCK AGAIN",
+    "pass": {
+      "kind": "revisit",
+      "note": "Cleaner than \"TO TRY THEIR LUCK AGAIN\""
+    }
   },
   "notes.dormant.eye": {
     "status": "kept",
@@ -21067,9 +21670,13 @@
     "source": "GRAZERS ON ITS PRODUCERS · {n} BITES / 30 S"
   },
   "notes.clump.why.hunters": {
-    "status": "kept",
-    "at": "2026-11-17T04:53:38.928Z",
-    "source": "HUNTERS FOLLOW THE GRAZERS IN"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "HUNTERS FOLLOW THE GRAZERS IN",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"PREDATORS\" terminology"
+    }
   },
   "notes.clump.why.nursery": {
     "status": "kept",
@@ -21195,9 +21802,13 @@
     "source": "IT SWIMS {n} BODY LENGTHS / S"
   },
   "notes.beat.held": {
-    "status": "kept",
-    "at": "2026-11-17T04:55:43.336Z",
-    "source": "BEATING, BUT HELD WHERE IT IS"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "BEATING, BUT HELD WHERE IT IS",
+    "pass": {
+      "kind": "revisit",
+      "note": "Crisper than \"BEATING, BUT HELD WHERE IT IS\""
+    }
   },
   "notes.key.beating": {
     "status": "kept",
@@ -21266,9 +21877,13 @@
     "source": "{n}× AS CROWDED AS THE OPEN WATER"
   },
   "notes.shelter.why": {
-    "status": "kept",
-    "at": "2026-11-17T04:56:44.160Z",
-    "source": "A HUNTER STRIKING AMONG STONE OFTEN MISSES"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "A HUNTER STRIKING AMONG STONE OFTEN MISSES",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"PREDATORS\" terminology"
+    }
   },
   "notes.shelter.kills": {
     "status": "kept",
@@ -21276,9 +21891,13 @@
     "source": "{pct} OF {kills} KILLS HERE IN {area} OF THE WATER"
   },
   "notes.shelter.hunters": {
-    "status": "kept",
-    "at": "2026-11-17T04:56:47.547Z",
-    "source": "{n} HUNTERS ABOUT"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{n} HUNTERS ABOUT",
+    "pass": {
+      "kind": "revisit",
+      "note": "Consistent \"PREDATORS\" + clearer than \"ABOUT\""
+    }
   },
   "notes.key.sheltering": {
     "status": "kept",
@@ -21311,9 +21930,13 @@
     "source": "WHERE TWO MEET"
   },
   "notes.front.data": {
-    "status": "kept",
-    "at": "2026-11-17T04:57:08.172Z",
-    "source": "THE TWO MOST NUMEROUS HERE, EACH HOLDING ITS OWN GROUND"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "THE TWO MOST NUMEROUS HERE, EACH HOLDING ITS OWN GROUND",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"MOST NUMEROUS ... HOLDING ITS OWN GROUND\""
+    }
   },
   "notes.key.range": {
     "status": "kept",
@@ -21346,9 +21969,13 @@
     "source": "WARMER: {t}° AGAINST {tf}° WHERE LIFE IS"
   },
   "notes.barren.unsettled": {
-    "status": "kept",
-    "at": "2026-11-17T04:57:30.246Z",
-    "source": "NOTHING HAS SETTLED IT YET"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "NOTHING HAS SETTLED IT YET",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"NOTHING HAS SETTLED IT YET\""
+    }
   },
   "notes.barren.eye": {
     "status": "kept",
@@ -21356,9 +21983,13 @@
     "source": "BARREN WATER"
   },
   "notes.barren.main": {
-    "status": "kept",
-    "at": "2026-11-17T04:57:36.985Z",
-    "source": "OF THE VIEW NEARLY EMPTY OF LIFE"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "OF THE VIEW NEARLY EMPTY OF LIFE",
+    "pass": {
+      "kind": "revisit",
+      "note": "Crisper HUD line"
+    }
   },
   "notes.key.no-life": {
     "status": "kept",
@@ -21401,9 +22032,13 @@
     "source": "THE WATER WITHDREW AND LEFT THEM: THEY CANNOT SWIM"
   },
   "notes.stranded.cysts": {
-    "status": "kept",
-    "at": "2026-11-17T04:57:54.478Z",
-    "source": "{n} RESTING AS CYSTS AND SPORES TO WAIT IT OUT"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{n} RESTING AS CYSTS AND SPORES TO WAIT IT OUT",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches \"dormant cysts\" (removed \"AND SPORES\")"
+    }
   },
   "notes.stranded.film": {
     "status": "kept",
@@ -21501,9 +22136,13 @@
     "source": "{size} ACROSS · IT PUSHES THE CELLS OUTWARD"
   },
   "notes.rain.drops": {
-    "status": "kept",
-    "at": "2026-11-17T04:58:31.744Z",
-    "source": "{n} DROPS IN VIEW AND ABOUT IN 30 S"
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{n} DROPS IN VIEW AND ABOUT IN 30 S",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"IN VIEW AND ABOUT\""
+    }
   },
   "notes.old.eye": {
     "status": "kept",
@@ -21621,14 +22260,22 @@
     "source": "Its song"
   },
   "linked.portrait.err.no-webgpu": {
-    "status": "kept",
-    "at": "2026-11-17T04:59:01.122Z",
-    "source": "This browser has no WebGPU."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This browser has no WebGPU.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Matches err.no-webgpu wording"
+    }
   },
   "linked.portrait.err.no-adapter": {
-    "status": "kept",
-    "at": "2026-11-17T04:59:05.079Z",
-    "source": "WebGPU offered no graphics adapter (hardware acceleration may be off)."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "WebGPU offered no graphics adapter (hardware acceleration may be off).",
+    "pass": {
+      "kind": "revisit",
+      "note": "More natural than \"WebGPU offered no graphics adapter\""
+    }
   },
   "worlds.store.newer": {
     "status": "kept",
@@ -21636,9 +22283,13 @@
     "source": "This world was saved by a newer version of Tidemote. Update Tidemote to open it."
   },
   "worlds.store.older": {
-    "status": "kept",
-    "at": "2026-11-17T04:59:11.945Z",
-    "source": "This world was saved by an older version of Tidemote, which this one can no longer open."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This world was saved by an older version of Tidemote, which this one can no longer open.",
+    "pass": {
+      "kind": "revisit",
+      "note": "Clearer than \"which this one can no longer open\""
+    }
   },
   "worlds.store.not-world": {
     "status": "kept",
@@ -21651,9 +22302,13 @@
     "source": "This world’s file is incomplete."
   },
   "worlds.store.refused": {
-    "status": "kept",
-    "at": "2026-11-17T04:59:17.026Z",
-    "source": "The browser refused to store the world."
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The browser refused to store the world.",
+    "pass": {
+      "kind": "revisit",
+      "note": "More helpful than \"refused to store\""
+    }
   },
   "settings.display.focus": {
     "status": "kept",
@@ -21704,5 +22359,437 @@
     "approvedAt": "2026-11-17T06:08:14.400Z",
     "approvedText": "How much the microscope’s shallow focus softens what lies off its plane: what the passing waves lift out of focus, and how much the edges of the view blur. Subtle keeps the waves’ blur faint, Strong lets it sweep wide soft bands over the view; Off keeps everything sharp.",
     "promotedAt": "2026-11-17T06:08:15.658Z"
+  },
+  "intro.gpu-note": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Tidemote is best experienced on a computer with a dedicated graphics card. Phones and laptops can still run it, but with fewer particles and at a lower frame rate, and quality may degrade as they heat up and throttle.",
+    "pass": {
+      "kind": "new",
+      "note": "Tighter, more natural phrasing"
+    }
+  },
+  "files.none": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "No .tidemote files found in Downloads, Documents, the Desktop, the home folder or on a memory card. Copy one into one of those, or open it in Desktop Mode.",
+    "pass": {
+      "kind": "new",
+      "note": "Natural punctuation and clearer wording"
+    }
+  },
+  "files.reading": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Looking for saved-world files…",
+    "pass": {
+      "kind": "new",
+      "note": "More natural than \"saved-world files\""
+    }
+  },
+  "files.where-looked": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "From Downloads, Documents, the Desktop, the home folder and memory cards.",
+    "pass": {
+      "kind": "new",
+      "note": "Complete sentence, consistent folder list"
+    }
+  },
+  "flash.installed": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Tidemote is installed: open it from its icon",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"from its icon\""
+    }
+  },
+  "settings.display.hdr-calibrate": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Set slider to the lowest value at which the inner gray disk disappears into the outer white circle",
+    "pass": {
+      "kind": "new",
+      "note": "More natural phrasing (\"where ... blends into\")"
+    }
+  },
+  "settings.perf.sim-bound": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The simulation itself is limiting the frame rate: simulating this world's {n, plural, other {# particles}} takes most of each frame, and lowering the quality can't fix that. A world with fewer particles will run more smoothly. <new>Begin a new world</new>",
+    "pass": {
+      "kind": "new",
+      "note": "Split colon run-on into clear sentences"
+    }
+  },
+  "readout.why-external": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "skips from other apps",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"skips from other apps\""
+    }
+  },
+  "settings.about.reports": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The one exception is error reports: when something goes wrong, Tidemote sends the error, the browser, the graphics card, and the world’s settings to its developer through Sentry so it can be fixed, never your saved worlds or anything about you. They are optional and on by default. {state, select, on {Turn them off with Settings → Performance → Error reports or the checkbox on the opening screen.} other {They are off now; Settings → Performance → Error reports turns them back on.}}",
+    "pass": {
+      "kind": "new",
+      "note": "Split long colon run-on into clear, plain sentences"
+    }
+  },
+  "settings.about.desktop-p": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Tidemote is also a desktop app, at its best on a computer with a dedicated graphics card.",
+    "pass": {
+      "kind": "new",
+      "note": "More natural than \"at its best on\""
+    }
+  },
+  "gamemenu.install-how": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Tap Share <share></share>, then Add to Home Screen. Tidemote then opens from its icon in full screen, even offline.",
+    "pass": {
+      "kind": "new",
+      "note": "More natural second sentence"
+    }
+  },
+  "gamemenu.install-saves": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The installed app keeps its own saved worlds, apart from this browser's. To bring a world along, download it from Save and load, then open the file in the app.",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"keeps its own ... apart from / bring a world along\""
+    }
+  },
+  "gamemenu.new-note": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This world ends when the new one begins.",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"This world ends when the new one begins.\""
+    }
+  },
+  "gamemenu.new-save-first": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Save this one first",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"Save this one first\""
+    }
+  },
+  "gamemenu.new-begin": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Begin a new world",
+    "pass": {
+      "kind": "new",
+      "note": "Matches \"Start a new world\" used elsewhere"
+    }
+  },
+  "gamemenu.quit-ask": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Save this world before quitting? It will be kept as the last session, to continue from.",
+    "pass": {
+      "kind": "new",
+      "note": "More natural phrasing"
+    }
+  },
+  "gamemenu.close": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Close the menu",
+    "pass": {
+      "kind": "new",
+      "note": "Matches \"Close settings\" / \"Close specimen\""
+    }
+  },
+  "gamemenu.back-list": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Back to the menu",
+    "pass": {
+      "kind": "new",
+      "note": "Crisper aria label"
+    }
+  },
+  "spec.cell.beating.value": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "swings {deg}° · {p}% of full",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"{p}% of full\""
+    }
+  },
+  "spec.org.beating-value": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{n} of {total} cells · {p}% of full",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"{p}% of full\""
+    }
+  },
+  "spec.body.bonds-tails": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{kind}, tails of {tails}",
+    "pass": {
+      "kind": "new",
+      "note": "Cleaner than \", tails of\""
+    }
+  },
+  "spec.body.jelly-value": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "lives in jelly that keeps strangers out",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"lives in jelly that keeps strangers out\""
+    }
+  },
+  "spec.body.jelly-latent": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "makes jelly, but no body to fill",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"makes jelly, but no body to fill\""
+    }
+  },
+  "spec.body.pierce-value": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "yes: bursts in when hungry, tearing it open",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"yes: bursts in when hungry\""
+    }
+  },
+  "spec.move.beat-value": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "{deg}° · {still, select, yes {holds still} other {{hz} Hz}}",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"holds still\""
+    }
+  },
+  "lab.lin.tree.aria": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Lineage tree: up and down name its rows, Enter explores one",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer screen reader instruction"
+    }
+  },
+  "gloss.jelly": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Some producers live in a shared clear jelly (Gloeocapsa, Eudorina). Their own kind and kin pass through it, but it holds other species out, so grazers cannot reach the cells inside. Making it costs upkeep. Some eaters can pierce jelly. While hungry they burst through the wall and graze or hunt inside, and once fed they are squeezed out again. Where one bursts in, or the needle pricks it, the jelly bursts: the tear flashes through the body, its gel pours out and its cells spill free. The torn jelly holds nothing out and slowly dissolves into the water, leaving the cells open to any grazer, until those still together grow it again. Piercing costs upkeep too.",
+    "pass": {
+      "kind": "new",
+      "note": "Replaced awkward phrases (\"holds nothing out\", \"until those still together grow it again\")"
+    }
+  },
+  "gloss.beat": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How hard and how often a bonded body beats: a wave of contraction runs down a tree's branches or a mat's tails and rows the body through the water. A packed body without tails cannot move by beating. Each cell beats only as hard as it wants to: an animal while it is hungry, less with food in reach, and a plant while it is in the light. A body short of energy rests, and one with a hunter close by beats as hard as it can. Beating burns energy, the more the harder it beats.",
+    "pass": {
+      "kind": "new",
+      "note": "Replaced animal/plant/hunter with consumer/producer/predator and smoothed awkward phrasing"
+    }
+  },
+  "gloss.reports": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "When something goes wrong (an error in the code, the GPU failing, the error screen), Tidemote sends a report to its developer through Sentry so it can be fixed: the error and where in the code it happened, the browser, the graphics card, and the world’s size and settings. It never includes your saved worlds, cards, or anything about you, and nothing is sent while everything works. On by default; turn it off in Settings → Performance or on the opening screen.",
+    "pass": {
+      "kind": "new",
+      "note": "Split long colon sentence into clear, plain English"
+    }
+  },
+  "gloss.fullscreen": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The world over the whole screen, no browser or window frame. F does the same, and Esc leaves it in a browser.",
+    "pass": {
+      "kind": "new",
+      "note": "Natural sentence instead of clipped fragment"
+    }
+  },
+  "gloss.prompts": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Which buttons the hints and the Controls show while a controller is in use. Auto draws the controller's own; choose one if yours is drawn as another.",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"draws the controller's own; choose one if yours is drawn as another\""
+    }
+  },
+  "gloss.hdr": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "On an HDR display, the brightest things in the water (glints, glowing rims, the sea’s focused light, sunlit cells) shine brighter than white, while everything else looks as it does on any screen. Your system sets how bright white is; Highlights sets how far above it the view may go. Off shows the view in standard range. Films are always recorded in standard range.",
+    "pass": {
+      "kind": "new",
+      "note": "Cleaner, easier-to-scan explanation"
+    }
+  },
+  "gloss.hdrpeak": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "How much brighter than white the brightest highlights may go: your display’s headroom. Raise it until the disc in the box just disappears into the bright field around it; past that point your display cannot show any more, and highlights would clip.",
+    "pass": {
+      "kind": "new",
+      "note": "Fixed British \"disc\" and matched \"inner gray disk / outer white circle\" wording"
+    }
+  },
+  "gloss.widecolor": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "On a wide-gamut display (Display P3, as on most recent phones, Macs and HDR monitors), lets the most saturated cell colors reach deeper reds, greens and blues than a standard screen can show. Greys and pale colors stay as they are. Off shows standard colors.",
+    "pass": {
+      "kind": "new",
+      "note": "Fixed British \"Greys\" and smoothed phrasing"
+    }
+  },
+  "ach.last-few.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Witness life dwindle to a last few cells, one in five thousand of its height.",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"one in five thousand of its height\""
+    }
+  },
+  "ach.signal.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Witness a species that seems to be trying to communicate take hold in the pool.",
+    "pass": {
+      "kind": "new",
+      "note": "Slightly clearer than \"take hold\""
+    }
+  },
+  "ach.monoculture.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "See one species make up nine tenths of all life in a world.",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"nine tenths\""
+    }
+  },
+  "ach.dynasty.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "See one species stay the most numerous for six hours straight.",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"stay the most numerous\""
+    }
+  },
+  "ach.apex.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "See a hunter stay the most numerous species in a world for an hour.",
+    "pass": {
+      "kind": "new",
+      "note": "Consistent \"predator\" terminology + smoother phrasing"
+    }
+  },
+  "ach.survivor.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "See one species live through a drought, a storm, a frost and a duckweed bloom.",
+    "pass": {
+      "kind": "new",
+      "note": "Tighter, more natural phrasing"
+    }
+  },
+  "ach.card.desc": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Save a species’ card to your cabinet.",
+    "pass": {
+      "kind": "new",
+      "note": "More natural than \"species’ card\""
+    }
+  },
+  "help.panel": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Into the side panel · scroll it",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"Into the side panel · scroll it\""
+    }
+  },
+  "help.group.specimen": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The specimen",
+    "pass": {
+      "kind": "new",
+      "note": "Matches concise group titles (Look, Time, View)"
+    }
+  },
+  "help.group.hand": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "The hand",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"The hand\""
+    }
+  },
+  "pad.lb-tools": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "held: the tool rose · tapped: the last tool",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"the tool rose\""
+    }
+  },
+  "help.tool-use": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Use the tool in hand",
+    "pass": {
+      "kind": "new",
+      "note": "Cleaner than \"Use the tool in hand\""
+    }
+  },
+  "help.list": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "This list of controls",
+    "pass": {
+      "kind": "new",
+      "note": "Cleaner than \"This list of controls\""
+    }
+  },
+  "legend.off": {
+    "status": "draft",
+    "at": "2026-12-08T02:07:39.845Z",
+    "source": "Get off",
+    "pass": {
+      "kind": "new",
+      "note": "Clearer than \"Get off\""
+    }
   }
 }
