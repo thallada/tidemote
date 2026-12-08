@@ -22,8 +22,10 @@ const film = fs.existsSync(path.join(DIR, 'film.json')) ? JSON.parse(fs.readFile
 const segs = fs.readdirSync(DIR).filter((f) => /^seg_\d+\.snd\.json$/.test(f)).sort();
 if (!segs.length) throw new Error(`no seg_NNN.snd.json in ${DIR}`);
 const probe = (f) => +spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout.trim();
-const secs = +v.secs || (fs.existsSync(v.video) ? probe(v.video) : 0);
-if (!secs) throw new Error('the film\'s length: --secs, or a --video to measure');
+// (the film's length: --secs, the joined video's, or its segments' together)
+const segMp4 = fs.readdirSync(DIR).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
+const secs = +v.secs || (fs.existsSync(v.video) ? probe(v.video) : segMp4.reduce((a, f) => a + probe(path.join(DIR, f)), 0));
+if (!secs) throw new Error('the film\'s length: --secs, a --video or seg_NNN.mp4 to measure');
 
 const seed = film?.music ?? (v.seed != null ? +v.seed : 1);
 const eng = new Engine(SR, { seed }), cond = new Conductor(eng, { seed });
