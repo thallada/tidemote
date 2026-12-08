@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1d3713754b80", environment: "production", line: 2119, debugId: "5464b89f-7d6f-48eb-a682-062f08f07fd0" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+736aebc0ddea", environment: "production", line: 2119, debugId: "39e61c39-3437-468e-8918-f8b31d44e06f" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -38043,13 +38043,28 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       st2.anchor = best[2];
       return best;
     }
-    function gridLoops(field, grid2, level, valid = null) {
-      const f3 = new Float32Array(NOTE_TG * NOTE_TG);
+    function gridLoops(field, grid2, level, valid = null, reach = false) {
+      const T3 = NOTE_TG, R3 = reach ? 1 : 0, N2 = T3 + 2 * R3;
+      const f3 = new Float32Array(N2 * N2);
       let span2 = 0;
-      for (let k2 = 0; k2 < f3.length; k2++) span2 = Math.max(span2, Math.abs(field[k2] - level));
-      for (let k2 = 0; k2 < f3.length; k2++) f3[k2] = valid && !valid[k2] ? level - Math.max(span2, 1e-3) : field[k2];
+      for (let k2 = 0; k2 < T3 * T3; k2++) span2 = Math.max(span2, Math.abs(field[k2] - level));
+      const low = level - Math.max(span2, 1e-3);
+      const ok = (i, j2) => i >= 0 && j2 >= 0 && i < T3 && j2 < T3 && (!valid || valid[j2 * T3 + i]);
+      for (let j2 = -R3; j2 < T3 + R3; j2++) for (let i = -R3; i < T3 + R3; i++) {
+        let x = low;
+        if (ok(i, j2)) x = field[j2 * T3 + i];
+        else if (reach) {
+          let m = -Infinity;
+          for (const [a, b2] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok(i + a, j2 + b2)) m = Math.max(m, field[(j2 + b2) * T3 + i + a]);
+          if (m === -Infinity) {
+            for (const [a, b2] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (ok(i + a, j2 + b2)) m = Math.max(m, field[(j2 + b2) * T3 + i + a]);
+          }
+          if (m > -Infinity) x = m;
+        }
+        f3[(j2 + R3) * N2 + i + R3] = x;
+      }
       const [ox, oy, s2] = grid2;
-      return contours(f3, NOTE_TG, NOTE_TG, level).map((L2) => smooth3(L2, 3).map(([x, y]) => [ox + (x + 0.5) * s2, oy + (y + 0.5) * s2]));
+      return contours(f3, N2, N2, level).map((L2) => smooth3(L2, 3).map(([x, y]) => [ox + (x - R3 + 0.5) * s2, oy + (y - R3 + 0.5) * s2]));
     }
     function crowdLoops(pts, R3, st2, rel = 0) {
       const c = R3 / 3, K3 = Math.ceil(R3 / c), key2 = (i, j2) => (i + 1048576) * 2097152 + (j2 + 1048576);
@@ -38908,7 +38923,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       } else if (d.type === "barren") {
         if (S.emptyOf !== d.field) {
           S.emptyOf = d.field;
-          S.loops = gridLoops(d.field.map((x) => -x), d.grid, -d.level, M2.view.sqIn);
+          S.loops = gridLoops(d.field.map((x) => -x), d.grid, -d.level, M2.view.sqIn, true);
         }
         const loops = S.loops;
         if (!loops.length) return null;
@@ -38924,7 +38939,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       } else if (d.type === "deaths") {
         if (S.deadOf !== d.field) {
           S.deadOf = d.field;
-          S.loops = gridLoops(d.field, d.grid, d.level, M2.view.sqIn);
+          S.loops = gridLoops(d.field, d.grid, d.level, M2.view.sqIn, true);
         }
         const loops = S.loops;
         if (!loops.length) return null;
@@ -39277,7 +39292,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       g2.save();
       g2.beginPath();
-      g2.rect(F2.open.l, F2.open.t, F2.open.r - F2.open.l, F2.open.b - F2.open.t);
+      const mk = F2.marks || F2.open;
+      g2.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
       for (const b2 of panels) {
         g2.moveTo(b2.l, b2.t);
         g2.lineTo(b2.l, b2.b);
@@ -55421,6 +55437,10 @@ Reason: ${h}`));
       const l = lab.isOpen() && !phone() ? labRight() : phone() ? 0 : 40;
       return { l: l + 8, t: top + 8, r: innerWidth - specInset().right - 8, b: dockTop - 8 };
     }
+    function markArea() {
+      const l = lab.isOpen() && !phone() ? labRight() : 0;
+      return { l, t: 0, r: innerWidth - specInset().right, b: innerHeight };
+    }
     function watchNotes() {
       const on2 = notesOn();
       if (on2 !== notesShown) {
@@ -55551,6 +55571,7 @@ Reason: ${h}`));
         project: noteProject,
         radius: noteRadius,
         open: noteOpen,
+        marks: markArea(),
         avoid,
         mode: mode2,
         pool: eng.tbg,
