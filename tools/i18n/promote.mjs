@@ -80,7 +80,7 @@ if (after.errors.length) { console.error(`after promoting, the source has messag
 for (const id of go.keys()) if (after.messages.get(id) !== go.get(id)) { console.error(`${id}: the source does not say what was promoted (got ${JSON.stringify(after.messages.get(id))})`); process.exit(1); }
 fs.writeFileSync(path.join(ROOT, 'locales/en.json'), `${JSON.stringify(Object.fromEntries(after.messages), null, 2)}\n`);
 const now = new Date().toISOString();
-for (const id of go.keys()) { delete catalog[id]; Object.assign(review[id], { status: 'promoted', promotedAt: now }); }
+for (const id of go.keys()) { delete catalog[id]; Object.assign(review[id], { status: 'promoted', source: go.get(id), promotedAt: now }); }
 writeJson(CAT, catalog);
 writeJson(REV, review);
 console.log('locales/en.json extracted again; promoted messages left the rewrite. Now build, test, and tour.');

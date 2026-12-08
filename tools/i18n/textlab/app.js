@@ -9,7 +9,7 @@ const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag)
 // (replaceChildren with what may be null)
 const put = (node, ...kids) => node.replaceChildren(...kids.flat().filter((x) => x != null));
 
-const AREAS = { meta: 'Page title and sharing', stage: 'The world', rail: 'Status rail', dock: 'Dock', settings: 'Settings', readout: 'Performance readout', ladder: 'Speed ladder', bench: 'Bench', tool: 'Tools', film: 'Filming', filming: 'Filming', highlight: 'Highlight', warm: 'Warm-up', maps: 'Maps', spec: 'Specimen', mind: 'Specimen: what it is doing', lab: 'Field Lab', census: 'Census', help: 'Keyboard help', card: 'Species card', intro: 'Intro', menu: 'Opening menu', gamemenu: 'Game menu', linked: 'Shared card link', nogpu: 'No WebGPU / errors', fmt: 'Numbers and units', matter: 'Matter', cause: 'Causes', gloss: 'Glossary (hover hints)', guide: 'Field guide', chron: 'Chronicle (the log)', ach: 'Achievements', song: 'Songs', climate: 'Climate', era: 'Era names', mix: 'Audio mix', err: 'Errors', worlds: 'Saved worlds', log: 'Log', caption: 'Captions', flash: 'Flash messages', lineage: 'Lineage', chart: 'Charts', facet: 'Facets', minicard: 'Mini-cards', genome: 'Genome', cabinet: 'Cabinet', loader: 'Loading', notes: 'Live annotations', story: 'Specimen: its story', hand: 'The hand (tools)', speed: 'Speed', origin: 'Origins', stores: 'Desktop app stores' };
+const AREAS = { meta: 'Page title and sharing', stage: 'The world', rail: 'Status rail', dock: 'Dock', settings: 'Settings', readout: 'Performance readout', ladder: 'Speed ladder', bench: 'Bench', tool: 'Tools', film: 'Filming', filming: 'Filming', highlight: 'Highlight', warm: 'Warm-up', maps: 'Maps', spec: 'Specimen', mind: 'Specimen: what it is doing', lab: 'Field Lab', census: 'Census', help: 'Keyboard help', card: 'Species card', intro: 'Intro', menu: 'Opening menu', gamemenu: 'Game menu', linked: 'Shared card link', nogpu: 'No WebGPU / errors', fmt: 'Numbers and units', matter: 'Matter', cause: 'Causes', gloss: 'Glossary (hover hints)', guide: 'Field guide', chron: 'Chronicle (the log)', ach: 'Achievements', song: 'Songs', climate: 'Climate', era: 'Era names', mix: 'Audio mix', err: 'Errors', worlds: 'Saved worlds', files: 'Saved world files', log: 'Log', caption: 'Captions', flash: 'Flash messages', lineage: 'Lineage', chart: 'Charts', facet: 'Facets', minicard: 'Mini-cards', genome: 'Genome', cabinet: 'Cabinet', loader: 'Loading', notes: 'Live annotations', story: 'Specimen: its story', hand: 'The hand (tools)', speed: 'Speed', origin: 'Origins', stores: 'Desktop app stores', key: 'Key labels', prompts: 'Controller button icons', rose: 'Controller wheel (rose)', legend: 'Controller legend', pad: 'Controller hints', glyph: 'Controller buttons' };
 const SINKS = { html: 'Visible text', textContent: 'Visible text', innerText: 'Visible text', innerHTML: 'Visible text (with markup)', '[aria-label]': 'Screen reader label', '[data-hint]': 'Hover hint', '[alt]': 'Image description', '[placeholder]': 'Placeholder', '[title]': 'Title', '[content]': 'Sharing preview', canvas: 'Drawn on a canvas', value: 'Text the code passes along', title: 'Title', placeholder: 'Placeholder', download: 'File name' };
 const STATUS = { '': 'Not yet', draft: 'Draft', done: 'Done', kept: 'Kept', flagged: 'Needs a look', approved: 'Approved', promoted: 'In the page' };
 const FILTERS = [['todo', 'To do'], ['draft', 'Draft'], ['done', 'Done'], ['flagged', 'Needs a look'], ['approved', 'Approved'], ['all', 'All']];
@@ -19,8 +19,28 @@ function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } c
 function keep(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 
 const area = (id) => id.split('.')[0];
-// (kept means kept as the English was then: a message main has changed since is to do again)
-const statusOf = (id) => { const r = S.data.review[id]; return !r ? '' : r.status === 'kept' && r.source != null && r.source !== S.data.source[id] ? '' : r.status || ''; };
+// What the source text was when this message was last settled (kept or promoted)
+const reviewedBase = (r) => (!r ? null : r.status === 'promoted' ? (r.approvedText ?? r.source) : r.source);
+const sourceChanged = (id) => {
+  const r = S.data.review[id];
+  if (!r || !['kept', 'promoted', 'done', 'approved'].includes(r.status)) return false;
+  const base = reviewedBase(r);
+  return base != null && base !== S.data.source[id];
+};
+// (kept/promoted mean settled as the English was then: a message main has changed since is to do again)
+const statusOf = (id) => {
+  const r = S.data.review[id];
+  if (!r) return '';
+  if ((r.status === 'kept' || r.status === 'promoted') && sourceChanged(id)) return '';
+  if ((r.status === 'done' || r.status === 'approved') && sourceChanged(id)) return S.data.catalog[id] ? 'draft' : '';
+  return r.status || '';
+};
+const statusMeta = (id) => {
+  const st = statusOf(id), r = S.data.review[id];
+  if (st === '' && sourceChanged(id)) return { cls: 'updated', label: 'Updated' };
+  if (st === 'draft' && r?.pass?.kind) return { cls: 'draft', label: r.pass.kind === 'updated' ? 'Draft · updated' : r.pass.kind === 'revisit' ? 'Draft · revisit' : 'Draft · new' };
+  return { cls: st, label: STATUS[st] };
+};
 const textOf = (id) => S.data.catalog[id] ?? S.data.source[id];
 
 // ---- a message as plain words, values as ‹name› (the list) ----
@@ -161,9 +181,9 @@ function renderList() {
   if (!S.visible.length) list.append(el('li', { class: 'grp', text: 'Nothing here' }));
 }
 function row(id) {
-  const st = statusOf(id);
+  const { cls, label } = statusMeta(id);
   return el('li', { class: 'it', 'data-id': id, 'aria-current': String(id === S.sel), onclick: () => select(id) },
-    el('span', { class: `dot st-${st}`, title: STATUS[st] }), el('div', { class: 't', text: flatOf(textOf(id)) }), el('div', { class: 'i', text: id }));
+    el('span', { class: `dot st-${cls}`, title: label }), el('div', { class: 't', text: flatOf(textOf(id)) }), el('div', { class: 'i', text: id }));
 }
 function updateRow(id) {
   const old = $('list').querySelector(`.it[data-id="${CSS.escape(id)}"]`);
@@ -199,6 +219,7 @@ function select(id, { focus = !narrow.matches } = {}) {
   put($('m-sinks'), ...sinks.map((s) => el('span', { text: s })), ctx.refs.length > 1 ? el('span', { text: `used in ${ctx.refs.length} places` }) : null);
   const note = ctx.refs.map((r) => r.note).filter(Boolean).join(' ');
   $('m-note').hidden = !note; $('m-note').textContent = note;
+  renderChange(id);
   let ast = null;
   try { ast = parse(src); } catch {}
   const insert = (name) => { const ta = $('m-text'); const s = ta.selectionStart, e = ta.selectionEnd; ta.setRangeText(`{${name}}`, s, e, 'end'); ta.focus(); onInput(); };
@@ -220,9 +241,25 @@ function select(id, { focus = !narrow.matches } = {}) {
   where(id);
   if (focus) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
 }
+function renderChange(id) {
+  const box = $('m-change'), st = statusOf(id), r = S.data.review[id];
+  if (st !== '' && st !== 'draft') { box.hidden = true; box.replaceChildren(); return; }
+  const kids = [];
+  if (sourceChanged(id)) {
+    const prior = reviewedBase(r);
+    kids.push(el('div', {}, el('b', { text: 'Updated since your last review' }), ` (was ${r.status === 'promoted' ? 'in the page' : r.status})`));
+    if (prior) kids.push(el('div', { class: 'prior', text: `Previously reviewed as: ${flatOf(prior)}` }));
+  } else if (r?.pass) {
+    const tag = r.pass.kind === 'updated' ? 'Updated since last review · suggested rewrite' : r.pass.kind === 'revisit' ? 'Previously reviewed · suggested rewrite' : 'New message · suggested rewrite';
+    kids.push(el('div', {}, el('b', { text: tag }), r.pass.note ? ` — ${r.pass.note}` : ''));
+    if (r.pass.priorSource && r.pass.priorSource !== S.data.source[id]) kids.push(el('div', { class: 'prior', text: `Previously reviewed as: ${flatOf(r.pass.priorSource)}` }));
+  }
+  box.hidden = !kids.length;
+  put(box, ...kids);
+}
 function setStatus(id) {
-  const st = statusOf(id), p = $('m-status');
-  p.className = `pill st-${st}`; p.textContent = STATUS[st];
+  const { cls, label } = statusMeta(id), p = $('m-status');
+  p.className = `pill st-${cls}`; p.textContent = label;
 }
 function autosize() { const ta = $('m-text'); ta.style.height = 'auto'; ta.style.height = `${Math.min(innerHeight * 0.5, ta.scrollHeight + 4)}px`; }
 function localProblems(text) {
@@ -289,8 +326,9 @@ function settle(status) {
   if (localProblems(text).length) { $('m-text').focus(); return; }
   if (status === 'kept') { $('m-text').value = S.data.source[id]; queueSave(id, S.data.source[id], 'kept'); }
   else queueSave(id, text, same(text, S.data.source[id]) ? 'kept' : 'done');
-  S.data.review[id] = { ...(S.data.review[id] || {}), status: status === 'kept' || same(text, S.data.source[id]) ? 'kept' : 'done' };
-  setStatus(id); updateRow(id); progress();
+  const nextSt = status === 'kept' || same(text, S.data.source[id]) ? 'kept' : 'done';
+  S.data.review[id] = { ...(S.data.review[id] || {}), status: nextSt, source: S.data.source[id] };
+  setStatus(id); renderChange(id); updateRow(id); progress();
   flush();
   next(1, { unsettled: true });
 }
