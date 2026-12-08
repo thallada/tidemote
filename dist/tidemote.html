@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1d3713754b80", environment: "production", line: 2119, debugId: "5464b89f-7d6f-48eb-a682-062f08f07fd0" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+74b121de6e7b", environment: "production", line: 2119, debugId: "fc979ace-3ebb-4d38-a795-1aa53f644eae" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39328,7 +39328,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       const T22 = performance.now();
       owner = "frame";
-      corners2(F2.open);
+      if (globalThis.__noteCorners !== false) corners2(F2.open);
       if (modeAt) {
         const w2 = width("head", F2.mode) + 14, mb = { l: modeAt[0] - w2 / 2, t: modeAt[1] - 11, r: modeAt[0] + w2 / 2, b: modeAt[1] + 5 };
         const under2 = F2.avoid.some((r2) => area(mb, r2) > 0);
@@ -43330,11 +43330,95 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       }
     };
   }
+  function filmComposer({ canvas: canvas2, overlay: overlay2 = null, caption = null, title = () => "", ease: ease4 = 0.08 }) {
+    const cs = { capA: 0 };
+    function drawCaption(ctx, w2) {
+      if (!caption) return;
+      cs.capA += ((caption.classList.contains("on") ? 1 : 0) - cs.capA) * ease4;
+      if (cs.capA < 0.02 || !captionPicture(w2 / innerWidth)) return;
+      ctx.globalAlpha = cs.capA;
+      ctx.drawImage(capPic.cv, capPic.x, capPic.y);
+      ctx.globalAlpha = 1;
+    }
+    const capPic = { key: "", ok: false, cv: null, x: 0, y: 0 };
+    function captionPicture(k2) {
+      const key = `${caption.innerHTML}|${caption.style.left}|${innerWidth}x${innerHeight}|${k2}`;
+      if (key === capPic.key) return capPic.ok;
+      capPic.key = key;
+      const r = caption.getBoundingClientRect(), cs2 = getComputedStyle(caption);
+      capPic.ok = !!(caption.textContent && r.width);
+      if (!capPic.ok) return false;
+      capPic.x = r.left * k2;
+      capPic.y = (r.top - new DOMMatrix(cs2.transform).m42) * k2;
+      const cv = capPic.cv = capPic.cv || document.createElement("canvas");
+      cv.width = Math.ceil(r.width * k2);
+      cv.height = Math.ceil(r.height * k2);
+      const c = cv.getContext("2d");
+      c.scale(k2, k2);
+      const W4 = r.width, H4 = r.height;
+      c.fillStyle = cs2.backgroundColor;
+      c.fillRect(0, 0, W4, H4);
+      c.fillStyle = cs2.getPropertyValue("--tick");
+      for (const [x, y, sx, sy] of [[0, 0, 1, 1], [W4, 0, -1, 1], [0, H4, 1, -1], [W4, H4, -1, -1]]) {
+        c.fillRect(x, y, 5 * sx, sy);
+        c.fillRect(x, y, sx, 5 * sy);
+      }
+      const rule = caption.querySelector(".cap-rule");
+      if (rule) {
+        const q2 = rule.getBoundingClientRect(), [dx, dy] = getComputedStyle(rule).backgroundSize.split(" ").map(parseFloat);
+        c.fillStyle = cs2.getPropertyValue("--line-2");
+        for (let x = q2.left - r.left + dx / 2; x < q2.right - r.left; x += dx) {
+          c.beginPath();
+          c.arc(x, q2.top - r.top + dy / 2, 1.2, 0, 2 * Math.PI);
+          c.fill();
+        }
+      }
+      const walk = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let t; t = walk.nextNode(); ) {
+        const s = getComputedStyle(t.parentElement), p2 = parseFloat(s.fontStretch);
+        c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        c.fontStretch = STRETCH.reduce((a, b2) => Math.abs(b2[0] - p2) < Math.abs(a[0] - p2) ? b2 : a)[1];
+        c.fillStyle = s.color;
+        c.textAlign = "center";
+        const asc = c.measureText(t.data).fontBoundingBoxAscent, ls = parseFloat(s.letterSpacing) || 0;
+        for (const m of t.data.matchAll(/\S/gu)) {
+          range.setStart(t, m.index);
+          range.setEnd(t, m.index + m[0].length);
+          const q2 = range.getBoundingClientRect();
+          c.fillText(m[0], q2.left - r.left + (q2.width - ls) / 2, q2.top - r.top + asc);
+        }
+        if (s.textDecorationLine.includes("underline")) {
+          range.selectNodeContents(t);
+          c.fillStyle = s.textDecorationColor;
+          for (const q2 of range.getClientRects()) c.fillRect(q2.left - r.left, q2.top - r.top + asc + parseFloat(s.textUnderlineOffset || 0), q2.width, parseFloat(s.textDecorationThickness) || 1);
+        }
+      }
+      return true;
+    }
+    function drawTitle(ctx, w2, h) {
+      const s = h / 1080;
+      ctx.save();
+      ctx.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`;
+      ctx.textAlign = "right";
+      ctx.fillStyle = "rgba(226,241,240,0.6)";
+      ctx.fillText(title(), w2 - 24 * s, 34 * s);
+      ctx.restore();
+    }
+    return {
+      draw(ctx, w2, h, { title: own2 = null } = {}) {
+        ctx.drawImage(canvas2, 0, 0, w2, h);
+        if (overlay2 && overlay2.width) ctx.drawImage(overlay2, 0, 0, w2, h);
+        drawCaption(ctx, w2);
+        (own2 || drawTitle)(ctx, w2, h);
+      }
+    };
+  }
   function createFilm({ canvas: canvas2, source = null, overlay: overlay2 = null, caption = null, audio = () => null, title = () => "", name = () => "tidemote", desktop = null, onChange = () => {
   }, onSaved = null, onError = () => {
   } }) {
     const fmt2 = filmFormat();
-    const st2 = { state: "idle", rec: null, cv: null, ctx: null, capA: 0, t0: 0, tEnd: 0, bytes: 0, rate: [], sink: null, cap: Infinity, why: "" };
+    const comp2 = filmComposer({ canvas: canvas2, overlay: overlay2, caption, title });
+    const st2 = { state: "idle", rec: null, cv: null, ctx: null, t0: 0, tEnd: 0, bytes: 0, rate: [], sink: null, cap: Infinity, why: "" };
     const set = (s) => {
       st2.state = s;
       onChange(s);
@@ -43456,85 +43540,13 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       const a = r[0], b2 = r[r.length - 1];
       return b2[0] > a[0] ? (b2[1] - a[1]) * 1e3 / (b2[0] - a[0]) : 0;
     }
-    function drawCaption(ctx, w2) {
-      if (!caption) return;
-      st2.capA += ((caption.classList.contains("on") ? 1 : 0) - st2.capA) * 0.08;
-      if (st2.capA < 0.02 || !captionPicture(w2 / innerWidth)) return;
-      ctx.globalAlpha = st2.capA;
-      ctx.drawImage(capPic.cv, capPic.x, capPic.y);
-      ctx.globalAlpha = 1;
-    }
-    const capPic = { key: "", ok: false, cv: null, x: 0, y: 0 };
-    function captionPicture(k2) {
-      const key = `${caption.innerHTML}|${caption.style.left}|${innerWidth}x${innerHeight}|${k2}`;
-      if (key === capPic.key) return capPic.ok;
-      capPic.key = key;
-      const r = caption.getBoundingClientRect(), cs = getComputedStyle(caption);
-      capPic.ok = !!(caption.textContent && r.width);
-      if (!capPic.ok) return false;
-      capPic.x = r.left * k2;
-      capPic.y = (r.top - new DOMMatrix(cs.transform).m42) * k2;
-      const cv = capPic.cv = capPic.cv || document.createElement("canvas");
-      cv.width = Math.ceil(r.width * k2);
-      cv.height = Math.ceil(r.height * k2);
-      const c = cv.getContext("2d");
-      c.scale(k2, k2);
-      const W4 = r.width, H4 = r.height;
-      c.fillStyle = cs.backgroundColor;
-      c.fillRect(0, 0, W4, H4);
-      c.fillStyle = cs.getPropertyValue("--tick");
-      for (const [x, y, sx, sy] of [[0, 0, 1, 1], [W4, 0, -1, 1], [0, H4, 1, -1], [W4, H4, -1, -1]]) {
-        c.fillRect(x, y, 5 * sx, sy);
-        c.fillRect(x, y, sx, 5 * sy);
-      }
-      const rule = caption.querySelector(".cap-rule");
-      if (rule) {
-        const q2 = rule.getBoundingClientRect(), [dx, dy] = getComputedStyle(rule).backgroundSize.split(" ").map(parseFloat);
-        c.fillStyle = cs.getPropertyValue("--line-2");
-        for (let x = q2.left - r.left + dx / 2; x < q2.right - r.left; x += dx) {
-          c.beginPath();
-          c.arc(x, q2.top - r.top + dy / 2, 1.2, 0, 2 * Math.PI);
-          c.fill();
-        }
-      }
-      const walk = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT), range = document.createRange();
-      for (let t; t = walk.nextNode(); ) {
-        const s = getComputedStyle(t.parentElement), p2 = parseFloat(s.fontStretch);
-        c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-        c.fontStretch = STRETCH.reduce((a, b2) => Math.abs(b2[0] - p2) < Math.abs(a[0] - p2) ? b2 : a)[1];
-        c.fillStyle = s.color;
-        c.textAlign = "center";
-        const asc = c.measureText(t.data).fontBoundingBoxAscent, ls = parseFloat(s.letterSpacing) || 0;
-        for (const m of t.data.matchAll(/\S/gu)) {
-          range.setStart(t, m.index);
-          range.setEnd(t, m.index + m[0].length);
-          const q2 = range.getBoundingClientRect();
-          c.fillText(m[0], q2.left - r.left + (q2.width - ls) / 2, q2.top - r.top + asc);
-        }
-        if (s.textDecorationLine.includes("underline")) {
-          range.selectNodeContents(t);
-          c.fillStyle = s.textDecorationColor;
-          for (const q2 of range.getClientRects()) c.fillRect(q2.left - r.left, q2.top - r.top + asc + parseFloat(s.textUnderlineOffset || 0), q2.width, parseFloat(s.textDecorationThickness) || 1);
-        }
-      }
-      return true;
-    }
     function frame() {
       if (st2.state !== "recording" || !st2.ctx) return;
       const now = performance.now();
       if (now - st2.last < 1e3 / 30 - 4) return;
       st2.last = Math.max(now - 1e3 / 30, st2.last + 1e3 / 30);
       const ctx = st2.ctx, { width: w2, height: h } = st2.cv;
-      ctx.drawImage(canvas2, 0, 0, w2, h);
-      if (overlay2 && overlay2.width) ctx.drawImage(overlay2, 0, 0, w2, h);
-      drawCaption(ctx, w2);
-      const s = h / 1080;
-      ctx.save();
-      ctx.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`;
-      ctx.textAlign = "right";
-      ctx.fillStyle = "rgba(226,241,240,0.6)";
-      ctx.fillText(title(), w2 - 24 * s, 34 * s);
-      ctx.restore();
+      comp2.draw(ctx, w2, h);
       const probe = globalThis.__FILM_PROBE;
       if (probe) {
         const n2 = st2.n++;
@@ -56124,6 +56136,9 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
       sound.away(document.hidden);
     });
     globalThis.__tidemote = {
+      // a film's frame (the world's canvas, its marks, the caption) for a tool to draw while the canvas is current (in a
+      // display.onFrame tap): tools/promo/hour.mjs encodes it frame by frame
+      filmComposer: (o = {}) => filmComposer({ canvas, overlay, caption: capEl, ...o }),
       state,
       cam,
       perf,
