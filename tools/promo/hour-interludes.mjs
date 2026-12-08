@@ -12,6 +12,8 @@
 //     keyframes), the world's music (DIR/hour-sound.flac, hour-sound.mjs) lowered to the gain under the interlude
 //     (eased smoothly across its own fade in and out, DUCK_IN/DUCK_OUT) and the interlude over it. --at defaults to the plan's place.
 //     Writes DIR/clips/NAME-at-MMmSS-world-GG.mp4.
+//   node tools/promo/hour-interludes.mjs full DIR --interludes DIR2 [--gains 0.5] [--limit 1]
+//     the whole take with every planned interlude: DIR/final-mix.flac, then DIR/tidemote-hour.mp4 (the segments copied).
 //
 // The interludes are read as DIR2/NAME.flac (render.mjs --fmt flac), else DIR2/NAME.mp3, with DIR2/manifest.json for
 // their lengths. ffmpeg runs as olab's does (OLAB_FFMPEG on Windows: a Windows ffmpeg.exe, which reads D: itself).
@@ -23,7 +25,7 @@ import { LISTEN_TYPES } from '../../src/shaders.js';
 
 const [cmd, DIR] = process.argv.slice(2);
 const v = { interludes: '', name: '', at: '', gains: '0.5', all: 0, lead: 180, ...cliArgs() };
-if (!['plan', 'clip'].includes(cmd) || !DIR) { console.error('usage: hour-interludes.mjs plan|clip DIR --interludes DIR2 [...]'); process.exit(2); }
+if (!['plan', 'clip', 'full'].includes(cmd) || !DIR) { console.error('usage: hour-interludes.mjs plan|clip|full DIR --interludes DIR2 [...]'); process.exit(2); }
 const P = (...a) => winPath(path.posix.join(...a));
 // the world's music eases under an interlude over [seconds before, seconds after] its start, and back over [before, after]
 // its end: the interludes rise from and sink into silence over several seconds, so the two cross without a seam
@@ -192,6 +194,38 @@ if (cmd === 'plan') {
 }
 
 const planned = fs.existsSync(P(DIR, 'interludes-plan.json')) ? JSON.parse(fs.readFileSync(P(DIR, 'interludes-plan.json'), 'utf8')).plan : [];
+// the world's level under an interlude from a to b (seconds on the clock of t): 1 outside, eased down to g and back as
+// DUCK_IN/DUCK_OUT have it (a cosine, no corners); `rest` is the level outside this one (another interlude's, or 1)
+const duckExpr = (a, b, g, rest = '1') => {
+  const eased = (t0, d, from, to) => `${from}+(${to - from})*(0.5-0.5*cos(PI*(t-${t0})/${d}))`;
+  const i0 = Math.max(0, a - DUCK_IN[0]), i1 = a + DUCK_IN[1], o0 = b - DUCK_OUT[0], o1 = b + DUCK_OUT[1];
+  return `if(lt(t,${i0}),${rest},if(lt(t,${i1}),${eased(i0, i1 - i0, 1, g)},if(lt(t,${o0}),${g},if(lt(t,${o1}),${eased(o0, o1 - o0, g, 1)},${rest}))))`;
+};
+
+// the whole take: every segment joined (copied, no re-encoding) under the world's music with every planned interlude
+// over it, the world eased to --gains under each as the clips have it. The mix first, lossless (DIR/final-mix.flac,
+// 48 kHz), then DIR/tidemote-hour.mp4 (AAC-LC 320 kbps, +faststart). --limit 1: a true-peak limiter at -1 dBTP.
+if (cmd === 'full') {
+  const g = +String(v.gains).split(',')[0];
+  const src = (name) => ['flac', 'mp3'].map((x) => path.posix.join(v.interludes, `${name}.${x}`)).find((f) => fs.existsSync(winPath(f)));
+  let vol = '1';
+  for (const p of [...planned].reverse()) vol = duckExpr(p.start, p.start + length[p.name], g, vol);
+  const ins = planned.flatMap((p) => ['-i', src(p.name)]);
+  const dl = planned.map((p, k) => `[${k + 1}:a]aresample=48000,adelay=${Math.round(p.start * 48000)}S:all=1[i${k}]`).join(';');
+  const lim = +v.limit ? ',alimiter=limit=0.89:level=false' : '';
+  const graph = `[0:a]volume='${vol}':eval=frame[w];${dl ? dl + ';' : ''}[w]${planned.map((_, k) => `[i${k}]`).join('')}amix=inputs=${planned.length + 1}:normalize=0:duration=first${lim}[m]`;
+  const mixOut = path.posix.join(DIR, 'final-mix.flac');
+  let code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-i', path.posix.join(DIR, 'hour-sound.flac'), ...ins, '-filter_complex', graph, '-map', '[m]', '-ar', '48000', '-c:a', 'flac', '-sample_fmt', 's32', mixOut], { stdio: 'inherit' }).on('close', r));
+  if (code) throw new Error(`mix failed (${code})`);
+  console.log(`[full] ${mixOut}: ${planned.map((p) => `${p.name} ${p.at}`).join(', ')}; the world at ${Math.round(g * 100)}% under each`);
+  const segs = fs.readdirSync(winPath(DIR)).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
+  const listFile = path.posix.join(DIR, 'segs-full.txt');
+  fs.writeFileSync(winPath(listFile), segs.map((f) => `file '${f}'`).join('\n') + '\n');
+  const out = path.posix.join(DIR, 'tidemote-hour.mp4');
+  code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-i', mixOut,
+    '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', '-shortest', out], { stdio: 'inherit' }).on('close', r));
+  console.log(code === 0 ? `[full] ${out}` : `[full] mux failed (${code})`);
+}
 for (const job of cmd !== 'clip' ? [] : +v.all ? planned : [{ name: v.name || planned[0]?.name }]) {
   const name = job.name;
   const start = v.at !== '' && !+v.all ? +v.at : planned.find((p) => p.name === name)?.start;
@@ -209,11 +243,8 @@ for (const job of cmd !== 'clip' ? [] : +v.all ? planned : [{ name: v.name || pl
   fs.writeFileSync(winPath(listFile), list);
   for (const g of String(v.gains).split(',').map(Number)) {
     const out = path.posix.join(DIR, 'clips', `${name}-at-${mmss(start)}-world-${String(Math.round(g * 100)).padStart(2, '0')}.mp4`);
-    // the world's music: full outside the interlude, eased (a cosine, no corners) down to g from a little before the
-    // interlude starts to well into its own fade-in, and back up from its fade-out to a little after it ends
-    const eased = (t0, d, from, to) => `${from}+(${to - from})*(0.5-0.5*cos(PI*(t-${t0})/${d}))`;
-    const i0 = Math.max(0, a - DUCK_IN[0]), o0 = b - DUCK_OUT[0], dOut = DUCK_OUT[0] + DUCK_OUT[1];
-    const vol = `if(lt(t,${i0}),1,if(lt(t,${a + DUCK_IN[1]}),${eased(i0, a + DUCK_IN[1] - i0, 1, g)},if(lt(t,${o0}),${g},if(lt(t,${o0 + dOut}),${eased(o0, dOut, g, 1)},1))))`;
+    // the world's music: full outside the interlude, eased down to g under it (duckExpr)
+    const vol = duckExpr(a, b, g);
     const args = ['-loglevel', 'error', '-y',
       '-f', 'concat', '-safe', '0', '-i', listFile,
       '-ss', String(c0), '-t', String(c1 - c0), '-i', path.posix.join(DIR, 'hour-sound.flac'),
