@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+210fa1444563", environment: "production", line: 2119, debugId: "9829822d-df61-4f95-9c3c-6e0dd9db439d" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+90e4a9783c2b", environment: "production", line: 2119, debugId: "17385f15-50d5-452d-aa25-ebc278dd90e7" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -37988,93 +37988,97 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   // src/contour.js
   function contours(f3, nx, ny, level) {
     const W4 = nx + 2, H4 = ny + 2, at2 = (i, j2) => i < 1 || j2 < 1 || i > nx || j2 > ny ? -Infinity : f3[(j2 - 1) * nx + (i - 1)];
-    const point = /* @__PURE__ */ new Map();
     const cross = (id) => {
-      let p2 = point.get(id);
-      if (p2) return p2;
       const h = id % 2 === 0, k2 = id >> 1, i = k2 % W4, j2 = Math.floor(k2 / W4);
       const a = at2(i, j2), b2 = h ? at2(i + 1, j2) : at2(i, j2 + 1);
       const t = a === -Infinity ? 1 - 1e-3 : b2 === -Infinity ? 1e-3 : (level - a) / (b2 - a);
-      p2 = h ? [i + t - 1, j2 - 1] : [i - 1, j2 + t - 1];
-      point.set(id, p2);
-      return p2;
+      return h ? [i + t - 1, j2 - 1] : [i - 1, j2 + t - 1];
     };
-    const next = /* @__PURE__ */ new Map();
-    const seg = (a, b2) => next.set(a, b2);
-    for (let j2 = 0; j2 < H4 - 1; j2++) for (let i = 0; i < W4 - 1; i++) {
-      const v0 = at2(i, j2), v1 = at2(i + 1, j2), v2 = at2(i + 1, j2 + 1), v32 = at2(i, j2 + 1);
-      const c = (v0 >= level ? 1 : 0) | (v1 >= level ? 2 : 0) | (v2 >= level ? 4 : 0) | (v32 >= level ? 8 : 0);
-      if (c === 0 || c === 15) continue;
-      const T3 = 2 * (j2 * W4 + i), R3 = 2 * (j2 * W4 + i + 1) + 1, B2 = 2 * ((j2 + 1) * W4 + i), L2 = 2 * (j2 * W4 + i) + 1;
-      switch (c) {
-        case 1:
-          seg(L2, T3);
-          break;
-        case 2:
-          seg(T3, R3);
-          break;
-        case 3:
-          seg(L2, R3);
-          break;
-        case 4:
-          seg(R3, B2);
-          break;
-        case 5: {
-          const mid = (v0 + v1 + v2 + v32) / 4;
-          if (mid >= level) {
-            seg(L2, B2);
-            seg(R3, T3);
-          } else {
-            seg(L2, T3);
-            seg(R3, B2);
+    const next = new Int32Array(2 * W4 * H4), starts = [];
+    const seg = (a, b2) => {
+      next[a] = b2 + 1;
+      starts.push(a);
+    };
+    for (let j2 = 0; j2 < H4 - 1; j2++) {
+      let v0 = at2(0, j2), v32 = at2(0, j2 + 1);
+      for (let i = 0; i < W4 - 1; i++) {
+        const v1 = at2(i + 1, j2), v2 = at2(i + 1, j2 + 1);
+        const c = (v0 >= level ? 1 : 0) | (v1 >= level ? 2 : 0) | (v2 >= level ? 4 : 0) | (v32 >= level ? 8 : 0);
+        if (c !== 0 && c !== 15) {
+          const T3 = 2 * (j2 * W4 + i), R3 = 2 * (j2 * W4 + i + 1) + 1, B2 = 2 * ((j2 + 1) * W4 + i), L2 = 2 * (j2 * W4 + i) + 1;
+          switch (c) {
+            case 1:
+              seg(L2, T3);
+              break;
+            case 2:
+              seg(T3, R3);
+              break;
+            case 3:
+              seg(L2, R3);
+              break;
+            case 4:
+              seg(R3, B2);
+              break;
+            case 5: {
+              const mid = (v0 + v1 + v2 + v32) / 4;
+              if (mid >= level) {
+                seg(L2, B2);
+                seg(R3, T3);
+              } else {
+                seg(L2, T3);
+                seg(R3, B2);
+              }
+              break;
+            }
+            case 6:
+              seg(T3, B2);
+              break;
+            case 7:
+              seg(L2, B2);
+              break;
+            case 8:
+              seg(B2, L2);
+              break;
+            case 9:
+              seg(B2, T3);
+              break;
+            case 10: {
+              const mid = (v0 + v1 + v2 + v32) / 4;
+              if (mid >= level) {
+                seg(T3, L2);
+                seg(B2, R3);
+              } else {
+                seg(T3, R3);
+                seg(B2, L2);
+              }
+              break;
+            }
+            case 11:
+              seg(B2, R3);
+              break;
+            case 12:
+              seg(R3, L2);
+              break;
+            case 13:
+              seg(R3, T3);
+              break;
+            case 14:
+              seg(T3, L2);
+              break;
           }
-          break;
         }
-        case 6:
-          seg(T3, B2);
-          break;
-        case 7:
-          seg(L2, B2);
-          break;
-        case 8:
-          seg(B2, L2);
-          break;
-        case 9:
-          seg(B2, T3);
-          break;
-        case 10: {
-          const mid = (v0 + v1 + v2 + v32) / 4;
-          if (mid >= level) {
-            seg(T3, L2);
-            seg(B2, R3);
-          } else {
-            seg(T3, R3);
-            seg(B2, L2);
-          }
-          break;
-        }
-        case 11:
-          seg(B2, R3);
-          break;
-        case 12:
-          seg(R3, L2);
-          break;
-        case 13:
-          seg(R3, T3);
-          break;
-        case 14:
-          seg(T3, L2);
-          break;
+        v0 = v1;
+        v32 = v2;
       }
     }
     const loops = [];
-    for (const start2 of [...next.keys()]) {
-      if (!next.has(start2)) continue;
+    for (const start2 of starts) {
+      if (!next[start2]) continue;
       const loop = [];
       let e = start2;
-      while (next.has(e)) {
-        const n2 = next.get(e);
-        next.delete(e);
+      while (next[e]) {
+        const n2 = next[e] - 1;
+        next[e] = 0;
         loop.push(cross(e));
         e = n2;
       }
@@ -38082,17 +38086,27 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     return loops;
   }
-  function smooth3(loop, n2 = 2) {
-    let p2 = loop;
+  function smooth3(loop, n2 = 2, at2 = null) {
+    let m = loop.length, p2 = new Float64Array(2 * m);
+    for (let i = 0; i < m; i++) {
+      p2[2 * i] = loop[i][0];
+      p2[2 * i + 1] = loop[i][1];
+    }
     for (let k2 = 0; k2 < n2; k2++) {
-      const q2 = [];
-      for (let i = 0; i < p2.length; i++) {
-        const a = p2[i], b2 = p2[(i + 1) % p2.length];
-        q2.push([0.75 * a[0] + 0.25 * b2[0], 0.75 * a[1] + 0.25 * b2[1]], [0.25 * a[0] + 0.75 * b2[0], 0.25 * a[1] + 0.75 * b2[1]]);
+      const q2 = new Float64Array(4 * m);
+      for (let i = 0; i < m; i++) {
+        const j2 = i + 1 === m ? 0 : i + 1, ax = p2[2 * i], ay = p2[2 * i + 1], bx = p2[2 * j2], by = p2[2 * j2 + 1];
+        q2[4 * i] = 0.75 * ax + 0.25 * bx;
+        q2[4 * i + 1] = 0.75 * ay + 0.25 * by;
+        q2[4 * i + 2] = 0.25 * ax + 0.75 * bx;
+        q2[4 * i + 3] = 0.25 * ay + 0.75 * by;
       }
       p2 = q2;
+      m *= 2;
     }
-    return p2;
+    const out = new Array(m);
+    for (let i = 0; i < m; i++) out[i] = at2 ? at2(p2[2 * i], p2[2 * i + 1]) : [p2[2 * i], p2[2 * i + 1]];
+    return out;
   }
 
   // src/morph.js
@@ -38173,13 +38187,21 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (this._dirty && this.nx * this.ny > 64) this._trim();
       return this._dirty;
     }
+    /** Whether the shown field has changed since its loops were last traced. */
+    get dirty() {
+      return this._dirty;
+    }
+    /** The loops as last traced (loops() traces them again). */
+    get shownLoops() {
+      return this._loops;
+    }
     /** The loops where the shown field crosses the level, in world units (or the riding frame's). */
     loops() {
       if (!this._dirty) return this._loops;
       this._dirty = false;
       if (!this.shown) return this._loops = [];
       const { c, off, i0, j0 } = this;
-      this._loops = contours(this.shown, this.nx, this.ny, 0).map((L2) => smooth3(L2, this.passes).map(([x, y]) => [(x + i0 + off) * c, (y + j0 + off) * c]));
+      this._loops = contours(this.shown, this.nx, this.ny, 0).map((L2) => smooth3(L2, this.passes, (x, y) => [(x + i0 + off) * c, (y + j0 + off) * c]));
       return this._loops;
     }
     _alloc(i0, j0, nx, ny) {
@@ -38280,6 +38302,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   var NONE4 = 4294967295;
   var hashU2 = (id) => (Math.imul(id, 2654435761) >>> 0) / 4294967296;
   var RIDE_CAP = 1500;
+  var CROWD_CELLS = 3e4;
   var TYPE2 = {
     tag: [600, 11, 0.2, "semi-expanded"],
     eye: [500, 11, 0.24, "semi-expanded"],
@@ -39191,11 +39214,33 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (m.frame !== curF.now) {
         m.frame = curF.now;
         m.step(curF.dt);
+        m.since = (m.since ?? 99) + 1;
       }
-      return m.loops();
+      if (m.since >= (m.gap ?? 1) && m.dirty) {
+        const t0 = performance.now();
+        m.loops();
+        m.gap = clamp9(Math.ceil((performance.now() - t0) / 0.6), 1, 6);
+        m.since = 0;
+      }
+      return m.shownLoops;
     }
     function crowdLoops(pts, R3, st2, rel = 0) {
-      const c = R3 / 3, K3 = Math.ceil(R3 / c);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of pts) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+      const area2 = pts.length ? (x1 - x0 + 2 * R3) * (y1 - y0 + 2 * R3) : 0;
+      let oct = st2.oct ?? 0;
+      const cells = (o) => area2 / (R3 / 3 * 2 ** o) ** 2;
+      while (oct < 4 && cells(oct) > CROWD_CELLS) oct++;
+      while (oct > 0 && cells(oct - 1) < 0.5 * CROWD_CELLS) oct--;
+      st2.oct = oct;
+      const c = R3 / 3 * 2 ** oct;
+      R3 = Math.max(R3, 1.5 * c);
+      const K3 = Math.ceil(R3 / c);
       const m = st2.morph ||= new Morph({ passes: 2 });
       if (pts.length) {
         let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
@@ -39299,17 +39344,38 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
       return [x, y];
     }
+    const BEND_W = 64, BEND_H = 36;
+    let bendFrame = null, bendData = null;
+    function bendGrid(F2) {
+      if (!F2.bendRef) return null;
+      if (bendFrame === F2.now && bendData) return bendData;
+      bendFrame = F2.now;
+      const w2 = innerWidth, h = innerHeight, b0 = F2.bendRef, d = bendData ||= { w: w2, h, v: new Float32Array((BEND_W + 1) * (BEND_H + 1) * 2) };
+      d.w = w2;
+      d.h = h;
+      for (let j2 = 0; j2 <= BEND_H; j2++) for (let i = 0; i <= BEND_W; i++) {
+        const q2 = F2.toWorld([i / BEND_W * w2, j2 / BEND_H * h]), b2 = F2.bend(q2[0], q2[1]) || b0, k2 = 2 * (j2 * (BEND_W + 1) + i);
+        d.v[k2] = b2[0] - b0[0];
+        d.v[k2 + 1] = b2[1] - b0[1];
+      }
+      return d;
+    }
+    function bentAt(d, [x, y]) {
+      const gx = clamp9(x / d.w * BEND_W, 0, BEND_W), gy = clamp9(y / d.h * BEND_H, 0, BEND_H);
+      const i = Math.min(BEND_W - 1, Math.floor(gx)), j2 = Math.min(BEND_H - 1, Math.floor(gy)), fx = gx - i, fy = gy - j2, v2 = d.v;
+      const k2 = 2 * (j2 * (BEND_W + 1) + i), k22 = k2 + 2 * (BEND_W + 1);
+      const bx = (v2[k2] * (1 - fx) + v2[k2 + 2] * fx) * (1 - fy) + (v2[k22] * (1 - fx) + v2[k22 + 2] * fx) * fy;
+      const by = (v2[k2 + 1] * (1 - fx) + v2[k2 + 3] * fx) * (1 - fy) + (v2[k22 + 1] * (1 - fx) + v2[k22 + 3] * fx) * fy;
+      return [x + bx, y + by];
+    }
     function blob(loops, tone, t, F2, o = {}) {
       if (!loops.length) return null;
       const P3 = g2.newPath(), a = g2.globalAlpha;
       let top = null, n2 = 0;
-      const mk = F2.marks || F2.open, raw = LM ? F2.toScreenRaw : F2.toScreen, b0 = F2.bendRef;
+      const mk = F2.marks || F2.open, raw = LM ? F2.toScreenRaw : F2.toScreen, bg = bendGrid(F2);
       const shown = (w2) => {
         let p2 = raw(w2);
-        if (b0) {
-          const b2 = F2.bend(w2[0], w2[1]);
-          p2 = [p2[0] + b2[0] - b0[0], p2[1] + b2[1] - b0[1]];
-        }
+        if (bg) p2 = bentAt(bg, p2);
         p2 = edgeward(p2, mk);
         return LM ? mp(p2) : p2;
       };
@@ -56617,6 +56683,7 @@ Reason: ${h}`));
       return toShown((x % W4 + W4) % W4, (y % H4 + H4) % H4);
     }
     const noteBend = (x, y) => {
+      if (!eng.seaShifts.length) return null;
       const [dx, dy] = eng.seaShift(x, y, { ppu: ppu() });
       return [dx / dpr, dy / dpr];
     };

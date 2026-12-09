@@ -32,6 +32,8 @@ const NONE = 0xffffffff;
 const hashU = (id) => (Math.imul(id, 2654435761) >>> 0) / 4294967296;
 // the most cells a shape about a crowd is built from at a look (a steady sample past it: ride)
 const RIDE_CAP = 1500;
+// the most lattice cells a crowd's shape is traced over (crowdLoops)
+const CROWD_CELLS = 30000;
 
 // the type, as the page's own labels: [weight, size, tracking (em), stretch]
 const TYPE = {
@@ -748,16 +750,38 @@ export function createNoteView(g) {
     return morphed(m);
   }
   // a morph eased to this frame (once a frame, however many times its note is planned) and its loops
+  // (traced afresh only every few frames when a trace is dear: a big crowd's field can take milliseconds to contour,
+  // and between two traces a few frames apart its eased edge has barely moved; each trace's cost picks the next gap)
   function morphed(m) {
-    if (m.frame !== curF.now) { m.frame = curF.now; m.step(curF.dt); }
-    return m.loops();
+    if (m.frame !== curF.now) { m.frame = curF.now; m.step(curF.dt); m.since = (m.since ?? 99) + 1; }
+    if (m.since >= (m.gap ?? 1) && m.dirty) {
+      const t0 = performance.now();
+      m.loops();
+      m.gap = clamp(Math.ceil((performance.now() - t0) / 0.6), 1, 6);
+      m.since = 0;
+    }
+    return m.shownLoops;
   }
   // From points (a crowd): each spreads a soft bump of radius R about it on a lattice (a third of R a side); where they
   // sum past half a bump's top is inside. Each look's field is the target of the crowd's Morph (in `st`), so the shape
   // changes as the crowd does, never at a jump.
   // (rel: inside where the field passes that share of its own peak, for a crowd known only by a sample of it)
+  // (the lattice a third of R a side, coarsened by octaves, with a margin, while the crowd would spread over more than
+  // CROWD_CELLS of it: a crowd across a 4K view would otherwise be a field of hundreds of thousands, its outlines tens
+  // of thousands of points, for no edge the eye can tell from a coarser one's)
   function crowdLoops(pts, R, st, rel = 0) {
-    const c = R / 3, K = Math.ceil(R / c);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const area = pts.length ? (x1 - x0 + 2 * R) * (y1 - y0 + 2 * R) : 0;
+    let oct = st.oct ?? 0;
+    const cells = (o) => area / ((R / 3) * 2 ** o) ** 2;
+    while (oct < 4 && cells(oct) > CROWD_CELLS) oct++;
+    while (oct > 0 && cells(oct - 1) < 0.5 * CROWD_CELLS) oct--;
+    st.oct = oct;
+    // (past an octave a bump of R would fall between the lattice's points: it widens to a side and a half)
+    const c = (R / 3) * 2 ** oct;
+    R = Math.max(R, 1.5 * c);
+    const K = Math.ceil(R / c);
     const m = (st.morph ||= new Morph({ passes: 2 }));
     if (pts.length) {
       let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
@@ -854,6 +878,32 @@ export function createNoteView(g) {
     y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
     return [x, y];
   }
+  // The water's bend over the screen this frame, less the bend at the camera's point (which every mark already carries):
+  // sampled once a frame on a grid as fine as the bend's own (SHIFT_W × SHIFT_H) and read bilinearly for each point of a
+  // shape, rather than asked of the engine point by point (a crowd's outlines hold tens of thousands). Null while the
+  // water is still.
+  const BEND_W = 64, BEND_H = 36;
+  let bendFrame = null, bendData = null;
+  function bendGrid(F) {
+    if (!F.bendRef) return null;
+    if (bendFrame === F.now && bendData) return bendData;
+    bendFrame = F.now;
+    const w = innerWidth, h = innerHeight, b0 = F.bendRef, d = (bendData ||= { w, h, v: new Float32Array((BEND_W + 1) * (BEND_H + 1) * 2) });
+    d.w = w; d.h = h;
+    for (let j = 0; j <= BEND_H; j++) for (let i = 0; i <= BEND_W; i++) {
+      const q = F.toWorld([(i / BEND_W) * w, (j / BEND_H) * h]), b = F.bend(q[0], q[1]) || b0, k = 2 * (j * (BEND_W + 1) + i);
+      d.v[k] = b[0] - b0[0]; d.v[k + 1] = b[1] - b0[1];
+    }
+    return d;
+  }
+  function bentAt(d, [x, y]) {
+    const gx = clamp((x / d.w) * BEND_W, 0, BEND_W), gy = clamp((y / d.h) * BEND_H, 0, BEND_H);
+    const i = Math.min(BEND_W - 1, Math.floor(gx)), j = Math.min(BEND_H - 1, Math.floor(gy)), fx = gx - i, fy = gy - j, v = d.v;
+    const k = 2 * (j * (BEND_W + 1) + i), k2 = k + 2 * (BEND_W + 1);
+    const bx = (v[k] * (1 - fx) + v[k + 2] * fx) * (1 - fy) + (v[k2] * (1 - fx) + v[k2 + 2] * fx) * fy;
+    const by = (v[k + 1] * (1 - fx) + v[k + 3] * fx) * (1 - fy) + (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * fy;
+    return [x + bx, y + by];
+  }
   // the loops drawn: hatched (fixed to the world), filled, outlined solid, dotted or dashed; fading in
   function blob(loops, tone, t, F, o = {}) {
     if (!loops.length) return null;
@@ -862,12 +912,12 @@ export function createNoteView(g) {
     // (each loop moved, whole, by the world's size to lie on the side of its wrap the view is on: a shape found about
     // one side of the seam shows whole wherever the camera is)
     // (o.at: the loops are about an origin that rides with their cells, where it is now)
-    const mk = F.marks || F.open, raw = LM ? F.toScreenRaw : F.toScreen, b0 = F.bendRef;
+    const mk = F.marks || F.open, raw = LM ? F.toScreenRaw : F.toScreen, bg = bendGrid(F);
     // (each point bent by the water where it is, as each cell is, rather than all by the bend at the camera's point;
     // in the loupe, carried out to the edge as the view has it, then magnified)
     const shown = (w) => {
       let p = raw(w);
-      if (b0) { const b = F.bend(w[0], w[1]); p = [p[0] + b[0] - b0[0], p[1] + b[1] - b0[1]]; }
+      if (bg) p = bentAt(bg, p);
       p = edgeward(p, mk);
       return LM ? mp(p) : p;
     };

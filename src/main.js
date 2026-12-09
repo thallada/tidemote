@@ -6550,7 +6550,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     return toShown(((x % W) + W) % W, ((y % H) + H) % H);
   }
   // how far the water bends the view at a world point (CSS px; zero but in a storm's sea)
-  const noteBend = (x, y) => { const [dx, dy] = eng.seaShift(x, y, { ppu: ppu() }); return [dx / dpr, dy / dpr]; };
+  // (null while the water is still, so the notes skip bending altogether)
+  const noteBend = (x, y) => { if (!eng.seaShifts.length) return null; const [dx, dy] = eng.seaShift(x, y, { ppu: ppu() }); return [dx / dpr, dy / dpr]; };
   const noteRadius = (kind) => { const g = kind >= FIRST_LIFE ? genomeFor(kind) : null; return Math.max(6, cellRadius({ role: 0 }, g, cssPPU()) * 1.25 + 2); };
   function noteVisible(x, y, m = 12) {
     const [sx, sy] = toScreen(x, y), o = noteOpen;

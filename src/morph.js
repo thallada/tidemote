@@ -78,13 +78,19 @@ export class Morph {
     return this._dirty;
   }
 
+  /** Whether the shown field has changed since its loops were last traced. */
+  get dirty() { return this._dirty; }
+
+  /** The loops as last traced (loops() traces them again). */
+  get shownLoops() { return this._loops; }
+
   /** The loops where the shown field crosses the level, in world units (or the riding frame's). */
   loops() {
     if (!this._dirty) return this._loops;
     this._dirty = false;
     if (!this.shown) return (this._loops = []);
     const { c, off, i0, j0 } = this;
-    this._loops = contours(this.shown, this.nx, this.ny, 0).map((L) => smooth(L, this.passes).map(([x, y]) => [(x + i0 + off) * c, (y + j0 + off) * c]));
+    this._loops = contours(this.shown, this.nx, this.ny, 0).map((L) => smooth(L, this.passes, (x, y) => [(x + i0 + off) * c, (y + j0 + off) * c]));
     return this._loops;
   }
 

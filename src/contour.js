@@ -12,66 +12,75 @@ export function contours(f, nx, ny, level) {
   // (the field padded with a ring below the level, so no loop runs off its edge)
   const W = nx + 2, H = ny + 2, at = (i, j) => (i < 1 || j < 1 || i > nx || j > ny ? -Infinity : f[(j - 1) * nx + (i - 1)]);
   // an edge's crossing: horizontal edges (i, j)-(i+1, j) id 2(jW+i), vertical (i, j)-(i, j+1) id 2(jW+i)+1
-  const point = new Map();
   const cross = (id) => {
-    let p = point.get(id);
-    if (p) return p;
     const h = id % 2 === 0, k = id >> 1, i = k % W, j = Math.floor(k / W);
     const a = at(i, j), b = h ? at(i + 1, j) : at(i, j + 1);
     const t = a === -Infinity ? 1 - 1e-3 : b === -Infinity ? 1e-3 : (level - a) / (b - a);
-    p = h ? [i + t - 1, j - 1] : [i - 1, j + t - 1];
-    point.set(id, p);
-    return p;
+    return h ? [i + t - 1, j - 1] : [i - 1, j + t - 1];
   };
-  // each square's segments, as pairs of edge ids, oriented so the inside lies to their left
-  const next = new Map();
-  const seg = (a, b) => next.set(a, b);
-  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
-    const v0 = at(i, j), v1 = at(i + 1, j), v2 = at(i + 1, j + 1), v3 = at(i, j + 1);
-    const c = (v0 >= level ? 1 : 0) | (v1 >= level ? 2 : 0) | (v2 >= level ? 4 : 0) | (v3 >= level ? 8 : 0);
-    if (c === 0 || c === 15) continue;
-    const T = 2 * (j * W + i), R = 2 * (j * W + i + 1) + 1, B = 2 * ((j + 1) * W + i), L = 2 * (j * W + i) + 1;
-    switch (c) {
-      case 1: seg(L, T); break;
-      case 2: seg(T, R); break;
-      case 3: seg(L, R); break;
-      case 4: seg(R, B); break;
-      case 5: { const mid = (v0 + v1 + v2 + v3) / 4; if (mid >= level) { seg(L, B); seg(R, T); } else { seg(L, T); seg(R, B); } break; }
-      case 6: seg(T, B); break;
-      case 7: seg(L, B); break;
-      case 8: seg(B, L); break;
-      case 9: seg(B, T); break;
-      case 10: { const mid = (v0 + v1 + v2 + v3) / 4; if (mid >= level) { seg(T, L); seg(B, R); } else { seg(T, R); seg(B, L); } break; }
-      case 11: seg(B, R); break;
-      case 12: seg(R, L); break;
-      case 13: seg(R, T); break;
-      case 14: seg(T, L); break;
+  // each square's segments, as pairs of edge ids, oriented so the inside lies to their left (next[a] = b + 1, 0 none;
+  // typed arrays rather than maps: a crowd's field is contoured every frame)
+  const next = new Int32Array(2 * W * H), starts = [];
+  const seg = (a, b) => { next[a] = b + 1; starts.push(a); };
+  // (each row's corner flags from the last, so a square's four corners are read once)
+  for (let j = 0; j < H - 1; j++) {
+    let v0 = at(0, j), v3 = at(0, j + 1);
+    for (let i = 0; i < W - 1; i++) {
+      const v1 = at(i + 1, j), v2 = at(i + 1, j + 1);
+      const c = (v0 >= level ? 1 : 0) | (v1 >= level ? 2 : 0) | (v2 >= level ? 4 : 0) | (v3 >= level ? 8 : 0);
+      if (c !== 0 && c !== 15) {
+        const T = 2 * (j * W + i), R = 2 * (j * W + i + 1) + 1, B = 2 * ((j + 1) * W + i), L = 2 * (j * W + i) + 1;
+        switch (c) {
+          case 1: seg(L, T); break;
+          case 2: seg(T, R); break;
+          case 3: seg(L, R); break;
+          case 4: seg(R, B); break;
+          case 5: { const mid = (v0 + v1 + v2 + v3) / 4; if (mid >= level) { seg(L, B); seg(R, T); } else { seg(L, T); seg(R, B); } break; }
+          case 6: seg(T, B); break;
+          case 7: seg(L, B); break;
+          case 8: seg(B, L); break;
+          case 9: seg(B, T); break;
+          case 10: { const mid = (v0 + v1 + v2 + v3) / 4; if (mid >= level) { seg(T, L); seg(B, R); } else { seg(T, R); seg(B, L); } break; }
+          case 11: seg(B, R); break;
+          case 12: seg(R, L); break;
+          case 13: seg(R, T); break;
+          case 14: seg(T, L); break;
+        }
+      }
+      v0 = v1; v3 = v2;
     }
   }
   // walked into loops
   const loops = [];
-  for (const start of [...next.keys()]) {
-    if (!next.has(start)) continue;
+  for (const start of starts) {
+    if (!next[start]) continue;
     const loop = [];
     let e = start;
-    while (next.has(e)) { const n = next.get(e); next.delete(e); loop.push(cross(e)); e = n; }
+    while (next[e]) { const n = next[e] - 1; next[e] = 0; loop.push(cross(e)); e = n; }
     if (loop.length >= 3) loops.push(loop);
   }
   return loops;
 }
 
-/** A closed loop rounded by Chaikin's corner cutting, `n` times. */
-export function smooth(loop, n = 2) {
-  let p = loop;
+/**
+ * A closed loop rounded by Chaikin's corner cutting, `n` times, each point then placed by `at(x, y)` (default as is).
+ * (worked in flat arrays: a crowd's outlines are traced again every few frames, tens of thousands of points)
+ */
+export function smooth(loop, n = 2, at = null) {
+  let m = loop.length, p = new Float64Array(2 * m);
+  for (let i = 0; i < m; i++) { p[2 * i] = loop[i][0]; p[2 * i + 1] = loop[i][1]; }
   for (let k = 0; k < n; k++) {
-    const q = [];
-    for (let i = 0; i < p.length; i++) {
-      const a = p[i], b = p[(i + 1) % p.length];
-      q.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+    const q = new Float64Array(4 * m);
+    for (let i = 0; i < m; i++) {
+      const j = i + 1 === m ? 0 : i + 1, ax = p[2 * i], ay = p[2 * i + 1], bx = p[2 * j], by = p[2 * j + 1];
+      q[4 * i] = 0.75 * ax + 0.25 * bx; q[4 * i + 1] = 0.75 * ay + 0.25 * by;
+      q[4 * i + 2] = 0.25 * ax + 0.75 * bx; q[4 * i + 3] = 0.25 * ay + 0.75 * by;
     }
-    p = q;
+    p = q; m *= 2;
   }
-  return p;
+  const out = new Array(m);
+  for (let i = 0; i < m; i++) out[i] = at ? at(p[2 * i], p[2 * i + 1]) : [p[2 * i], p[2 * i + 1]];
+  return out;
 }
 
 /** A loop's area (positive when it runs anticlockwise in x-right, y-down coordinates: around an inside). */
