@@ -218,6 +218,7 @@ if (cmd === 'full') {
   let code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-i', path.posix.join(DIR, 'hour-sound.flac'), ...ins, '-filter_complex', graph, '-map', '[m]', '-ar', '48000', '-c:a', 'flac', '-sample_fmt', 's32', mixOut], { stdio: 'inherit' }).on('close', r));
   if (code) throw new Error(`mix failed (${code})`);
   console.log(`[full] ${mixOut}: ${planned.map((p) => `${p.name} ${p.at}`).join(', ')}; the world at ${Math.round(g * 100)}% under each`);
+  if (+v.mixonly) process.exit(0);
   const segs = fs.readdirSync(winPath(DIR)).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
   const listFile = path.posix.join(DIR, 'segs-full.txt');
   fs.writeFileSync(winPath(listFile), segs.map((f) => `file '${f}'`).join('\n') + '\n');
