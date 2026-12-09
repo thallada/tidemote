@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+16b34e059498", environment: "production", line: 2119, debugId: "3dc8f080-4238-4766-9cf3-3d92b4254431" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+e1e76ca01be7", environment: "production", line: 2119, debugId: "e1e567aa-fc6c-46a1-8b2d-83d041c40f0a" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -38206,13 +38206,30 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       st2.anchor = best[2];
       return best;
     }
-    function gridLoops(st2, field, grid2, level, valid = null) {
+    function gridLoops(st2, field, grid2, level, valid = null, reach = false) {
       const m = st2.morph ||= new Morph({ off: 0.5, passes: 3 });
       if (st2.field !== field || st2.grid?.[2] !== grid2[2] || st2.grid?.[0] !== grid2[0] || st2.grid?.[1] !== grid2[1]) {
         st2.field = field;
         st2.grid = grid2;
-        const [ox, oy, s2] = grid2;
-        m.target(field, NOTE_TG, NOTE_TG, Math.round(ox / s2), Math.round(oy / s2), s2, level, { valid });
+        const [ox, oy, s2] = grid2, T3 = NOTE_TG, R3 = reach ? 1 : 0, N2 = T3 + 2 * R3;
+        let span2 = 0;
+        for (let k2 = 0; k2 < T3 * T3; k2++) if (!valid || valid[k2]) span2 = Math.max(span2, Math.abs(field[k2] - level));
+        const low = level - Math.max(span2, 1e-3), f3 = new Float32Array(N2 * N2);
+        const ok = (i, j2) => i >= 0 && j2 >= 0 && i < T3 && j2 < T3 && (!valid || valid[j2 * T3 + i]);
+        for (let j2 = -R3; j2 < T3 + R3; j2++) for (let i = -R3; i < T3 + R3; i++) {
+          let x = low;
+          if (ok(i, j2)) x = field[j2 * T3 + i];
+          else if (reach) {
+            let mx = -Infinity;
+            for (const [a, b2] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok(i + a, j2 + b2)) mx = Math.max(mx, field[(j2 + b2) * T3 + i + a]);
+            if (mx === -Infinity) {
+              for (const [a, b2] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (ok(i + a, j2 + b2)) mx = Math.max(mx, field[(j2 + b2) * T3 + i + a]);
+            }
+            if (mx > -Infinity) x = mx;
+          }
+          f3[(j2 + R3) * N2 + i + R3] = x;
+        }
+        m.target(f3, N2, N2, Math.round(ox / s2) - R3, Math.round(oy / s2) - R3, s2, level, { scale: Math.max(span2, 1e-3) });
       }
       return morphed(m);
     }
@@ -38311,15 +38328,34 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       dy -= H4 * Math.round(dy / H4);
       return [cx + dx, cy + dy];
     }
+    const EDGE_BAND = 28, EDGE_RAMP = 40, EDGE_OUT = 8;
+    function edgeOut(d) {
+      if (d >= EDGE_BAND + EDGE_RAMP) return d;
+      if (d >= EDGE_BAND) return -EDGE_OUT + (d - EDGE_BAND) * (EDGE_BAND + EDGE_RAMP + EDGE_OUT) / EDGE_RAMP;
+      return -EDGE_OUT - (EDGE_BAND - d);
+    }
+    function edgeward(p2, mk) {
+      if (!mk) return p2;
+      let [x, y] = p2;
+      const mx = (mk.l + mk.r) / 2, my = (mk.t + mk.b) / 2;
+      x = x < mx ? mk.l + edgeOut(x - mk.l) : mk.r - edgeOut(mk.r - x);
+      y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
+      return [x, y];
+    }
     function blob(loops, tone, t, F2, o = {}) {
       if (!loops.length) return null;
       const P3 = g2.newPath(), a = g2.globalAlpha;
       let top = null, n2 = 0;
+      const mk = F2.marks || F2.open, raw = LM ? F2.toScreenRaw : F2.toScreen;
+      const shown = (w2) => {
+        const p2 = edgeward(raw(w2), mk);
+        return LM ? mp(p2) : p2;
+      };
       const [W4, H4] = F2.world, c0 = F2.toWorld([(F2.open.l + F2.open.r) / 2, (F2.open.t + F2.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
       for (const L2 of loops) {
         const sx = o0[0] - W4 * Math.round((L2[0][0] + o0[0] - c0[0]) / W4), sy = o0[1] - H4 * Math.round((L2[0][1] + o0[1] - c0[1]) / H4);
         L2.forEach((w2, i) => {
-          const p2 = F2.toScreen([w2[0] + sx, w2[1] + sy]);
+          const p2 = shown([w2[0] + sx, w2[1] + sy]);
           if (i) P3.lineTo(p2[0], p2[1]);
           else P3.moveTo(p2[0], p2[1]);
           if (!top || p2[1] < top[1]) top = p2;
@@ -39046,7 +39082,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           es2.of = d.field;
           es2.neg = d.field.map((x) => -x);
         }
-        const loops = gridLoops(es2, es2.neg, d.grid, -d.level, M2.view.sqIn);
+        const loops = gridLoops(es2, es2.neg, d.grid, -d.level, M2.view.sqIn, true);
         if (!loops.length) return null;
         P3.draws.push((t) => blob(loops, INK32, t, F2, { dash: [2, 4], width: 1.2 }));
         if (!S.at) {
@@ -39058,7 +39094,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.label = { tone: INK22, eye: tr("notes.barren.eye", "BARREN WATER"), num: pctUp(d.share), main: tr("notes.barren.main", "OF THE VIEW NEARLY EMPTY"), data: [why] };
         P3.keys.push({ glyph: "ring", text: tr("notes.key.no-life", "NO LIFE HERE"), tone: INK32 });
       } else if (d.type === "deaths") {
-        const loops = gridLoops(S.dead ||= {}, d.field, d.grid, d.level, M2.view.sqIn);
+        const loops = gridLoops(S.dead ||= {}, d.field, d.grid, d.level, M2.view.sqIn, true);
         if (!loops.length) return null;
         P3.tone = HOT;
         P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
@@ -39439,6 +39475,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         LM = F2.lens;
         A2 = null;
         F2.toScreen = (w2) => mp(toScreen(w2));
+        F2.toScreenRaw = toScreen;
         try {
           for (const { n: n2, P: P3, frozen } of plans) {
             if (frozen) continue;

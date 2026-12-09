@@ -713,12 +713,32 @@ export function createNoteView(g) {
   // any other, never along a row of square middles.)
   // Each is a Morph (src/morph.js): a field eased toward what each look finds and contoured afresh each frame, so the
   // shape grows, shrinks, splits and joins continuously however noisy the looks, never jumping when one lands.
-  function gridLoops(st, field, grid, level, valid = null) {
+  // reach: the squares in view carried a square further out (each square just past them, in the grid or a ring about
+  // it, taking the value of the one inward of it), so a shape that meets the view's edge runs on past the screen and
+  // closes out of sight, rather than ending in a cut a little short of the edge. The squares in view overlap the
+  // watched stretch, itself 40 px past the screen, so the square past them lies wholly beyond it.
+  function gridLoops(st, field, grid, level, valid = null, reach = false) {
     const m = (st.morph ||= new Morph({ off: 0.5, passes: 3 }));
     if (st.field !== field || st.grid?.[2] !== grid[2] || st.grid?.[0] !== grid[0] || st.grid?.[1] !== grid[1]) {
       st.field = field; st.grid = grid;
-      const [ox, oy, s2] = grid;
-      m.target(field, NOTE_TG, NOTE_TG, Math.round(ox / s2), Math.round(oy / s2), s2, level, { valid });
+      const [ox, oy, s2] = grid, T = NOTE_TG, R = reach ? 1 : 0, N = T + 2 * R;
+      let span = 0;
+      for (let k = 0; k < T * T; k++) if (!valid || valid[k]) span = Math.max(span, Math.abs(field[k] - level));
+      const low = level - Math.max(span, 1e-3), f = new Float32Array(N * N);
+      const ok = (i, j) => i >= 0 && j >= 0 && i < T && j < T && (!valid || valid[j * T + i]);
+      for (let j = -R; j < T + R; j++) for (let i = -R; i < T + R; i++) {
+        let x = low;
+        if (ok(i, j)) x = field[j * T + i];
+        else if (reach) {
+          // (from the square straight inward; at a corner of the view, where none is, from the one inward on the diagonal)
+          let mx = -Infinity;
+          for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok(i + a, j + b)) mx = Math.max(mx, field[(j + b) * T + i + a]);
+          if (mx === -Infinity) for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (ok(i + a, j + b)) mx = Math.max(mx, field[(j + b) * T + i + a]);
+          if (mx > -Infinity) x = mx;
+        }
+        f[(j + R) * N + i + R] = x;
+      }
+      m.target(f, N, N, Math.round(ox / s2) - R, Math.round(oy / s2) - R, s2, level, { scale: Math.max(span, 1e-3) });
     }
     return morphed(m);
   }
@@ -808,6 +828,25 @@ export function createNoteView(g) {
     dx -= W * Math.round(dx / W); dy -= H * Math.round(dy / H);
     return [cx + dx, cy + dy];
   }
+  // A shape's edge that comes within EDGE_BAND px of where marks are drawn to is carried out past it: what is read of
+  // the world ends a little past the screen (the watched stretch, a crowd's sample, the squares counted dense), so a
+  // stretch that runs off the screen would otherwise close just short of its edge, in a cut. Each screen coordinate is
+  // mapped on its own, monotonically: unchanged past EDGE_BAND + EDGE_RAMP from the edge, stretched over the ramp, and
+  // anything nearer than EDGE_BAND pushed beyond the edge, so the shape meets the screen's edge and closes out of sight.
+  const EDGE_BAND = 28, EDGE_RAMP = 40, EDGE_OUT = 8;
+  function edgeOut(d) {
+    if (d >= EDGE_BAND + EDGE_RAMP) return d;
+    if (d >= EDGE_BAND) return -EDGE_OUT + ((d - EDGE_BAND) * (EDGE_BAND + EDGE_RAMP + EDGE_OUT)) / EDGE_RAMP;
+    return -EDGE_OUT - (EDGE_BAND - d);
+  }
+  function edgeward(p, mk) {
+    if (!mk) return p;
+    let [x, y] = p;
+    const mx = (mk.l + mk.r) / 2, my = (mk.t + mk.b) / 2;
+    x = x < mx ? mk.l + edgeOut(x - mk.l) : mk.r - edgeOut(mk.r - x);
+    y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
+    return [x, y];
+  }
   // the loops drawn: hatched (fixed to the world), filled, outlined solid, dotted or dashed; fading in
   function blob(loops, tone, t, F, o = {}) {
     if (!loops.length) return null;
@@ -816,10 +855,13 @@ export function createNoteView(g) {
     // (each loop moved, whole, by the world's size to lie on the side of its wrap the view is on: a shape found about
     // one side of the seam shows whole wherever the camera is)
     // (o.at: the loops are about an origin that rides with their cells, where it is now)
+    const mk = F.marks || F.open, raw = LM ? F.toScreenRaw : F.toScreen;
+    // (in the loupe, carried out to the edge as the view has it, then magnified)
+    const shown = (w) => { const p = edgeward(raw(w), mk); return LM ? mp(p) : p; };
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
-      L.forEach((w, i) => { const p = F.toScreen([w[0] + sx, w[1] + sy]); if (i) P.lineTo(p[0], p[1]); else P.moveTo(p[0], p[1]); if (!top || p[1] < top[1]) top = p; });
+      L.forEach((w, i) => { const p = shown([w[0] + sx, w[1] + sy]); if (i) P.lineTo(p[0], p[1]); else P.moveTo(p[0], p[1]); if (!top || p[1] < top[1]) top = p; });
       P.closePath();
       n += L.length;
     }
@@ -1454,7 +1496,7 @@ export function createNoteView(g) {
       // barren water: where no cell lives in view, and what it lacks
       const es = (S.empty ||= {});
       if (es.of !== d.field) { es.of = d.field; es.neg = d.field.map((x) => -x); }
-      const loops = gridLoops(es, es.neg, d.grid, -d.level, M.view.sqIn);
+      const loops = gridLoops(es, es.neg, d.grid, -d.level, M.view.sqIn, true);
       if (!loops.length) return null;
       P.draws.push((t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 }));
       if (!S.at) { const L = loops.reduce((b, l) => (l.length > b.length ? l : b), loops[0]); S.at = [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length]; }
@@ -1468,7 +1510,7 @@ export function createNoteView(g) {
       P.keys.push({ glyph: 'ring', text: tr('notes.key.no-life', 'NO LIFE HERE'), tone: INK3 });
     } else if (d.type === 'deaths') {
       // a killing ground: where most died lately, and of what
-      const loops = gridLoops((S.dead ||= {}), d.field, d.grid, d.level, M.view.sqIn);
+      const loops = gridLoops((S.dead ||= {}), d.field, d.grid, d.level, M.view.sqIn, true);
       if (!loops.length) return null;
       P.tone = HOT;
       P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
@@ -1798,6 +1840,7 @@ export function createNoteView(g) {
       g.beginPath(); g.arc(x, y, r - 1, 0, TAU); g.clip();
       LM = F.lens; A = null;
       F.toScreen = (w) => mp(toScreen(w));
+      F.toScreenRaw = toScreen;
       try {
         for (const { n, P, frozen } of plans) {
           if (frozen) continue;

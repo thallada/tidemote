@@ -172,7 +172,13 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   the new lattice and carries on. (Before, the water's own shapes were contoured afresh at each look and so jumped six
   times a second, and a crowd's eased field was contoured only at looks, in steps; the heat isotherm was cut on and
   off at once where it covered 70% of the view, now faded with a margin.) Film them with `tools/notes-clip.mjs`
-  (every frame on the tool's own clock; `--types heat,light,...` to tell only those). Water too warm
+  (every frame on the tool's own clock; `--types heat,light,...` to tell only those). Every shape runs to the screen's edge: marks are clipped to the whole
+  screen but the side panels that cover the world (`markArea` in `src/main.js`; the rail and dock are see-through and a
+  film has neither, so clipping to the open area left a straight cut short of the edge), the shapes read from the view's
+  squares (a killing ground, barren water) reach one square past them, each taking the value of the square inward of
+  it, and any edge that comes within 28 px of the screen's edge is carried out past it (`edgeward`: each screen
+  coordinate mapped monotonically, unchanged from 68 px in), since what is read of the world ends a little past the
+  screen and a crowd's or a dense square's edge would otherwise close just short of it. Water too warm
   is the isotherm of the view's squares' warmth at what a species bears (from afar) or a soft shape about its too-warm
   cells (up close: each spreads a bump on a lattice fixed in the world, the field eased from look to look so the shape
   changes as the crowd does, never at a jump); ice, light, stone, a killing ground are the contours of their squares'
