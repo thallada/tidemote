@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+034b1e664b69", environment: "production", line: 2119, debugId: "e50352fd-2c97-4da1-b2d1-efa7519ce612" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+2da583ad5b6f", environment: "production", line: 2119, debugId: "975d8098-4ca2-48d4-b662-840fc2d7d0dc" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39273,7 +39273,18 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       if (fresh || !m.simple || Math.abs(Math.log(m.tol / tol)) > 0.22) {
         m.tol = tol;
-        m.simple = m.shownLoops.map((L2) => simplify(L2, tol));
+        const speck = 5 * tol;
+        m.simple = [];
+        for (const L2 of m.shownLoops) {
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          for (const [x, y] of L2) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+          if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(simplify(L2, tol));
+        }
       }
       return m.simple;
     }

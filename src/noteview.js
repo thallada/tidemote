@@ -766,7 +766,18 @@ export function createNoteView(g) {
       m.since = 0;
       fresh = true;
     }
-    if (fresh || !m.simple || Math.abs(Math.log(m.tol / tol)) > 0.22) { m.tol = tol; m.simple = m.shownLoops.map((L) => simplify(L, tol)); }
+    // (loops under 3 px across left out: specks where a field hovers about its level, hundreds at a time, too small
+    // to see but each a path to fill and stroke twice)
+    if (fresh || !m.simple || Math.abs(Math.log(m.tol / tol)) > 0.22) {
+      m.tol = tol;
+      const speck = 5 * tol;
+      m.simple = [];
+      for (const L of m.shownLoops) {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const [x, y] of L) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(simplify(L, tol));
+      }
+    }
     return m.simple;
   }
   // From points (a crowd): each spreads a soft bump of radius R about it on a lattice (a third of R a side); where they
