@@ -14,7 +14,7 @@
 import { NOTE_TG } from './shaders.js';
 import { createAudit } from './noteaudit.js';
 import { fmtLen, lenParts, UM_PER_UNIT } from './fmt.js';
-import { contours, smooth } from './contour.js';
+import { Morph } from './morph.js';
 import { squareOf } from './notes.js';
 import { tr } from './i18n.js';
 
@@ -711,50 +711,49 @@ export function createNoteView(g) {
   // What is read from the view's cells (a range, the barren, the dead) only from the squares in view (sqIn). Squares
   // left out count as outside, a finite way below the level: an edge between them and one inside falls halfway, as
   // any other, never along a row of square middles.)
-  function gridLoops(field, grid, level, valid = null) {
-    const f = new Float32Array(NOTE_TG * NOTE_TG);
-    let span = 0;
-    for (let k = 0; k < f.length; k++) span = Math.max(span, Math.abs(field[k] - level));
-    for (let k = 0; k < f.length; k++) f[k] = valid && !valid[k] ? level - Math.max(span, 1e-3) : field[k];
-    const [ox, oy, s2] = grid;
-    return contours(f, NOTE_TG, NOTE_TG, level).map((L) => smooth(L, 3).map(([x, y]) => [ox + (x + 0.5) * s2, oy + (y + 0.5) * s2]));
+  // Each is a Morph (src/morph.js): a field eased toward what each look finds and contoured afresh each frame, so the
+  // shape grows, shrinks, splits and joins continuously however noisy the looks, never jumping when one lands.
+  function gridLoops(st, field, grid, level, valid = null) {
+    const m = (st.morph ||= new Morph({ off: 0.5, passes: 3 }));
+    if (st.field !== field || st.grid?.[2] !== grid[2] || st.grid?.[0] !== grid[0] || st.grid?.[1] !== grid[1]) {
+      st.field = field; st.grid = grid;
+      const [ox, oy, s2] = grid;
+      m.target(field, NOTE_TG, NOTE_TG, Math.round(ox / s2), Math.round(oy / s2), s2, level, { valid });
+    }
+    return morphed(m);
   }
-  // From points (a crowd): each spreads a soft bump of radius R about it on a lattice fixed in the world (a third of R a
-  // side); where they sum past half a bump's top is inside. The field is carried from look to look in `st` and eased,
-  // so the shape changes as the crowd does, never at a jump.
+  // a morph eased to this frame (once a frame, however many times its note is planned) and its loops
+  function morphed(m) {
+    if (m.frame !== curF.now) { m.frame = curF.now; m.step(curF.dt); }
+    return m.loops();
+  }
+  // From points (a crowd): each spreads a soft bump of radius R about it on a lattice (a third of R a side); where they
+  // sum past half a bump's top is inside. Each look's field is the target of the crowd's Morph (in `st`), so the shape
+  // changes as the crowd does, never at a jump.
   // (rel: inside where the field passes that share of its own peak, for a crowd known only by a sample of it)
   function crowdLoops(pts, R, st, rel = 0) {
-    const c = R / 3, K = Math.ceil(R / c), key = (i, j) => (i + 1048576) * 2097152 + (j + 1048576);
-    // (this look's bumps summed in a typed array over the points' own lattice, then eased into the kept field)
-    let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
-    for (const [x, y] of pts) { const i = Math.round(x / c), j = Math.round(y / c); a0 = Math.min(a0, i); a1 = Math.max(a1, i); b0 = Math.min(b0, j); b1 = Math.max(b1, j); }
-    a0 -= K; b0 -= K;
-    const fw = a1 + K - a0 + 1, fh = b1 + K - b0 + 1;
-    if (!(fw * fh <= 250000)) return [];
-    const field = new Float32Array(fw * fh);
-    for (const [x, y] of pts) {
-      const i0 = Math.round(x / c), j0 = Math.round(y / c);
-      for (let a = -K; a <= K; a++) for (let b = -K; b <= K; b++) {
-        const d2 = ((i0 + a) * c - x) ** 2 + ((j0 + b) * c - y) ** 2;
-        if (d2 < R * R) field[(j0 + b - b0) * fw + (i0 + a - a0)] += (1 - d2 / (R * R)) ** 2;
+    const c = R / 3, K = Math.ceil(R / c);
+    const m = (st.morph ||= new Morph({ passes: 2 }));
+    if (pts.length) {
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+      for (const [x, y] of pts) { const i = Math.round(x / c), j = Math.round(y / c); a0 = Math.min(a0, i); a1 = Math.max(a1, i); b0 = Math.min(b0, j); b1 = Math.max(b1, j); }
+      a0 -= K; b0 -= K;
+      const fw = a1 + K - a0 + 1, fh = b1 + K - b0 + 1;
+      if (fw * fh <= 250000) {
+        const field = new Float32Array(fw * fh);
+        for (const [x, y] of pts) {
+          const i0 = Math.round(x / c), j0 = Math.round(y / c);
+          for (let a = -K; a <= K; a++) for (let b = -K; b <= K; b++) {
+            const d2 = ((i0 + a) * c - x) ** 2 + ((j0 + b) * c - y) ** 2;
+            if (d2 < R * R) field[(j0 + b - b0) * fw + (i0 + a - a0)] += (1 - d2 / (R * R)) ** 2;
+          }
+        }
+        let level = 0.5;
+        if (rel) { let peak = 0; for (const w of field) peak = Math.max(peak, w); level = Math.max(0.05, rel * peak); }
+        m.target(field, fw, fh, a0, b0, c, level, { scale: level });
       }
     }
-    if (st.c !== c) { st.c = c; st.f = new Map(); }
-    // (each look counts for a sixth: a shape that grows and shrinks over about a second, never flickering)
-    const at = (k) => { const i = Math.floor(k / 2097152) - 1048576 - a0, j = (k % 2097152) - 1048576 - b0; return i >= 0 && j >= 0 && i < fw && j < fh ? field[j * fw + i] : 0; };
-    for (const [k, w] of st.f) { const nw = w * 0.83 + at(k) * 0.17; if (nw < 0.02) st.f.delete(k); else st.f.set(k, nw); }
-    for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) { const w = field[j * fw + i], k = key(i + a0, j + b0); if (w > 0 && !st.f.has(k)) st.f.set(k, w * 0.17); }
-    const f = st.f;
-    if (!f.size) return [];
-    let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
-    for (const k of f.keys()) { const i = Math.floor(k / 2097152) - 1048576, j = (k % 2097152) - 1048576; i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
-    const nx = i1 - i0 + 1, ny = j1 - j0 + 1;
-    if (nx * ny > 250000) return [];
-    const arr = new Float32Array(nx * ny);
-    for (const [k, w] of f) { const i = Math.floor(k / 2097152) - 1048576, j = (k % 2097152) - 1048576; arr[(j - j0) * nx + (i - i0)] = w; }
-    let level = 0.5;
-    if (rel) { let peak = 0; for (const w of arr) peak = Math.max(peak, w); level = Math.max(0.05, rel * peak); }
-    return contours(arr, nx, ny, level).map((L) => smooth(L, 2).map(([x, y]) => [(x + i0) * c, (y + j0) * c]));
+    return m;
   }
   // A crowd's shape that rides with it, as each cell's mark does. At each look it is built afresh from its cells (past
   // RIDE_CAP of them, a steady sample: those whose ids hash under a share changed only by quarter octaves) about an
@@ -782,9 +781,11 @@ export function createNoteView(g) {
       }
       st.o = st.o ? here(st, kind) : [mx / n, my / n];
       st.t = v.simTime; st.vm = [vx / n, vy / n];
-      st.loops = crowdLoops(pts.map(([x, y]) => [x - st.o[0], y - st.o[1]]), R, (st.crowd ||= {}), rel);
+      st.m = crowdLoops(pts.map(([x, y]) => [x - st.o[0], y - st.o[1]]), R, (st.crowd ||= {}), rel);
     }
-    return st.loops ? { loops: st.loops, at: () => here(st, kind) } : null;
+    if (!st.m) return null;
+    st.loops = morphed(st.m);
+    return { loops: st.loops, at: () => here(st, kind) };
   }
   // (for the audit: the middle of an outline's loops, by area)
   function middleOf(loops) {
@@ -822,7 +823,8 @@ export function createNoteView(g) {
       P.closePath();
       n += L.length;
     }
-    const fIn = reduced ? 1 : clamp(t / 0.5, 0, 1);
+    const fIn = (reduced ? 1 : clamp(t / 0.5, 0, 1)) * (o.vis ?? 1);
+    if (!(fIn > 0)) return null;
     if (o.fill) { g.globalAlpha = a * fIn * o.fill[1]; g.fillStyle = o.fill[0]; g.fill(P, 'evenodd'); }
     if (o.hatch) {
       const o0 = F.toScreen([0, 0]);
@@ -1143,14 +1145,15 @@ export function createNoteView(g) {
       if (wide) {
         // the water too warm for it: where the water's warmth crosses what it bears (an isotherm), unless that is nearly
         // everywhere in view (then told by the label and the gauge alone)
+        // (with a margin between showing and hiding it, and faded rather than cut either way)
         let inView = 0;
         for (const b of M.view.sqIn) inView += b;
-        if (S.heatView !== M.view) {
-          S.heatView = M.view;
-          S.loops = d.squares.length <= 0.7 * inView ? gridLoops(M.view.temps, M.view.grid, g2.topt + 0.8 * g2.tol, M.view.sqOnce) : [];
-        }
-        const loops = S.loops;
-        P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true }));
+        const hs = (S.heat ||= {}), share = d.squares.length / Math.max(inView, 1);
+        hs.on = hs.on == null ? share <= 0.7 : hs.on ? share <= 0.8 : share <= 0.65;
+        const loops = gridLoops(hs, M.view.temps, M.view.grid, g2.topt + 0.8 * g2.tol, M.view.sqOnce);
+        hs.morph.on = hs.on;
+        const vis = hs.morph.vis;
+        P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true, vis }));
       } else {
         // its too-warm cells' ground: a shape about them that rides with them, eased from look to look
         const sh = ride((S.ride ||= {}), rows, d.kind, clamp(F.radius(d.kind) * 2.4, 16, 90) / F.ppu);
@@ -1190,8 +1193,7 @@ export function createNoteView(g) {
       P.tone = CYAN;
       if (wide) {
         // the ice, where it lies
-        if (S.iceView !== M.view) { S.iceView = M.view; S.loops = gridLoops(M.view.ice, M.view.grid, 0.3, M.view.sqOnce); }
-        const loops = S.loops;
+        const loops = gridLoops((S.ice ||= {}), M.view.ice, M.view.grid, 0.3, M.view.sqOnce);
         P.draws.push((t) => blob(loops, CYAN, t, F, { hatch: true }));
       } else P.draws.push((t) => census(pts, 'ring', CYAN, t, an));
       const froze = recent('froze', null, 10);
@@ -1384,8 +1386,7 @@ export function createNoteView(g) {
     } else if (d.type === 'light') {
       // the light: where it falls brightest in view (a shape where it crosses halfway from the view's mean to its
       // brightest), hatched in sunlight's color; the producers there
-      if (S.lightOf !== d.light) { S.lightOf = d.light; S.loops = gridLoops(d.light, d.grid, d.level, M.view.sqOnce); }
-      const loops = S.loops;
+      const loops = gridLoops((S.light ||= {}), d.light, d.grid, d.level, M.view.sqOnce);
       P.tone = SUN;
       P.draws.push((t) => blob(loops, SUN, t, F, { hatch: true, hatchA: 0.5 }));
       // hung on the brightest square's middle (a place in the world)
@@ -1399,7 +1400,7 @@ export function createNoteView(g) {
       P.keys.push({ glyph: 'square', text: tr('notes.key.brightest', 'THE BRIGHTEST WATER IN VIEW'), tone: SUN });
     } else if (d.type === 'shelter') {
       // shelter among stone: the stone's patches, the cells among them
-      if (S.stoneOf !== d.stone) { S.stoneOf = d.stone; S.loops = gridLoops(d.stone, d.grid, 6, M.view.sqOnce); }
+      S.loops = gridLoops((S.stone ||= {}), d.stone, d.grid, 6, M.view.sqOnce);
       const loops = S.loops, W2 = F.world;
       const rows = viewRows('s', d.stone, (v) => {
         const rows = [];
@@ -1451,8 +1452,9 @@ export function createNoteView(g) {
       for (const x of parts) P.keys.push({ glyph: 'ring', text: tr('notes.key.range', 'RANGE OF {name}', { name: nm(x.kind) }), tone: INK });
     } else if (d.type === 'barren') {
       // barren water: where no cell lives in view, and what it lacks
-      if (S.emptyOf !== d.field) { S.emptyOf = d.field; S.loops = gridLoops(d.field.map((x) => -x), d.grid, -d.level, M.view.sqIn); }
-      const loops = S.loops;
+      const es = (S.empty ||= {});
+      if (es.of !== d.field) { es.of = d.field; es.neg = d.field.map((x) => -x); }
+      const loops = gridLoops(es, es.neg, d.grid, -d.level, M.view.sqIn);
       if (!loops.length) return null;
       P.draws.push((t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 }));
       if (!S.at) { const L = loops.reduce((b, l) => (l.length > b.length ? l : b), loops[0]); S.at = [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length]; }
@@ -1466,8 +1468,7 @@ export function createNoteView(g) {
       P.keys.push({ glyph: 'ring', text: tr('notes.key.no-life', 'NO LIFE HERE'), tone: INK3 });
     } else if (d.type === 'deaths') {
       // a killing ground: where most died lately, and of what
-      if (S.deadOf !== d.field) { S.deadOf = d.field; S.loops = gridLoops(d.field, d.grid, d.level, M.view.sqIn); }
-      const loops = S.loops;
+      const loops = gridLoops((S.dead ||= {}), d.field, d.grid, d.level, M.view.sqIn);
       if (!loops.length) return null;
       P.tone = HOT;
       P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
@@ -1508,8 +1509,7 @@ export function createNoteView(g) {
       });
       const pts = group('i', rows), an = hang(0, pts, -2);
       if (!an) return null;
-      if (S.iceView !== v) { S.iceView = v; S.loops = gridLoops(v.ice, v.grid, 0.5, v.sqOnce); }
-      const loops = S.loops;
+      const loops = gridLoops((S.ice ||= {}), v.ice, v.grid, 0.5, v.sqOnce);
       P.tone = CYAN;
       P.draws.push((t) => blob(loops, CYAN, t, F, { hatch: true }));
       P.draws.push((t) => census(pts, 'ring', CYAN, t, an, 3.5));
@@ -1535,9 +1535,9 @@ export function createNoteView(g) {
         S.shadeView = v;
         const f = new Float32Array(NOTE_TG * NOTE_TG), [ox, oy, gs] = v.grid;
         for (let k = 0; k < f.length; k++) f[k] = F.shade(ox + ((k % NOTE_TG) + 0.5) * gs, oy + (Math.floor(k / NOTE_TG) + 0.5) * gs);
-        S.loops = gridLoops(f, v.grid, 0.4, v.sqOnce);
+        S.shadeF = f;
       }
-      const loops = S.loops;
+      const loops = gridLoops((S.shade ||= {}), S.shadeF, v.grid, 0.4, v.sqOnce);
       P.tone = MOSS;
       P.draws.push((t) => blob(loops, MOSS, t, F, { hatch: true, hatchA: 0.6, fill: ['rgba(2,4,3,1)', 0.25] }));
       P.draws.push((t) => census(pts, 'plus', MOSS, t, an, 3.5));
