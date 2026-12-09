@@ -755,14 +755,14 @@ export function createNoteView(g) {
   // and between two traces a few frames apart its eased edge has barely moved; each trace's cost picks the next gap)
   function morphed(m) {
     if (m.frame !== curF.now) { m.frame = curF.now; m.step(curF.dt); m.since = (m.since ?? 99) + 1; }
-    // (and each trace simplified to within a third of a pixel at the zoom drawn, again when the zoom has moved a
-    // quarter: Chaikin's corners hold many more points than the curve needs, and drawing costs by the point)
-    const tol = 0.35 / curF.ppu;
+    // (and each trace simplified to within 0.6 px at the zoom drawn, again when the zoom has moved a quarter:
+    // Chaikin's corners hold many more points than the curve needs, and drawing costs by the point)
+    const tol = 0.6 / curF.ppu;
     let fresh = false;
     if (m.since >= (m.gap ?? 1) && m.dirty) {
       const t0 = performance.now();
       m.loops();
-      m.gap = clamp(Math.ceil((performance.now() - t0) / 0.6), 1, 6);
+      m.gap = clamp(Math.ceil((performance.now() - t0) / 0.3), 1, 8);
       m.since = 0;
       fresh = true;
     }
@@ -886,10 +886,10 @@ export function createNoteView(g) {
     return [x, y];
   }
   // The water's bend over the screen this frame, less the bend at the camera's point (which every mark already carries):
-  // sampled once a frame on a grid half as fine as the bend's own (SHIFT_W × SHIFT_H) and read bilinearly for each point of a
+  // sampled once a frame on a coarse grid (the bend is smooth across the view: SHIFT_W × SHIFT_H) and read bilinearly for each point of a
   // shape, rather than asked of the engine point by point (a crowd's outlines hold tens of thousands). Null while the
   // water is still.
-  const BEND_W = 32, BEND_H = 18;
+  const BEND_W = 16, BEND_H = 9;
   let bendFrame = null, bendData = null;
   function bendGrid(F) {
     if (!F.bendRef) return null;

@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+4fcef18626d5", environment: "production", line: 2119, debugId: "b56e4a4c-0f9e-4d8f-a403-5a8bef8e0bf0" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+034b1e664b69", environment: "production", line: 2119, debugId: "e50352fd-2c97-4da1-b2d1-efa7519ce612" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39262,12 +39262,12 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         m.step(curF.dt);
         m.since = (m.since ?? 99) + 1;
       }
-      const tol = 0.35 / curF.ppu;
+      const tol = 0.6 / curF.ppu;
       let fresh = false;
       if (m.since >= (m.gap ?? 1) && m.dirty) {
         const t0 = performance.now();
         m.loops();
-        m.gap = clamp9(Math.ceil((performance.now() - t0) / 0.6), 1, 6);
+        m.gap = clamp9(Math.ceil((performance.now() - t0) / 0.3), 1, 8);
         m.since = 0;
         fresh = true;
       }
@@ -39397,7 +39397,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
       return [x, y];
     }
-    const BEND_W = 32, BEND_H = 18;
+    const BEND_W = 16, BEND_H = 9;
     let bendFrame = null, bendData = null;
     function bendGrid(F2) {
       if (!F2.bendRef) return null;
