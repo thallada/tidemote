@@ -121,6 +121,11 @@ const enc = (i) => {
 };
 
 await P.freeze();
+// (--types deaths,barren,...: only those notes told, as tools/notes-clip.mjs --types; for a test take of the marks)
+if (v.types) await T((types) => {
+  const T = globalThis.__tidemote, only = new Set(types.split(',')), s = T.notes.schedule.bind(T.notes);
+  T.notes.schedule = (c) => { T.notes.cands = T.notes.cands.filter((x) => only.has(x.type)); return s(c); };
+}, v.types);
 // the soundtrack from the first frame: its messages from here on, each at its time on the page's clock (frame k at
 // t0 + k/60 s), so tools/promo/hour-sound.mjs renders the audio thread offline in step with the film; the reset (the
 // world's music and its era, as a new world's page sends it) is the first of them
