@@ -24,7 +24,7 @@ import { cliArgs } from './paths.mjs';
 import { LISTEN_TYPES } from '../../src/shaders.js';
 
 const [cmd, DIR] = process.argv.slice(2);
-const v = { interludes: '', name: '', at: '', gains: '0.5', all: 0, lead: 180, ...cliArgs() };
+const v = { interludes: '', name: '', at: '', gains: '0.5', all: 0, lead: 180, fade: 0, floor: 0.25, card: '', cardlen: 8, ...cliArgs() };
 if (!['plan', 'clip', 'full'].includes(cmd) || !DIR) { console.error('usage: hour-interludes.mjs plan|clip|full DIR --interludes DIR2 [...]'); process.exit(2); }
 const P = (...a) => winPath(path.posix.join(...a));
 // the world's music eases under an interlude over [seconds before, seconds after] its start, and back over [before, after]
@@ -210,6 +210,18 @@ if (cmd === 'full') {
   const src = (name) => ['flac', 'mp3'].map((x) => path.posix.join(v.interludes, `${name}.${x}`)).find((f) => fs.existsSync(winPath(f)));
   let vol = '1';
   for (const p of [...planned].reverse()) vol = duckExpr(p.start, p.start + length[p.name], g, vol);
+  // the ending (--fade S): the picture eased to black over the take's last S seconds and the world's music with it, in
+  // step, down to --floor; then (--card PNG) the card over black for --cardlen seconds, the music held at the floor and
+  // let fall to silence with the card's own fade out (CARD_FADE). The music under the card is the world's, rendered on
+  // past the take's end (hour-sound.mjs --secs take + cardlen).
+  const segs = fs.readdirSync(winPath(DIR)).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
+  const T = segs.length * 60, F = +v.fade, CL = v.card ? +v.cardlen : 0, FL = +v.floor, CARD_FADE = [1.6, 1.5];
+  const ease = (t0, d) => `(0.5+0.5*cos(PI*(t-${t0})/${d}))`; // 1 to 0 over [t0, t0 + d]
+  if (F) {
+    const e0 = T - F, c1 = T + CL;
+    const end = `if(lt(t,${e0}),1,if(lt(t,${T}),${FL}+${1 - FL}*${ease(e0, F)},` + (CL ? `if(lt(t,${c1 - CARD_FADE[1]}),${FL},${FL}*${ease(c1 - CARD_FADE[1], CARD_FADE[1])})` : `${FL}`) + '))';
+    vol = `(${vol})*(${end})`;
+  }
   const ins = planned.flatMap((p) => ['-i', src(p.name)]);
   const dl = planned.map((p, k) => `[${k + 1}:a]aresample=48000,adelay=${Math.round(p.start * 48000)}S:all=1[i${k}]`).join(';');
   const lim = +v.limit ? ',alimiter=limit=0.89:level=false' : '';
@@ -219,12 +231,31 @@ if (cmd === 'full') {
   if (code) throw new Error(`mix failed (${code})`);
   console.log(`[full] ${mixOut}: ${planned.map((p) => `${p.name} ${p.at}`).join(', ')}; the world at ${Math.round(g * 100)}% under each`);
   if (+v.mixonly) process.exit(0);
-  const segs = fs.readdirSync(winPath(DIR)).filter((f) => /^seg_\d+\.mp4$/.test(f)).sort();
+  // (the ending's encoder writes its own parameter sets, not Chrome's: they ride in-band, so the tail and the take are
+  // tagged hev1. As hvc1 the muxer strips them and the tail will not decode against the take's header.)
+  // the picture: every segment copied, but from the fade's start (a keyframe: they come every 2 s) the last one
+  // re-encoded with the fade and the card after it (DIR/tail.mp4), as the film was made: HEVC Main, 4:2:0, BT.709 video
+  // range, 60 fps, a keyframe every 120 frames, at a finer quantizer than the film's (12 to its 16) so nothing is lost
+  let list = segs.map((f) => `file '${f}'`);
+  if (F) {
+    const last = segs.at(-1), cut = 60 - F, k = `(0.5+0.5*cos(PI*min(t\\,${F})/${F}))`;
+    const tailHevc = path.posix.join(DIR, 'tail.hevc'), tail = path.posix.join(DIR, 'tail.mp4');
+    const card = CL ? `;color=c=black:s=3840x2160:r=60:d=${CL},format=rgba[bg];[1:v]format=rgba,fade=t=in:st=0:d=${CARD_FADE[0]}:alpha=1,fade=t=out:st=${CL - CARD_FADE[1]}:d=${CARD_FADE[1]}:alpha=1[c];[bg][c]overlay=shortest=1,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[card];[a][card]concat=n=2:v=1:a=0[v]` : ';[a]null[v]';
+    code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-ss', String(cut), '-i', path.posix.join(DIR, last), ...(CL ? ['-loop', '1', '-framerate', '60', '-t', String(CL), '-i', v.card] : []),
+      '-filter_complex', `[0:v]eq=contrast='${k}':brightness='-112*(1-${k})/255':saturation='${k}':eval=frame,format=yuv420p[a]${card}`, '-map', '[v]',
+      '-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '12', '-g', '120', '-bf', '0', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-f', 'hevc', tailHevc], { stdio: 'inherit' }).on('close', r));
+    if (code) throw new Error(`the ending failed (${code})`);
+    code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-r', '60', '-i', tailHevc, '-c', 'copy', '-tag:v', 'hev1', '-video_track_timescale', '15360', tail], { stdio: 'inherit' }).on('close', r));
+    if (code) throw new Error(`the ending's mux failed (${code})`);
+    list = [...list.slice(0, -1), `file '${last}'\noutpoint ${cut}`, "file 'tail.mp4'"];
+    console.log(`[full] the ending: ${F} s to black from ${T - F} s${CL ? `, then ${v.card} for ${CL} s` : ''}; the music to ${Math.round(FL * 100)}%`);
+  }
   const listFile = path.posix.join(DIR, 'segs-full.txt');
-  fs.writeFileSync(winPath(listFile), segs.map((f) => `file '${f}'`).join('\n') + '\n');
+  fs.writeFileSync(winPath(listFile), list.join('\n') + '\n');
   const out = path.posix.join(DIR, 'tidemote-hour.mp4');
   code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-i', mixOut,
-    '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', '-shortest', out], { stdio: 'inherit' }).on('close', r));
+    '-map', '0:v', '-map', '1:a', '-c:v', 'copy', ...(F ? ['-tag:v', 'hev1'] : []), '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', out], { stdio: 'inherit' }).on('close', r));
   console.log(code === 0 ? `[full] ${out}` : `[full] mux failed (${code})`);
 }
 for (const job of cmd !== 'clip' ? [] : +v.all ? planned : [{ name: v.name || planned[0]?.name }]) {
