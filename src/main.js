@@ -6496,6 +6496,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const l = lab.isOpen() && !phone() ? labRight() : phone() ? 0 : 40;
     return { l: l + 8, t: top + 8, r: innerWidth - specInset().right - 8, b: dockTop - 8 };
   }
+  // where the notes' marks (their shapes, hatching, glyphs) may be drawn: the whole screen but the side panels that cover
+  // the world (the Field Lab, the specimen sheet). The rail and dock are see-through bars the world runs on under, and a
+  // film has neither, so a shape runs on to the screen's edge rather than stopping in a straight cut short of it
+  function markArea() {
+    const l = lab.isOpen() && !phone() ? labRight() : 0;
+    return { l, t: 0, r: innerWidth - specInset().right, b: innerHeight };
+  }
   // each frame: the stretch of world to watch (the view and a margin), or none
   function watchNotes() {
     const on = notesOn();
@@ -6585,7 +6592,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const sh = director.active ? director.shot : null;
     const mode = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
     noteView.draw({ now, dt: dtMs / 1000, ppu: cssPPU(), world: eng.grid, flow: noteFlow, shade: noteShade, lens: noteLens, notes: list, model: notes, species: (k) => notes.sp(k), project: noteProject, radius: noteRadius,
-      open: noteOpen, avoid, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
+      open: noteOpen, marks: markArea(), avoid, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
     const ms = performance.now() - t0;
     notes.ms.draw += ms;
     notes.worst('draw', ms, { ...(notes.ms.lastParts || {}) });
