@@ -886,10 +886,10 @@ export function createNoteView(g) {
     return [x, y];
   }
   // The water's bend over the screen this frame, less the bend at the camera's point (which every mark already carries):
-  // sampled once a frame on a grid as fine as the bend's own (SHIFT_W × SHIFT_H) and read bilinearly for each point of a
+  // sampled once a frame on a grid half as fine as the bend's own (SHIFT_W × SHIFT_H) and read bilinearly for each point of a
   // shape, rather than asked of the engine point by point (a crowd's outlines hold tens of thousands). Null while the
   // water is still.
-  const BEND_W = 64, BEND_H = 36;
+  const BEND_W = 32, BEND_H = 18;
   let bendFrame = null, bendData = null;
   function bendGrid(F) {
     if (!F.bendRef) return null;

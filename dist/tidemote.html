@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+b9c4b8463b7c", environment: "production", line: 2119, debugId: "bdf612b7-e6cc-4f9b-8d4a-5d742a9db35f" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+4fcef18626d5", environment: "production", line: 2119, debugId: "b56e4a4c-0f9e-4d8f-a403-5a8bef8e0bf0" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -25264,9 +25264,13 @@ ${e.message}` : String(e?.message || e));
      * GPU last drew (seaShiftMap), each sampled where the point lay in its own view and carried on to now from the two,
      * as they come back a frame or two late. [0, 0] without the water.
      */
+    /** Whether the water bends the view by a quarter pixel or more anywhere (else seaShift is zero for any purpose). */
+    seaBending() {
+      return this.seaShifts.some((m) => m.max >= 0.25);
+    }
     seaShift(wx, wy, cam) {
       const S = this.seaShifts;
-      if (!S.length) return [0, 0];
+      if (!this.seaBending()) return [0, 0];
       const [W4, H4] = this.grid;
       const at2 = (m, ox, oy) => {
         const c = m.cam;
@@ -26451,7 +26455,9 @@ ${e.message}` : String(e?.message || e));
           sh.slot.buf.unmap();
           sh.slot.busy = false;
           if (sh.gen !== this.worldGeneration) return;
-          this.seaShifts.push({ data, cam: sh.cam, at: sh.at });
+          let max = 0;
+          for (let i = 0; i < data.length; i++) max = Math.max(max, Math.abs(data[i]));
+          this.seaShifts.push({ data, cam: sh.cam, at: sh.at, max });
           if (this.seaShifts.length > 2) this.seaShifts.shift();
         }).catch(() => {
           sh.slot.busy = false;
@@ -39391,7 +39397,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
       return [x, y];
     }
-    const BEND_W = 64, BEND_H = 36;
+    const BEND_W = 32, BEND_H = 18;
     let bendFrame = null, bendData = null;
     function bendGrid(F2) {
       if (!F2.bendRef) return null;
@@ -49774,9 +49780,9 @@ Reason: ${h}`));
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "9219b64b4c5fa535") return;
+      if (localStorage.getItem(key) === "6395734f486b8b46") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "9219b64b4c5fa535");
+      if (res) localStorage.setItem(key, "6395734f486b8b46");
     } catch {
     }
   }
@@ -56734,7 +56740,7 @@ Reason: ${h}`));
       return toShown((x % W4 + W4) % W4, (y % H4 + H4) % H4);
     }
     const noteBend = (x, y) => {
-      if (!eng.seaShifts.length) return null;
+      if (!eng.seaBending()) return null;
       const [dx, dy] = eng.seaShift(x, y, { ppu: ppu() });
       return [dx / dpr, dy / dpr];
     };

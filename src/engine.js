@@ -1807,9 +1807,12 @@ class Engine {
    * GPU last drew (seaShiftMap), each sampled where the point lay in its own view and carried on to now from the two,
    * as they come back a frame or two late. [0, 0] without the water.
    */
+  /** Whether the water bends the view by a quarter pixel or more anywhere (else seaShift is zero for any purpose). */
+  seaBending() { return this.seaShifts.some((m) => m.max >= 0.25); }
+
   seaShift(wx, wy, cam) {
     const S = this.seaShifts;
-    if (!S.length) return [0, 0];
+    if (!this.seaBending()) return [0, 0];
     const [W, H] = this.grid;
     const at = (m, ox, oy) => {
       const c = m.cam;
@@ -2877,7 +2880,10 @@ class Engine {
         sh.slot.buf.unmap();
         sh.slot.busy = false;
         if (sh.gen !== this.worldGeneration) return;
-        this.seaShifts.push({ data, cam: sh.cam, at: sh.at });
+        // (its largest offset kept, so the page's overlays can tell still water from a bending sea at a glance: seaBending)
+        let max = 0;
+        for (let i = 0; i < data.length; i++) max = Math.max(max, Math.abs(data[i]));
+        this.seaShifts.push({ data, cam: sh.cam, at: sh.at, max });
         if (this.seaShifts.length > 2) this.seaShifts.shift();
       }).catch(() => { sh.slot.busy = false; });
     }
