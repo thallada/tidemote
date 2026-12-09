@@ -233,16 +233,18 @@ if (cmd === 'full') {
   if (+v.mixonly) process.exit(0);
   // (the ending's encoder writes its own parameter sets, not Chrome's: they ride in-band, so the tail and the take are
   // tagged hev1. As hvc1 the muxer strips them and the tail will not decode against the take's header.)
+  // (the fade is a per-frame blend with video-range black keyed on the frame number, eased from 1 at the cut to 0 on the
+  // take's last frame: not eq, whose fast path rounds brightness to 1% steps, so a fade with it jumps visibly)
   // the picture: every segment copied, but from the fade's start (a keyframe: they come every 2 s) the last one
   // re-encoded with the fade and the card after it (DIR/tail.mp4), as the film was made: HEVC Main, 4:2:0, BT.709 video
   // range, 60 fps, a keyframe every 120 frames, at a finer quantizer than the film's (12 to its 16) so nothing is lost
   let list = segs.map((f) => `file '${f}'`);
   if (F) {
-    const last = segs.at(-1), cut = 60 - F, k = `(0.5+0.5*cos(PI*min(t\\,${F})/${F}))`;
+    const last = segs.at(-1), cut = 60 - F, n1 = F * 60 - 1, k = `(0.5+0.5*cos(PI*min(N\\,${n1})/${n1}))`;
     const tailHevc = path.posix.join(DIR, 'tail.hevc'), tail = path.posix.join(DIR, 'tail.mp4');
     const card = CL ? `;color=c=black:s=3840x2160:r=60:d=${CL},format=rgba[bg];[1:v]format=rgba,fade=t=in:st=0:d=${CARD_FADE[0]}:alpha=1,fade=t=out:st=${CL - CARD_FADE[1]}:d=${CARD_FADE[1]}:alpha=1[c];[bg][c]overlay=shortest=1,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[card];[a][card]concat=n=2:v=1:a=0[v]` : ';[a]null[v]';
     code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-ss', String(cut), '-i', path.posix.join(DIR, last), ...(CL ? ['-loop', '1', '-framerate', '60', '-t', String(CL), '-i', v.card] : []),
-      '-filter_complex', `[0:v]eq=contrast='${k}':brightness='-112*(1-${k})/255':saturation='${k}':eval=frame,format=yuv420p[a]${card}`, '-map', '[v]',
+      '-filter_complex', `[0:v]setpts=N/(60*TB),format=yuv420p[a0];color=c=black:s=3840x2160:r=60:d=${F},format=yuv420p[blk];[a0][blk]blend=all_expr=A*${k}+B*(1-${k})+0.5:shortest=1[a]${card}`, '-map', '[v]',
       '-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '12', '-g', '120', '-bf', '0', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-f', 'hevc', tailHevc], { stdio: 'inherit' }).on('close', r));
     if (code) throw new Error(`the ending failed (${code})`);
