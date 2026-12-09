@@ -273,6 +273,8 @@ export class NoteCanvas {
       { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
     ] });
+    this._pipeVer = 0;
+    this.pipes = null;
     this._makePipes();
     this.ubuf = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.atlas = d.createTexture({ size: [this.atlasSize, this.atlasSize], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
@@ -281,7 +283,7 @@ export class NoteCanvas {
     this.bg = null;
   }
 
-  // the pipelines, which draw into the canvas's format
+  // the pipelines, which draw into the canvas's format (compiled asynchronously so CrGpuMain stays responsive)
   _makePipes() {
     const d = this.device, mod = this.mod;
     const layout = d.createPipelineLayout({ bindGroupLayouts: [this.bgl] });
@@ -295,17 +297,27 @@ export class NoteCanvas {
     const keep = { compare: 'always', passOp: 'keep', failOp: 'keep', depthFailOp: 'keep' };
     const ds = (o = {}) => ({ format: 'depth24plus-stencil8', depthWriteEnabled: !!o.depth, depthCompare: o.depth ? 'greater' : 'always',
       stencilFront: o.stencil || keep, stencilBack: o.stencil || keep, stencilReadMask: 0xff, stencilWriteMask: o.stencil ? 0xff : 0 });
-    const make = (label, vs, fs, buf, o = {}) => d.createRenderPipeline({ label, layout,
+    const desc = (label, vs, fs, buf, o = {}) => ({ label, layout,
       vertex: { module: mod, entryPoint: vs, buffers: [buf] },
       fragment: { module: mod, entryPoint: fs, targets: [{ format: this.format, blend, writeMask: o.noColor ? 0 : GPUColorWrite.ALL }] },
       primitive: { topology: 'triangle-list' }, depthStencil: ds(o) });
-    this.pipes = {
-      instPlain: make('noteInst', 'vsInst', 'fsInst', inst),
-      instStroke: make('noteStroke', 'vsInst', 'fsInst', inst, { depth: true }),
-      instCover: make('noteCover', 'vsInst', 'fsInst', inst, { stencil: { compare: 'not-equal', passOp: 'zero', failOp: 'keep', depthFailOp: 'keep' } }),
-      triPlain: make('noteTri', 'vsTri', 'fsTri', tri),
-      triFan: make('noteFan', 'vsTri', 'fsTri', tri, { noColor: true, stencil: { compare: 'always', passOp: 'invert', failOp: 'keep', depthFailOp: 'keep' } }),
-    };
+    const defs = [
+      ['instPlain', desc('noteInst', 'vsInst', 'fsInst', inst)],
+      ['instStroke', desc('noteStroke', 'vsInst', 'fsInst', inst, { depth: true })],
+      ['instCover', desc('noteCover', 'vsInst', 'fsInst', inst, { stencil: { compare: 'not-equal', passOp: 'zero', failOp: 'keep', depthFailOp: 'keep' } })],
+      ['triPlain', desc('noteTri', 'vsTri', 'fsTri', tri)],
+      ['triFan', desc('noteFan', 'vsTri', 'fsTri', tri, { noColor: true, stencil: { compare: 'always', passOp: 'invert', failOp: 'keep', depthFailOp: 'keep' } })],
+    ];
+    const ver = ++this._pipeVer;
+    this.pipes = null;
+    if (typeof d.createRenderPipelineAsync === 'function') {
+      this.ready = Promise.all(defs.map(([, dd]) => d.createRenderPipelineAsync(dd)))
+        .then((ps) => { if (ver === this._pipeVer) this.pipes = Object.fromEntries(defs.map(([k], i) => [k, ps[i]])); })
+        .catch(() => {});
+    } else {
+      this.pipes = Object.fromEntries(defs.map(([k, dd]) => [k, d.createRenderPipeline(dd)]));
+      this.ready = Promise.resolve();
+    }
   }
 
   _resetAtlas() { this.glyphs.clear(); this.shelf = { x: 0, y: 0, h: 0 }; }
@@ -572,7 +584,7 @@ export class NoteCanvas {
   // ------------------------------------------------------------------ the GPU's
   /** Draws the frame's recording over target (a GPUTextureView of w x h), in a pass of its own. */
   encode(enc, target, w, h) {
-    if (!this.cmds.length) return;
+    if (!this.cmds.length || !this.pipes) return;
     const d = this.device, U = GPUBufferUsage;
     if (!this.ds || this.ds.width !== w || this.ds.height !== h) {
       this.ds?.destroy();

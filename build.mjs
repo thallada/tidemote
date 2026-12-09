@@ -56,6 +56,18 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     format: 'esm',
     charset: 'utf8',
   });
+  // The intro's loading reticle runs on an OffscreenCanvas in a dedicated Worker, bundled
+  // and inlined as a Blob URL the same way so main-thread startup work never stalls it.
+  const loaderWorker = await build({
+    absWorkingDir: root,
+    entryPoints: ['src/loader-worker.js'],
+    bundle: true,
+    write: false,
+    minify: false,
+    target: 'es2022',
+    format: 'iife',
+    charset: 'utf8',
+  });
   // what the page's WGSL is made from: when it changes, the page clears Chrome's shader cache once (main.js)
   const shaders = createHash('sha256');
   for (const f of ['src/shaders.js', 'src/engine.js']) shaders.update(await readFile(new URL(f, import.meta.url)));
@@ -99,7 +111,7 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     plugins: [reportsPlugin],
     // (the map only where reports are on; outfile names it, nothing is written)
     ...(sentry ? { sourcemap: 'external', outfile: 'dist/sentry/tidemote.js' } : {}),
-    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
+    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
   });
   let js = result.outputFiles.find((f) => !f.path.endsWith('.map')).text, map = null, debugId = '';
   if (sentry) {
