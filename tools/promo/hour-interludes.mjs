@@ -150,7 +150,7 @@ if (cmd === 'plan') {
   const fixedL = fixed.reduce((a, f) => a + f.end - f.start, 0), room = T - fixed.reduce((a, f) => a + f.end - f.start + LEAD, 0);
   let chosen = names.filter((n) => info[n].best >= 0.2).sort((a, b) => info[b].best - info[a].best);
   while (chosen.length && (chosen.reduce((a, n) => a + info[n].L + LEAD, 0) > room || chosen.reduce((a, n) => a + info[n].L, fixedL) > +v.share * T)) chosen.pop();
-  const n = chosen.length;
+  let n = chosen.length;
   // about evenly: the i-th wants its middle near the i-th of n even places after the first LEAD seconds, gently
   const span = T - LEAD, ideal = (i) => LEAD + span * (i + 0.5) / n, even = (i, t, L) => 0.3 * ((t + L / 2 - ideal(i)) / (span / n)) ** 2;
   // for an order, the best starts by dynamic programming (each at least LEAD after the one before ends); over all orders
@@ -177,7 +177,8 @@ if (cmd === 'plan') {
     if (bv > best.v) { const st = []; for (let k = n - 1, i = bi; k >= 0; i = back[k][i], k--) st[k] = i * STEP; best = { v: bv, order: order.slice(), st }; }
   };
   const perm = (rest, acc) => { if (!rest.length) return run(acc); for (let j = 0; j < rest.length; j++) perm([...rest.slice(0, j), ...rest.slice(j + 1)], [...acc, rest[j]]); };
-  if (n) perm(chosen, []);
+  // (when no order fits them all, as between fixed interludes the gaps may not hold every one: the weakest left out)
+  for (;;) { if (n) perm(chosen, []); if (!n || best.order) break; chosen.pop(); n = chosen.length; }
   // each start then set to the second (within a step either way, keeping the gaps) where its moments best meet the screen
   if (n) for (let k = 0; k < n; k++) {
     const I = info[best.order[k]], lo = k ? best.st[k - 1] + info[best.order[k - 1]].L + LEAD : LEAD, hi = k < n - 1 ? best.st[k + 1] - I.L - LEAD : T - I.L;
@@ -236,7 +237,9 @@ if (cmd === 'full') {
   const lim = +v.limit ? ',alimiter=limit=0.89:level=false' : '';
   const graph = `[0:a]volume='${vol}':eval=frame[w];${dl ? dl + ';' : ''}[w]${planned.map((_, k) => `[i${k}]`).join('')}amix=inputs=${planned.length + 1}:normalize=0:duration=first${lim}[m]`;
   const mixOut = path.posix.join(DIR, 'final-mix.flac');
-  let code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-i', path.posix.join(DIR, 'hour-sound.flac'), ...ins, '-filter_complex', graph, '-map', '[m]', '-ar', '48000', '-c:a', 'flac', '-sample_fmt', 's32', mixOut], { stdio: 'inherit' }).on('close', r));
+  // (the graph from a file: eight interludes ducked make it longer than a Windows command line may be)
+  fs.writeFileSync(P(DIR, 'mix-graph.txt'), graph);
+  let code = await new Promise((r) => ffmpeg(['-loglevel', 'error', '-y', '-i', path.posix.join(DIR, 'hour-sound.flac'), ...ins, '-/filter_complex', path.posix.join(DIR, 'mix-graph.txt'), '-map', '[m]', '-ar', '48000', '-c:a', 'flac', '-sample_fmt', 's32', mixOut], { stdio: 'inherit' }).on('close', r));
   if (code) throw new Error(`mix failed (${code})`);
   console.log(`[full] ${mixOut}: ${planned.map((p) => `${p.name} ${p.at}`).join(', ')}; the world at ${Math.round(g * 100)}% under each`);
   if (+v.mixonly) process.exit(0);
