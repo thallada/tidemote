@@ -15,6 +15,7 @@ import { NOTE_TG } from './shaders.js';
 import { createAudit } from './noteaudit.js';
 import { fmtLen, lenParts, UM_PER_UNIT } from './fmt.js';
 import { Morph } from './morph.js';
+import { simplify } from './contour.js';
 import { squareOf } from './notes.js';
 import { tr } from './i18n.js';
 
@@ -754,13 +755,19 @@ export function createNoteView(g) {
   // and between two traces a few frames apart its eased edge has barely moved; each trace's cost picks the next gap)
   function morphed(m) {
     if (m.frame !== curF.now) { m.frame = curF.now; m.step(curF.dt); m.since = (m.since ?? 99) + 1; }
+    // (and each trace simplified to within a third of a pixel at the zoom drawn, again when the zoom has moved a
+    // quarter: Chaikin's corners hold many more points than the curve needs, and drawing costs by the point)
+    const tol = 0.35 / curF.ppu;
+    let fresh = false;
     if (m.since >= (m.gap ?? 1) && m.dirty) {
       const t0 = performance.now();
       m.loops();
       m.gap = clamp(Math.ceil((performance.now() - t0) / 0.6), 1, 6);
       m.since = 0;
+      fresh = true;
     }
-    return m.shownLoops;
+    if (fresh || !m.simple || Math.abs(Math.log(m.tol / tol)) > 0.22) { m.tol = tol; m.simple = m.shownLoops.map((L) => simplify(L, tol)); }
+    return m.simple;
   }
   // From points (a crowd): each spreads a soft bump of radius R about it on a lattice (a third of R a side); where they
   // sum past half a bump's top is inside. Each look's field is the target of the crowd's Morph (in `st`), so the shape

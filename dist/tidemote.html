@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+9fba8ffe75d9", environment: "production", line: 2119, debugId: "a10895a6-79c8-4e71-8991-c6ec5108bdf8" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+b9c4b8463b7c", environment: "production", line: 2119, debugId: "bdf612b7-e6cc-4f9b-8d4a-5d742a9db35f" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -38108,6 +38108,46 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     for (let i = 0; i < m; i++) out[i] = at2 ? at2(p2[2 * i], p2[2 * i + 1]) : [p2[2 * i], p2[2 * i + 1]];
     return out;
   }
+  function simplify(loop, tol) {
+    const n2 = loop.length;
+    if (n2 <= 4 || !(tol > 0)) return loop;
+    let far = 0, fd = -1;
+    for (let i = 1; i < n2; i++) {
+      const d = (loop[i][0] - loop[0][0]) ** 2 + (loop[i][1] - loop[0][1]) ** 2;
+      if (d > fd) {
+        fd = d;
+        far = i;
+      }
+    }
+    const keep = new Uint8Array(n2), t2 = tol * tol;
+    keep[0] = keep[far] = 1;
+    const stack2 = [[0, far], [far, n2]];
+    while (stack2.length) {
+      const [a, b2] = stack2.pop();
+      if (b2 - a < 2) continue;
+      const A2 = loop[a], Bp = loop[b2 % n2], dx = Bp[0] - A2[0], dy = Bp[1] - A2[1], L2 = dx * dx + dy * dy;
+      let m = -1, md = t2;
+      for (let i = a + 1; i < b2; i++) {
+        const P3 = loop[i];
+        let d;
+        if (L2 > 0) {
+          const c = (P3[0] - A2[0]) * dy - (P3[1] - A2[1]) * dx;
+          d = c * c / L2;
+        } else d = (P3[0] - A2[0]) ** 2 + (P3[1] - A2[1]) ** 2;
+        if (d > md) {
+          md = d;
+          m = i;
+        }
+      }
+      if (m >= 0) {
+        keep[m] = 1;
+        stack2.push([a, m], [m, b2]);
+      }
+    }
+    const out = [];
+    for (let i = 0; i < n2; i++) if (keep[i]) out.push(loop[i]);
+    return out.length >= 3 ? out : loop;
+  }
 
   // src/morph.js
   var HI = 4;
@@ -39216,13 +39256,20 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         m.step(curF.dt);
         m.since = (m.since ?? 99) + 1;
       }
+      const tol = 0.35 / curF.ppu;
+      let fresh = false;
       if (m.since >= (m.gap ?? 1) && m.dirty) {
         const t0 = performance.now();
         m.loops();
         m.gap = clamp9(Math.ceil((performance.now() - t0) / 0.6), 1, 6);
         m.since = 0;
+        fresh = true;
       }
-      return m.shownLoops;
+      if (fresh || !m.simple || Math.abs(Math.log(m.tol / tol)) > 0.22) {
+        m.tol = tol;
+        m.simple = m.shownLoops.map((L2) => simplify(L2, tol));
+      }
+      return m.simple;
     }
     function crowdLoops(pts, R3, st2, rel = 0) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

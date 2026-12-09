@@ -89,3 +89,36 @@ export function area(loop) {
   for (let i = 0; i < loop.length; i++) { const a = loop[i], b = loop[(i + 1) % loop.length]; s += a[0] * b[1] - b[0] * a[1]; }
   return s / 2;
 }
+
+/**
+ * A closed loop with the points that lie within `tol` of the line through their neighbours left out (Douglas–Peucker,
+ * the loop cut at its first point and the point farthest from it). Drawing costs by the point, and a smoothed outline
+ * holds many more than its curve needs at the scale it is drawn.
+ */
+export function simplify(loop, tol) {
+  const n = loop.length;
+  if (n <= 4 || !(tol > 0)) return loop;
+  let far = 0, fd = -1;
+  for (let i = 1; i < n; i++) { const d = (loop[i][0] - loop[0][0]) ** 2 + (loop[i][1] - loop[0][1]) ** 2; if (d > fd) { fd = d; far = i; } }
+  const keep = new Uint8Array(n), t2 = tol * tol;
+  keep[0] = keep[far] = 1;
+  // (each span between kept points, its farthest point from the chord kept while it lies past tol; the second span
+  // wraps from the farthest point back to the first)
+  const stack = [[0, far], [far, n]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    if (b - a < 2) continue;
+    const A = loop[a], Bp = loop[b % n], dx = Bp[0] - A[0], dy = Bp[1] - A[1], L2 = dx * dx + dy * dy;
+    let m = -1, md = t2;
+    for (let i = a + 1; i < b; i++) {
+      const P = loop[i];
+      let d;
+      if (L2 > 0) { const c = (P[0] - A[0]) * dy - (P[1] - A[1]) * dx; d = (c * c) / L2; } else d = (P[0] - A[0]) ** 2 + (P[1] - A[1]) ** 2;
+      if (d > md) { md = d; m = i; }
+    }
+    if (m >= 0) { keep[m] = 1; stack.push([a, m], [m, b]); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(loop[i]);
+  return out.length >= 3 ? out : loop;
+}

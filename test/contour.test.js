@@ -29,3 +29,19 @@ test('a ring gives its outer edge and its hole; smoothing keeps a loop closed an
   assert.equal(s.length, loops[0].length * 4);
   assert.ok(Math.abs(Math.abs(area(s)) - Math.abs(area(loops[0]))) / Math.abs(area(loops[0])) < 0.1);
 });
+
+test('simplify keeps a smoothed circle within its tolerance with far fewer points', async () => {
+  const { simplify } = await import('../src/contour.js');
+  const L = Array.from({ length: 400 }, (_, i) => [50 * Math.cos((i / 400) * 2 * Math.PI), 50 * Math.sin((i / 400) * 2 * Math.PI)]);
+  const S = simplify(L, 0.2);
+  assert.ok(S.length < 80 && S.length >= 12, `${S.length} points`);
+  // every original point lies within the tolerance (and a little) of the simplified loop's segments
+  for (const p of L) {
+    let best = Infinity;
+    for (let i = 0; i < S.length; i++) {
+      const a = S[i], b = S[(i + 1) % S.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]));
+    }
+    assert.ok(best <= 0.21, `${best}`);
+  }
+});
