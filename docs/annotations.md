@@ -162,7 +162,17 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   fades in and one leaving fades out (0.25 s); past a census's cap the sample is by id hash, its share changed only by
   quarter octaves, so the same cells stay marked.
 - A stretch of the world is an organic shape (`src/contour.js`: marching squares, then Chaikin's corner cutting): the
-  loops where a field crosses a level, fixed in the world, drawn each frame where the view shows them. Water too warm
+  loops where a field crosses a level, fixed in the world, drawn each frame where the view shows them. Every one morphs
+  (`src/morph.js`): each look's field is only a target, normalized so its level is 0 and its background -1, and the
+  field drawn follows it through two exponential stages (0.35 s each, a critically damped follow) and is contoured
+  afresh every frame. So a shape grows, shrinks, splits and joins continuously however noisy its looks: an island is
+  born a point and swells, one that goes shrinks away, a square flickering about the level from look to look is
+  averaged into a steady edge, and a new level or scale (the light's halfway, a crowd's peak) eases rather than jumps.
+  When the view's squares go an octave coarser or finer, or a crowd's radius changes, what is shown is resampled onto
+  the new lattice and carries on. (Before, the water's own shapes were contoured afresh at each look and so jumped six
+  times a second, and a crowd's eased field was contoured only at looks, in steps; the heat isotherm was cut on and
+  off at once where it covered 70% of the view, now faded with a margin.) Film them with `tools/notes-clip.mjs`
+  (every frame on the tool's own clock; `--types heat,light,...` to tell only those). Water too warm
   is the isotherm of the view's squares' warmth at what a species bears (from afar) or a soft shape about its too-warm
   cells (up close: each spreads a bump on a lattice fixed in the world, the field eased from look to look so the shape
   changes as the crowd does, never at a jump); ice, light, stone, a killing ground are the contours of their squares'
