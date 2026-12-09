@@ -178,7 +178,11 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   squares (a killing ground, barren water) reach one square past them, each taking the value of the square inward of
   it, and any edge that comes within 28 px of the screen's edge is carried out past it (`edgeward`: each screen
   coordinate mapped monotonically, unchanged from 68 px in), since what is read of the world ends a little past the
-  screen and a crowd's or a dense square's edge would otherwise close just short of it. Water too warm
+  screen and a crowd's or a dense square's edge would otherwise close just short of it. In a storm's sea, which bends the view, every
+  point of a shape is bent by the water where it lies (`F.bend`, `eng.seaShift`), as each cell's mark is, rather than
+  the whole shape by the bend at the camera's reference point; and a shape riding with a crowd is carried by the
+  current averaged over a dozen of its cells spread through it (`spread` in `ride`, `noteProject`), not by the wave at
+  its middle alone, which swung the whole shape rigidly, out of step with and further than the cells under it. Water too warm
   is the isotherm of the view's squares' warmth at what a species bears (from afar) or a soft shape about its too-warm
   cells (up close: each spreads a bump on a lattice fixed in the world, the field eased from look to look so the shape
   changes as the crowd does, never at a jump); ice, light, stone, a killing ground are the contours of their squares'

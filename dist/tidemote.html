@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+0602dfaf81ca", environment: "production", line: 2119, debugId: "17273d1a-a59c-45e9-965f-d5c692a5ef6b" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+aff737aa3abb", environment: "production", line: 2119, debugId: "d46bafda-dc39-42e9-b42e-1f22bf000000" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -38298,9 +38298,14 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             A2.offset(rideTag, Math.hypot(w2[0] + m[0] - cw[0], w2[1] + m[1] - cw[1]) * F2.ppu);
           }
         }
-        st2.o = st2.o ? here2(st2, kind) : [mx / n2, my / n2];
+        st2.o = st2.o ? nearView(F2, ...here2(st2, kind)) : [mx / n2, my / n2];
         st2.t = v2.simTime;
         st2.vm = [vx / n2, vy / n2];
+        st2.spread = [];
+        for (let k2 = 0; k2 < Math.min(12, n2); k2++) {
+          const q2 = pts[Math.floor((k2 + 0.5) * n2 / Math.min(12, n2))];
+          st2.spread.push([q2[0] - st2.o[0], q2[1] - st2.o[1]]);
+        }
         st2.m = crowdLoops(pts.map(([x, y]) => [x - st2.o[0], y - st2.o[1]]), R3, st2.crowd ||= {}, rel);
       }
       if (!st2.m) return null;
@@ -38318,8 +38323,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       return Math.abs(a) > 1e-9 ? [x / (3 * a), y / (3 * a)] : null;
     }
     function here2(st2, kind) {
-      const p2 = curF.project({ x: st2.o[0], y: st2.o[1], vx: st2.vm[0], vy: st2.vm[1], t: st2.t }, kind);
-      return p2 ? curF.toWorld(p2) : st2.o;
+      const p2 = curF.project({ x: st2.o[0], y: st2.o[1], vx: st2.vm[0], vy: st2.vm[1], t: st2.t, spread: st2.spread }, kind, true);
+      return p2 || st2.o;
     }
     function nearView(F2, x, y) {
       const [W4, H4] = F2.world, r = F2.model.view.rect, cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
@@ -38346,9 +38351,14 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (!loops.length) return null;
       const P3 = g2.newPath(), a = g2.globalAlpha;
       let top = null, n2 = 0;
-      const mk = F2.marks || F2.open, raw = LM ? F2.toScreenRaw : F2.toScreen;
+      const mk = F2.marks || F2.open, raw = LM ? F2.toScreenRaw : F2.toScreen, b0 = F2.bendRef;
       const shown = (w2) => {
-        const p2 = edgeward(raw(w2), mk);
+        let p2 = raw(w2);
+        if (b0) {
+          const b2 = F2.bend(w2[0], w2[1]);
+          p2 = [p2[0] + b2[0] - b0[0], p2[1] + b2[1] - b0[1]];
+        }
+        p2 = edgeward(p2, mk);
         return LM ? mp(p2) : p2;
       };
       const [W4, H4] = F2.world, c0 = F2.toWorld([(F2.open.l + F2.open.r) / 2, (F2.open.t + F2.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
@@ -39369,6 +39379,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         for (const st2 of lay.values()) if (st2.w) st2.w = null;
       }
       const cam = { o: c, R: [ref.p.x, ref.p.y], k: F2.ppu };
+      F2.bendRef = F2.bend ? F2.bend(ref.p.x, ref.p.y) : null;
       F2.toWorld = (p2) => [cam.R[0] + (p2[0] - cam.o[0]) / cam.k, cam.R[1] + (p2[1] - cam.o[1]) / cam.k];
       F2.toScreen = (w2) => [cam.o[0] + (w2[0] - cam.R[0]) * cam.k, cam.o[1] + (w2[1] - cam.R[1]) * cam.k];
       if (A2) {
@@ -55614,13 +55625,28 @@ Reason: ${h}`));
       eng.watchEv = notes.eventMask(p2);
       eng.watchBites = Math.min(4294967295, Math.round(notes.biteKeep * 4294967296));
     }
-    function noteProject(s, kind) {
+    function noteProject(s, kind, raw = false) {
       const [W4, H4] = eng.grid, g2 = kind >= FIRST_LIFE ? genomeFor(kind) : null;
       const dts = clamp6((viewSimTime || eng.simTime) - s.t, -0.5, carryMax());
-      const [fx, fy] = g2 ? flowAt(s.x, s.y, eng.simTime, eng.waves) : [0, 0], a = g2 ? g2.advect : 0;
+      let fx = 0, fy = 0;
+      if (g2 && s.spread?.length) {
+        for (const [dx, dy] of s.spread) {
+          const f3 = flowAt(s.x + dx, s.y + dy, eng.simTime, eng.waves);
+          fx += f3[0];
+          fy += f3[1];
+        }
+        fx /= s.spread.length;
+        fy /= s.spread.length;
+      } else if (g2) [fx, fy] = flowAt(s.x, s.y, eng.simTime, eng.waves);
+      const a = g2 ? g2.advect : 0;
       const x = s.x + (s.vx + fx * a) * dts, y = s.y + (s.vy + fy * a) * dts;
+      if (raw) return [(x % W4 + W4) % W4, (y % H4 + H4) % H4];
       return toShown((x % W4 + W4) % W4, (y % H4 + H4) % H4);
     }
+    const noteBend = (x, y) => {
+      const [dx, dy] = eng.seaShift(x, y, { ppu: ppu() });
+      return [dx / dpr, dy / dpr];
+    };
     const noteRadius = (kind) => {
       const g2 = kind >= FIRST_LIFE ? genomeFor(kind) : null;
       return Math.max(6, cellRadius({ role: 0 }, g2, cssPPU()) * 1.25 + 2);
@@ -55719,6 +55745,7 @@ Reason: ${h}`));
         model: notes,
         species: (k2) => notes.sp(k2),
         project: noteProject,
+        bend: noteBend,
         radius: noteRadius,
         open: noteOpen,
         marks: markArea(),

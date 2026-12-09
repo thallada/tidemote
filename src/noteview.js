@@ -799,8 +799,11 @@ export function createNoteView(g) {
         const m = middleOf(st.loops), w = here(st, kind), c = F.project({ x: mx / n, y: my / n, vx: vx / n, vy: vy / n, t: v.simTime }, kind);
         if (m && c) { const cw = F.toWorld(c); A.offset(rideTag, Math.hypot(w[0] + m[0] - cw[0], w[1] + m[1] - cw[1]) * F.ppu); }
       }
-      st.o = st.o ? here(st, kind) : [mx / n, my / n];
+      st.o = st.o ? nearView(F, ...here(st, kind)) : [mx / n, my / n];
       st.t = v.simTime; st.vm = [vx / n, vy / n];
+      // (up to a dozen of its cells, spread through it, where the current that carries it is read and averaged)
+      st.spread = [];
+      for (let k = 0; k < Math.min(12, n); k++) { const q = pts[Math.floor(((k + 0.5) * n) / Math.min(12, n))]; st.spread.push([q[0] - st.o[0], q[1] - st.o[1]]); }
       st.m = crowdLoops(pts.map(([x, y]) => [x - st.o[0], y - st.o[1]]), R, (st.crowd ||= {}), rel);
     }
     if (!st.m) return null;
@@ -816,10 +819,11 @@ export function createNoteView(g) {
     }
     return Math.abs(a) > 1e-9 ? [x / (3 * a), y / (3 * a)] : null;
   }
-  // where a riding shape's origin is now: carried from its look's moment to the moment shown, as a mark is
+  // where a riding shape's origin is now: carried from its look's moment to the moment shown, as a mark is, by the
+  // crowd's mean motion and the current averaged across it (its spread), in the world unbent (blob bends each point)
   function here(st, kind) {
-    const p = curF.project({ x: st.o[0], y: st.o[1], vx: st.vm[0], vy: st.vm[1], t: st.t }, kind);
-    return p ? curF.toWorld(p) : st.o;
+    const p = curF.project({ x: st.o[0], y: st.o[1], vx: st.vm[0], vy: st.vm[1], t: st.t, spread: st.spread }, kind, true);
+    return p || st.o;
   }
   // a world point as near the view's middle as the world's wrap allows (so a shape about a crowd is the view's)
   function nearView(F, x, y) {
@@ -855,9 +859,15 @@ export function createNoteView(g) {
     // (each loop moved, whole, by the world's size to lie on the side of its wrap the view is on: a shape found about
     // one side of the seam shows whole wherever the camera is)
     // (o.at: the loops are about an origin that rides with their cells, where it is now)
-    const mk = F.marks || F.open, raw = LM ? F.toScreenRaw : F.toScreen;
-    // (in the loupe, carried out to the edge as the view has it, then magnified)
-    const shown = (w) => { const p = edgeward(raw(w), mk); return LM ? mp(p) : p; };
+    const mk = F.marks || F.open, raw = LM ? F.toScreenRaw : F.toScreen, b0 = F.bendRef;
+    // (each point bent by the water where it is, as each cell is, rather than all by the bend at the camera's point;
+    // in the loupe, carried out to the edge as the view has it, then magnified)
+    const shown = (w) => {
+      let p = raw(w);
+      if (b0) { const b = F.bend(w[0], w[1]); p = [p[0] + b[0] - b0[0], p[1] + b[1] - b0[1]]; }
+      p = edgeward(p, mk);
+      return LM ? mp(p) : p;
+    };
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
@@ -1743,6 +1753,9 @@ export function createNoteView(g) {
       for (const st of lay.values()) if (st.w) st.w = null;
     }
     const cam = { o: c, R: [ref.p.x, ref.p.y], k: F.ppu };
+    // (the camera's point carries the water's bend there into every mark; a shape takes off that and bends each point
+    // by its own: F.bend, none when the water is still)
+    F.bendRef = F.bend ? F.bend(ref.p.x, ref.p.y) : null;
     F.toWorld = (p) => [cam.R[0] + (p[0] - cam.o[0]) / cam.k, cam.R[1] + (p[1] - cam.o[1]) / cam.k];
     F.toScreen = (w) => [cam.o[0] + (w[0] - cam.R[0]) * cam.k, cam.o[1] + (w[1] - cam.R[1]) * cam.k];
     if (A) {

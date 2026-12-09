@@ -6523,13 +6523,24 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     eng.watchBites = Math.min(0xffffffff, Math.round(notes.biteKeep * 4294967296));
   }
   // where a cell last seen as s shows now: carried on by its own motion and (the living) the current, then through the water
-  function noteProject(s, kind) {
+  // (s.spread: offsets from s of points across a crowd, whose current is averaged, so a shape about a crowd wider than
+  // a wave rides with the crowd as a whole rather than swinging with the wave at its middle; raw: the world point
+  // carried to, unbent by the water, for a shape whose every point the water then bends on its own: noteBend)
+  function noteProject(s, kind, raw = false) {
     const [W, H] = eng.grid, g = kind >= FIRST_LIFE ? genomeFor(kind) : null;
     const dts = clamp((viewSimTime || eng.simTime) - s.t, -0.5, carryMax());
-    const [fx, fy] = g ? flowAt(s.x, s.y, eng.simTime, eng.waves) : [0, 0], a = g ? g.advect : 0;
+    let fx = 0, fy = 0;
+    if (g && s.spread?.length) {
+      for (const [dx, dy] of s.spread) { const f = flowAt(s.x + dx, s.y + dy, eng.simTime, eng.waves); fx += f[0]; fy += f[1]; }
+      fx /= s.spread.length; fy /= s.spread.length;
+    } else if (g) [fx, fy] = flowAt(s.x, s.y, eng.simTime, eng.waves);
+    const a = g ? g.advect : 0;
     const x = s.x + (s.vx + fx * a) * dts, y = s.y + (s.vy + fy * a) * dts;
+    if (raw) return [((x % W) + W) % W, ((y % H) + H) % H];
     return toShown(((x % W) + W) % W, ((y % H) + H) % H);
   }
+  // how far the water bends the view at a world point (CSS px; zero but in a storm's sea)
+  const noteBend = (x, y) => { const [dx, dy] = eng.seaShift(x, y, { ppu: ppu() }); return [dx / dpr, dy / dpr]; };
   const noteRadius = (kind) => { const g = kind >= FIRST_LIFE ? genomeFor(kind) : null; return Math.max(6, cellRadius({ role: 0 }, g, cssPPU()) * 1.25 + 2); };
   function noteVisible(x, y, m = 12) {
     const [sx, sy] = toScreen(x, y), o = noteOpen;
@@ -6591,7 +6602,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     if (plateRect) avoid.push(plateRect);
     const sh = director.active ? director.shot : null;
     const mode = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
-    noteView.draw({ now, dt: dtMs / 1000, ppu: cssPPU(), world: eng.grid, flow: noteFlow, shade: noteShade, lens: noteLens, notes: list, model: notes, species: (k) => notes.sp(k), project: noteProject, radius: noteRadius,
+    noteView.draw({ now, dt: dtMs / 1000, ppu: cssPPU(), world: eng.grid, flow: noteFlow, shade: noteShade, lens: noteLens, notes: list, model: notes, species: (k) => notes.sp(k), project: noteProject, bend: noteBend, radius: noteRadius,
       open: noteOpen, marks: markArea(), avoid, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
     const ms = performance.now() - t0;
     notes.ms.draw += ms;
