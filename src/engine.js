@@ -3752,9 +3752,9 @@ class Engine {
         const shx = (wx * lc.ppu) / lc.w, shy = (wy * lc.ppu) / lc.h;
         let norm = 0, sq = 0;
         if (!carry && ps < 6 && (sx !== 1 || sy !== 1 || wx || wy)) {
-          const ease = (v) => v * v * (3 - 2 * v);
-          norm = ease(Math.min(1, Math.max(0, 6 - ps)));
-          sq = ease(Math.min(1, Math.max(0, (3.5 - ps) / 3)));
+          const ease = (x) => { const v = Math.min(1, Math.max(0, x)); return v * v * (3 - 2 * v); };
+          norm = ease(6 - ps);
+          sq = ease((3.5 - ps) / 3);
         }
         gain = (1 - keep) / (1 - t);
         if (keep > 0) {
