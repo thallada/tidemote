@@ -205,9 +205,10 @@ export function filmComposer({ canvas, overlay = null, caption = null, title = (
     ctx.restore();
   }
   return {
-    draw(ctx, w, h, { title: own = null } = {}) {
+    // (overlayAlpha: the marks faded, as tools/promo/hour.mjs fades them through a choreographed interlude)
+    draw(ctx, w, h, { title: own = null, overlayAlpha = 1 } = {}) {
       ctx.drawImage(canvas, 0, 0, w, h);
-      if (overlay && overlay.width) ctx.drawImage(overlay, 0, 0, w, h);
+      if (overlay && overlay.width && overlayAlpha > 0.002) { ctx.globalAlpha = overlayAlpha; ctx.drawImage(overlay, 0, 0, w, h); ctx.globalAlpha = 1; }
       drawCaption(ctx, w);
       (own || drawTitle)(ctx, w, h);
     },

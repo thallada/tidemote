@@ -6651,6 +6651,20 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 
   function autoCamera(now, dt) {
     if (state.phase !== 'running') return;
+    // a tool's own camera (tools/promo/hour.mjs's choreographed interludes): while globalThis.__camRig is set the director
+    // is stopped and the view is where the rig asks ({ x, y, w }: w the view's width in world units); the tool hands the
+    // view back by clearing it and starting the director where the rig left the view
+    const camRig = globalThis.__camRig;
+    if (camRig) {
+      if (director.active) director.stop();
+      const [wMin, wMax] = viewWidths();
+      const v = camRig({ x: cam.x, y: cam.y, w: wMax / cam.zoom, wMin, wMax, grid: eng.grid, dt: dt / 1000 });
+      if (!v) return;
+      cam.x = v.x; cam.y = v.y; wrapCam();
+      cam.zoom = cam.zoomTarget = clamp(wMax / v.w, 1, maxZoom());
+      cam.anchor = null;
+      return;
+    }
     if (!director.active) {
       if (!state.auto) return;
       const reading = sel || spView != null || lab.isWide();
