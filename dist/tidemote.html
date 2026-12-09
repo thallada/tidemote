@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+90e4a9783c2b", environment: "production", line: 2119, debugId: "17385f15-50d5-452d-aa25-ebc278dd90e7" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+9fba8ffe75d9", environment: "production", line: 2119, debugId: "a10895a6-79c8-4e71-8991-c6ec5108bdf8" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39372,27 +39372,31 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (!loops.length) return null;
       const P3 = g2.newPath(), a = g2.globalAlpha;
       let top = null, n2 = 0;
-      const mk = F2.marks || F2.open, raw = LM ? F2.toScreenRaw : F2.toScreen, bg = bendGrid(F2);
-      const shown = (w2) => {
-        let p2 = raw(w2);
-        if (bg) p2 = bentAt(bg, p2);
-        p2 = edgeward(p2, mk);
-        return LM ? mp(p2) : p2;
-      };
+      const fIn = (reduced ? 1 : clamp9(t / 0.5, 0, 1)) * (o.vis ?? 1);
+      if (!(fIn > 0)) return null;
+      const mk = F2.marks || F2.open, bg = bendGrid(F2), k2 = F2.ppu, B2 = EDGE_BAND + EDGE_RAMP;
+      const base = (LM ? F2.toScreenRaw : F2.toScreen)([0, 0]);
       const [W4, H4] = F2.world, c0 = F2.toWorld([(F2.open.l + F2.open.r) / 2, (F2.open.t + F2.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
       for (const L2 of loops) {
         const sx = o0[0] - W4 * Math.round((L2[0][0] + o0[0] - c0[0]) / W4), sy = o0[1] - H4 * Math.round((L2[0][1] + o0[1] - c0[1]) / H4);
-        L2.forEach((w2, i) => {
-          const p2 = shown([w2[0] + sx, w2[1] + sy]);
-          if (i) P3.lineTo(p2[0], p2[1]);
-          else P3.moveTo(p2[0], p2[1]);
-          if (!top || p2[1] < top[1]) top = p2;
-        });
+        const bx = base[0] + sx * k2, by = base[1] + sy * k2;
+        let lx = 0, ly = 0, drawn = 0;
+        for (let i = 0; i < L2.length; i++) {
+          let x = bx + L2[i][0] * k2, y = by + L2[i][1] * k2;
+          if (bg) [x, y] = bentAt(bg, [x, y]);
+          if (x - mk.l < B2 || mk.r - x < B2 || y - mk.t < B2 || mk.b - y < B2) [x, y] = edgeward([x, y], mk);
+          if (LM) [x, y] = mp([x, y]);
+          if (drawn && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
+          if (drawn) P3.lineTo(x, y);
+          else P3.moveTo(x, y);
+          if (!top || y < top[1]) top = [x, y];
+          lx = x;
+          ly = y;
+          drawn++;
+        }
         P3.closePath();
-        n2 += L2.length;
+        n2 += drawn;
       }
-      const fIn = (reduced ? 1 : clamp9(t / 0.5, 0, 1)) * (o.vis ?? 1);
-      if (!(fIn > 0)) return null;
       if (o.fill) {
         g2.globalAlpha = a * fIn * o.fill[1];
         g2.fillStyle = o.fill[0];

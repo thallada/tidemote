@@ -912,24 +912,33 @@ export function createNoteView(g) {
     // (each loop moved, whole, by the world's size to lie on the side of its wrap the view is on: a shape found about
     // one side of the seam shows whole wherever the camera is)
     // (o.at: the loops are about an origin that rides with their cells, where it is now)
-    const mk = F.marks || F.open, raw = LM ? F.toScreenRaw : F.toScreen, bg = bendGrid(F);
-    // (each point bent by the water where it is, as each cell is, rather than all by the bend at the camera's point;
-    // in the loupe, carried out to the edge as the view has it, then magnified)
-    const shown = (w) => {
-      let p = raw(w);
-      if (bg) p = bentAt(bg, p);
-      p = edgeward(p, mk);
-      return LM ? mp(p) : p;
-    };
+    const fIn = (reduced ? 1 : clamp(t / 0.5, 0, 1)) * (o.vis ?? 1);
+    if (!(fIn > 0)) return null;
+    const mk = F.marks || F.open, bg = bendGrid(F), k = F.ppu, B = EDGE_BAND + EDGE_RAMP;
+    // (the view's mapping is a scale and a shift: taken from where the world's origin shows, so each point costs a
+    // multiply rather than a call; each point then bent by the water where it is, as each cell is, rather than all by
+    // the bend at the camera's point, and carried out to the screen's edge (edgeward) where near it; in the loupe,
+    // magnified after. A point within a pixel of the last one drawn is left out: a crowd's outlines hold tens of
+    // thousands of points, most of them closer than that from afar, and the path costs by its points)
+    const base = (LM ? F.toScreenRaw : F.toScreen)([0, 0]);
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
-      L.forEach((w, i) => { const p = shown([w[0] + sx, w[1] + sy]); if (i) P.lineTo(p[0], p[1]); else P.moveTo(p[0], p[1]); if (!top || p[1] < top[1]) top = p; });
+      const bx = base[0] + sx * k, by = base[1] + sy * k;
+      let lx = 0, ly = 0, drawn = 0;
+      for (let i = 0; i < L.length; i++) {
+        let x = bx + L[i][0] * k, y = by + L[i][1] * k;
+        if (bg) [x, y] = bentAt(bg, [x, y]);
+        if (x - mk.l < B || mk.r - x < B || y - mk.t < B || mk.b - y < B) [x, y] = edgeward([x, y], mk);
+        if (LM) [x, y] = mp([x, y]);
+        if (drawn && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
+        if (drawn) P.lineTo(x, y); else P.moveTo(x, y);
+        if (!top || y < top[1]) top = [x, y];
+        lx = x; ly = y; drawn++;
+      }
       P.closePath();
-      n += L.length;
+      n += drawn;
     }
-    const fIn = (reduced ? 1 : clamp(t / 0.5, 0, 1)) * (o.vis ?? 1);
-    if (!(fIn > 0)) return null;
     if (o.fill) { g.globalAlpha = a * fIn * o.fill[1]; g.fillStyle = o.fill[0]; g.fill(P, 'evenodd'); }
     if (o.hatch) {
       const o0 = F.toScreen([0, 0]);
