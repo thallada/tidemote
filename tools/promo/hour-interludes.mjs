@@ -24,7 +24,7 @@ import { cliArgs } from './paths.mjs';
 import { LISTEN_TYPES } from '../../src/shaders.js';
 
 const [cmd, DIR] = process.argv.slice(2);
-const v = { interludes: '', name: '', at: '', gains: '0.5', all: 0, lead: 180, fade: 0, floor: 0.25, card: '', cardlen: 8, ...cliArgs() };
+const v = { interludes: '', name: '', at: '', gains: '0.5', all: 0, lead: 180, share: 0.45, fade: 0, floor: 0.25, card: '', cardlen: 8, ...cliArgs() };
 if (!['plan', 'clip', 'full'].includes(cmd) || !DIR) { console.error('usage: hour-interludes.mjs plan|clip|full DIR --interludes DIR2 [...]'); process.exit(2); }
 const P = (...a) => winPath(path.posix.join(...a));
 // the world's music eases under an interlude over [seconds before, seconds after] its start, and back over [before, after]
@@ -117,18 +117,22 @@ const peakOf = (m) => (m.secTimes?.find((x) => PEAK.includes(x.name)) || m.secTi
 const mmss = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}m${String(Math.round(t % 60)).padStart(2, '0')}s`;
 
 if (cmd === 'plan') {
-  const sec = readings(), T = sec.length, STEP = 5, LEAD = +(v.lead ?? 180);
+  const sec = readings(), T = sec.length, STEP = 5, LEAD = +(v.lead ?? 180), FADE = 40; // (none over the ending's fade, nor just before it)
   const byName = Object.fromEntries(manifest.map((m) => [m.name, m]));
   const events = screenEvents(sec);
   // how well a key moment of the music meets something on screen: the strongest event within a few seconds of it
   const meet = (t) => { let b = 0; for (const [e, w] of events) { const d = Math.abs(e - t); if (d < 8) b = Math.max(b, w * Math.exp(-((d / 3) ** 2))); } return b; };
   const names = Object.keys(MOOD).filter((n) => byName[n]);
+  // the choreographed interludes the take was filmed to (hour.mjs --plan: DIR/choreo.json) are fixed where they are: no
+  // other starts within LEAD after one ends, or ends within LEAD before one starts
+  const fixed = fs.existsSync(P(DIR, 'choreo.json')) ? JSON.parse(fs.readFileSync(P(DIR, 'choreo.json'), 'utf8')).slots.map((s) => ({ name: s.name, start: s.T0, end: s.T0 + s.total })) : [];
+  const clear = (t, L) => fixed.every((f) => t + L + LEAD <= f.start || t >= f.end + LEAD);
   const info = {};
   for (const n of names) {
     const m = byName[n], L = m.total, pk = peakOf(m), sum = moodSums(sec, n), lastSec = m.secTimes?.at(-1)?.t ?? L - 20;
     const nextSec = m.secTimes?.find((x) => x.t > pk)?.t ?? pk + 30;
     const at = (t) => {
-      if (t + L > T) return null;
+      if (t + L > T - FADE || !clear(t, L)) return null;
       // the mood over the whole track, and over its crescendo (to the section after) twice as much
       const mood = (sum(t, t + L) + 2 * sum(t + pk, t + nextSec)) / 3;
       // its start, its crescendo and its last section each on a change on screen
@@ -142,8 +146,10 @@ if (cmd === 'plan') {
   }
   // those whose mood comes somewhere (a fifth of the track in it at least), as many as fit with LEAD seconds of the
   // world's own music before each
+  // (and, with the fixed ones, never more than --share of the take, so most of it is the world's own music)
+  const fixedL = fixed.reduce((a, f) => a + f.end - f.start, 0), room = T - fixed.reduce((a, f) => a + f.end - f.start + LEAD, 0);
   let chosen = names.filter((n) => info[n].best >= 0.2).sort((a, b) => info[b].best - info[a].best);
-  while (chosen.length && chosen.reduce((a, n) => a + info[n].L + LEAD, 0) > T) chosen.pop();
+  while (chosen.length && (chosen.reduce((a, n) => a + info[n].L + LEAD, 0) > room || chosen.reduce((a, n) => a + info[n].L, fixedL) > +v.share * T)) chosen.pop();
   const n = chosen.length;
   // about evenly: the i-th wants its middle near the i-th of n even places after the first LEAD seconds, gently
   const span = T - LEAD, ideal = (i) => LEAD + span * (i + 0.5) / n, even = (i, t, L) => 0.3 * ((t + L / 2 - ideal(i)) / (span / n)) ** 2;
@@ -186,10 +192,13 @@ if (cmd === 'plan') {
       meets: { start: near(start + 2), crescendo: near(start + I.pk), end: near(start + (byName[name].secTimes?.at(-1)?.t ?? I.L - 20)) },
       era: sec[start]?.era, caption: sec[Math.min(T - 1, Math.round(start + I.pk))]?.cap };
   }) : [];
+  // the fixed ones go in the plan too (the mix ducks the world under them alike), in time order with the rest
+  for (const f of fixed) plan.push({ name: f.name, start: f.start, end: +f.end.toFixed(2), at: mmss(f.start), fixed: true });
+  plan.sort((a, b) => a.start - b.start);
   const left = names.filter((nm) => !chosen.includes(nm)).map((nm) => ({ name: nm, bestMood: +info[nm].best.toFixed(2) }));
   fs.writeFileSync(P(DIR, 'interludes-plan.json'), JSON.stringify({ take: T, lead: LEAD, plan, left }, null, 2));
   let prevEnd = 0;
-  for (const p of plan) { console.log(`${p.at}  ${p.name.padEnd(16)} crescendo ${p.crescendo}  mood ${p.mood} sync ${p.sync} (on screen: start ${p.meets.start}, crescendo ${p.meets.crescendo}, end ${p.meets.end}); ${Math.round(p.start - prevEnd)} s of the world before | ${p.era || ''} | ${p.caption || ''}`); prevEnd = p.end; }
+  for (const p of plan) { if (p.fixed) { console.log(`${p.at}  ${p.name.padEnd(16)} (choreographed, fixed); ${Math.round(p.start - prevEnd)} s of the world before`); prevEnd = p.end; continue; } console.log(`${p.at}  ${p.name.padEnd(16)} crescendo ${p.crescendo}  mood ${p.mood} sync ${p.sync} (on screen: start ${p.meets.start}, crescendo ${p.meets.crescendo}, end ${p.meets.end}); ${Math.round(p.start - prevEnd)} s of the world before | ${p.era || ''} | ${p.caption || ''}`); prevEnd = p.end; }
   for (const l of left) console.log(`(not placed: ${l.name}, its mood at most ${l.bestMood})`);
 }
 

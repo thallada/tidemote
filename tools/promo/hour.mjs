@@ -19,15 +19,21 @@
 //   --corners 0          without the annotations' corner brackets
 //   --shadow 0           the corner title bare as film.js draws it (by default here a soft dark backing and a shadow, so it
 //                        reads over bright scenes)
+//   --plan choreo.json   choreographed interludes (tools/promo/choreo.mjs): each slot's track (TIMESHEETS.md) run at its
+//                        fixed film time: the speed on its cues, the annotations faded out and back, a speed badge
+//                        under the title, the camera taken and handed back; choreo.json (T0s and cues) and each change
+//                        logged to timeline.jsonl. --closew / --midw: the close and mid view widths (world units)
+//   --scale 2            the film's pixels to the 1920×1080 page's (2: 4K; 1: 1080p, for a quick test)
 //   --preview 1          stills only: the warm-up's first moments filmed, then (no film) the world run on to an auto
 //                        camera scene with notes up, a still of it (a layout check on a machine without a GPU)
 import fs from 'node:fs';
 import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
+import { loadPlan, pageChoreo } from './choreo.mjs';
 
-const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, qp: 16, mature: 0, ...cliArgs() };
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, qp: 16, mature: 0, plan: '', lead: 180, closew: 0, midw: 0, scale: 2, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
-const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: 2, notes: 1, mature: 0, world: { hour: true }, sndAll: true });
+const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: +v.scale, notes: 1, mature: 0, world: { hour: true }, sndAll: true });
 const { page, T } = P;
 const log = (...a) => console.log(`[hour ${new Date().toISOString().slice(11, 19)}]`, ...a);
 
@@ -49,7 +55,10 @@ await T(([corners, shadow]) => {
   // (film.js: 500 15px Saira at 1080 lines, right-aligned 24 px in, its baseline 34 px down, 60% of the page's ink)
   window.__drawTitle = () => {
     const words = document.querySelector('#rail .brand span')?.textContent ? `TIDEMOTE · ${document.getElementById('epoch').textContent} · ${document.getElementById('era').textContent}` : '';
-    if (words === last) return; last = words;
+    // (a choreographed interlude's speed badge under it: its words and their fade, see choreo.mjs)
+    const badge = globalThis.__choreo?.badge || [];
+    const key = words + JSON.stringify(badge.map(([b, a]) => [b, Math.round(a * 100)]));
+    if (key === last) return; last = key;
     const s = cv.height / 1080;
     c.clearRect(0, 0, cv.width, cv.height);
     c.font = `500 ${Math.round(15 * s)}px Saira, system-ui, sans-serif`;
@@ -65,6 +74,20 @@ await T(([corners, shadow]) => {
     }
     c.fillText(words, x, y);
     c.shadowColor = 'transparent';
+    // the speed badge: the title's type a size smaller, on the same soft backing, right under its right end
+    for (const [b, a] of badge) {
+      c.save(); c.globalAlpha = a;
+      c.font = `500 ${Math.round(13 * s)}px Saira, system-ui, sans-serif`; c.textAlign = 'right';
+      const bw = c.measureText(b).width, by = y + 21 * s;
+      if (shadow) {
+        const l = x - bw - 16 * s, r = x + 12 * s, gr = c.createLinearGradient(l, 0, r, 0);
+        gr.addColorStop(0, 'rgba(4,7,8,0)'); gr.addColorStop(0.25, 'rgba(4,7,8,0.5)'); gr.addColorStop(0.9, 'rgba(4,7,8,0.5)'); gr.addColorStop(1, 'rgba(4,7,8,0)');
+        c.filter = `blur(${6 * s}px)`; c.fillStyle = gr; c.fillRect(l, by - 15 * s, r - l, 21 * s); c.filter = 'none';
+        c.fillStyle = 'rgba(226,241,240,0.82)'; c.shadowColor = 'rgba(0,0,0,0.85)'; c.shadowBlur = 5 * s; c.shadowOffsetY = 1 * s;
+      } else c.fillStyle = 'rgba(226,241,240,0.6)';
+      c.fillText(b, x, by);
+      c.restore();
+    }
     // the annotations keep clear of it (css px)
     const k = cv.width / innerWidth;
     globalThis.__noteAvoid = [{ l: (x - tw) / k - 16, t: 0, r: innerWidth, b: (y + 12 * s) / k }];
@@ -103,7 +126,7 @@ await P.freeze();
 // world's music and its era, as a new world's page sends it) is the first of them
 const t0Page = await T(() => performance.now());
 await T(() => { const T = globalThis.__tidemote, c = T.climate(); globalThis.__snd.length = 0; T.sound.reset(c.music, c.name); });
-fs.writeFileSync(winPath(`${out}/film.json`), JSON.stringify({ t0: t0Page, fps: 60, w: W * 2, h: H * 2, seg: +v.seg, music: await T(() => globalThis.__tidemote.climate().music), climate: await T(() => globalThis.__tidemote.climate().name) }));
+fs.writeFileSync(winPath(`${out}/film.json`), JSON.stringify({ t0: t0Page, fps: 60, w: W * +v.scale, h: H * +v.scale, seg: +v.seg, music: await T(() => globalThis.__tidemote.climate().music), climate: await T(() => globalThis.__tidemote.climate().name) }));
 // --capture encode: the page composes and encodes each frame itself; ffmpeg only wraps the stream
 let codec = null;
 if (v.capture === 'encode') {
@@ -190,8 +213,11 @@ if (v.capture === 'encode') {
       S.enc.encode(vf, { keyFrame: k % segN === 0 || k % 120 === 0, ...(qp > 0 ? { [pick[2]]: { quantizer: qp } } : {}) }); vf.close(); S.n++;
     };
     // frame k: composed while the world's canvas is current (a display tap runs in the frame that draws it)
+    // (and frame k's choreography first: its speed, fades and camera, see choreo.mjs; what changed is returned)
     window.__capArm = (k) => {
-      T.display.onFrame(() => { window.__drawTitle(); comp.draw(ctx, W, H, { title: (c) => c.drawImage(title, 0, 0, W, H) }); S.drawn = k; });
+      const ev = window.__choreoStep ? window.__choreoStep(k) : [];
+      T.display.onFrame(() => { window.__drawTitle(); comp.draw(ctx, W, H, { title: (c) => c.drawImage(title, 0, 0, W, H), overlayAlpha: globalThis.__choreo?.alpha ?? 1 }); S.drawn = k; });
+      return ev;
     };
     // The caption: its plate and words as Chrome draws them, captured alone (everything else hidden, the page see-through:
     // a PNG with alpha) once each time its words or place change (__capPrep, then the screenshot, then __capTake), and laid
@@ -231,9 +257,10 @@ if (v.capture === 'encode') {
         }
         C.t = Math.min(48, C.t + 1);
         C.p = C.from + ((C.on ? 1 : 0) - C.from) * ease(C.t / 48);
-        if (C.bmp && C.p > 0.002) {
+        const pa = C.p * (globalThis.__choreo?.alpha ?? 1);
+        if (C.bmp && pa > 0.002) {
           const d = DPR;
-          ctx.globalAlpha = C.p;
+          ctx.globalAlpha = pa;
           ctx.drawImage(C.bmp, Math.round(C.rect.x * d), Math.round(C.rect.y * d + 6 * (1 - C.p) * d));
           ctx.globalAlpha = 1;
         }
@@ -248,6 +275,13 @@ if (v.capture === 'encode') {
   }, [+v.mbps, segN, +v.qp]);
   if (!codec) throw new Error('this browser offers no 4K HEVC or H.264 encoder (try --capture screenshot)');
   log(`capture: composed and encoded in the page (${codec}, ${+v.qp > 0 ? `quantizer ${v.qp}` : `${v.mbps} Mb/s`})`);
+}
+// --plan: the choreographed interludes, set up in the page (choreo.mjs); their times and cues kept beside the film
+if (v.plan) {
+  const slots = loadPlan(winPath(v.plan), { minutes: +v.minutes, lead: +v.lead, warmFilm: WARM_UNTIL / +v.warm });
+  const info = await T(pageChoreo, { slots, closeW: +v.closew || null, midW: +v.midw || null });
+  fs.writeFileSync(winPath(`${out}/choreo.json`), JSON.stringify({ slots: slots.map((s) => ({ name: s.name, T0: s.T0, total: s.sheet.total, cues: s.sheet.cues.map((c) => ({ bar: c.bar, speed: c.speed, zoom: c.zoom, annotations: c.annotations, tStart: c.tStart, tEnd: c.tEnd, film: +(s.T0 + c.tStart).toFixed(3) })) })) }, null, 1));
+  log(`choreography: ${info.map((s) => `${s.name} (${s.kind}) at ${s.T0} s, ${s.total} s`).join('; ')}`);
 }
 let seg = null, segI = 0, t0 = Date.now();
 // the page must stay the one the world was grown in: a reload or a crash starts a new world, so the take stops, saying so
@@ -283,7 +317,10 @@ for (let f = 0; f < total; f++) {
   const sim = await P.simTime();
   if (speedFor(sim) !== speed) { speed = speedFor(sim); await P.setSpeed(speed); log(`speed ×${speed} at sim ${sim.toFixed(1)} s`); }
   t = lap('sim', t);
-  if (codec) await T((k) => window.__capArm(k), f);
+  if (codec) {
+    const ev = await T((k) => window.__capArm(k), f);
+    for (const e of ev) { fs.appendFileSync(winPath(`${out}/timeline.jsonl`), JSON.stringify({ t: +(f / 60).toFixed(4), frame: f, choreo: e }) + '\n'); log(`frame ${f}: ${JSON.stringify(e)}`); }
+  }
   await P.step();
   t = performance.now();
   if (!codec) await T(() => window.__drawTitle());
@@ -323,7 +360,10 @@ for (let f = 0; f < total; f++) {
   }
   if (f % 600 === 599) {
     const el = (Date.now() - t0) / 1000;
-    log(`${((f + 1) / 60 / 60).toFixed(2)} min filmed, sim ${sim.toFixed(0)} s, ${(el / (f + 1) * 1000).toFixed(0)} ms/frame, ~${((total - f) * el / (f + 1) / 3600).toFixed(1)} h left`);
+    // (the last ten seconds' own pace too, and what the page draws with: its render scale, the particles, the speed)
+    const win = ((el - (globalThis.__lastEl ?? 0)) / 600 * 1000).toFixed(0); globalThis.__lastEl = el;
+    const q = await T(() => { const T = globalThis.__tidemote; return `scale ${T.renderScale()} · n ${T.eng.count} · speed ${T.state.speed}`; }).catch(() => '?');
+    log(`${((f + 1) / 60 / 60).toFixed(2)} min filmed, sim ${sim.toFixed(0)} s, ${(el / (f + 1) * 1000).toFixed(0)} ms/frame (last 10 s ${win}), ~${((total - f) * el / (f + 1) / 3600).toFixed(1)} h left · ${q}`);
     const a = (x) => (x / 600).toFixed(1), pr = P.prof;
     log(`  per frame: sim ${a(tm.sim)} · clock ${a(pr.clock)} · frame ${a(pr.frame)} · gpu ${a(pr.gpu)} · title ${a(tm.title)} · screenshot ${a(tm.shot)} · write ${a(tm.write)} ms · ${(tm.bytes / 600 / 1e6).toFixed(2)} MB`);
     for (const k of Object.keys(tm)) tm[k] = 0; for (const k of Object.keys(pr)) pr[k] = 0;
