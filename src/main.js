@@ -6530,10 +6530,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const [W, H] = eng.grid, g = kind >= FIRST_LIFE ? genomeFor(kind) : null;
     const dts = clamp((viewSimTime || eng.simTime) - s.t, -0.5, carryMax());
     let fx = 0, fy = 0;
-    if (g && s.spread?.length) {
-      for (const [dx, dy] of s.spread) { const f = flowAt(s.x + dx, s.y + dy, eng.simTime, eng.waves); fx += f[0]; fy += f[1]; }
-      fx /= s.spread.length; fy /= s.spread.length;
-    } else if (g) [fx, fy] = flowAt(s.x, s.y, eng.simTime, eng.waves);
+    if (g) {
+      const at = s.spread?.length ? s.spread : [[0, 0]];
+      for (const [dx, dy] of at) { const f = flowAt(s.x + dx, s.y + dy, eng.simTime, eng.waves); fx += f[0] / at.length; fy += f[1] / at.length; }
+    }
     const a = g ? g.advect : 0;
     const x = s.x + (s.vx + fx * a) * dts, y = s.y + (s.vy + fy * a) * dts;
     if (raw) return [((x % W) + W) % W, ((y % H) + H) % H];

@@ -843,9 +843,7 @@ export function createNoteView(g) {
     if (d >= EDGE_BAND) return -EDGE_OUT + ((d - EDGE_BAND) * (EDGE_BAND + EDGE_RAMP + EDGE_OUT)) / EDGE_RAMP;
     return -EDGE_OUT - (EDGE_BAND - d);
   }
-  function edgeward(p, mk) {
-    if (!mk) return p;
-    let [x, y] = p;
+  function edgeward([x, y], mk) {
     const mx = (mk.l + mk.r) / 2, my = (mk.t + mk.b) / 2;
     x = x < mx ? mk.l + edgeOut(x - mk.l) : mk.r - edgeOut(mk.r - x);
     y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
@@ -1729,7 +1727,7 @@ export function createNoteView(g) {
 
   /**
    * Draws the notes and the devices around them. F: { now (s), dt (s), ppu (CSS px a world unit), world [W, H], notes,
-   * model, species(slot), project(sample, kind) -> [sx, sy] | null, radius(kind) css px, open {l, t, r, b} (the world
+   * model, species(slot), project(sample, kind, raw) -> [sx, sy] (raw: the world point, unbent) | null, bend(x, y) -> the water's bend there (css px), radius(kind) css px, open {l, t, r, b} (the world
    * clear of the panels), marks {l, t, r, b} (where marks may be drawn; open if none), avoid [rects], mode (the frame's tag), pool (°C), phone, roster (bool), cap (census glyphs a
    * note) }. Returns the rects it took (for the page's own labels).
    */
