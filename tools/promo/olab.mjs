@@ -14,7 +14,21 @@ import { LIB } from './paths.mjs';
 export { aim } from '../pagelab.mjs';
 export { cliArgs } from './paths.mjs';
 // WSL paths for the ffmpeg run in WSL, Windows paths for this (Windows) Node
-export const winPath = (p) => (process.platform === 'win32' ? String(p).replace(/^\/mnt\/([a-z])\//, (_, d) => `${d.toUpperCase()}:/`) : p);
+/** ffmpeg as this machine runs it: in WSL from Windows Node, else here. */
+// (on Windows, OLAB_FFMPEG names a Windows ffmpeg.exe to run instead of WSL's: it writes D: itself, where WSL's ffmpeg ran
+// out of memory on large files; absolute paths in its arguments are given as winPath has them)
+export const ffmpeg = (args, opts) => (process.platform !== 'win32' ? spawn('ffmpeg', args, opts)
+  : process.env.OLAB_FFMPEG ? spawn(process.env.OLAB_FFMPEG, args.map((a) => (typeof a === 'string' && a.startsWith('/') ? winPath(a) : a)), opts)
+  : spawn('wsl.exe', ['-e', 'ffmpeg', ...args], opts));
+// (a path on WSL's own disk, /home/..., through the distro's share: OLAB_WSL_DISTRO, Ubuntu by default; writing big films
+// to its own disk spares WSL's link to the Windows drives, where ffmpeg ran out of memory finishing large files)
+export const winPath = (p) => {
+  if (process.platform !== 'win32') return p;
+  const s = String(p);
+  if (/^\/mnt\/[a-z]\//.test(s)) return s.replace(/^\/mnt\/([a-z])\//, (_, d) => `${d.toUpperCase()}:/`);
+  if (s.startsWith('/')) return `\\\\wsl.localhost\\${process.env.OLAB_WSL_DISTRO || 'Ubuntu'}${s.replace(/\//g, '\\')}`;
+  return s;
+};
 export const MEDIA = LIB;
 export const S = (s) => Math.round(s * 60);
 export const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
@@ -29,14 +43,20 @@ function buildOf(html) {
   return main === 'main' ? `main ${sha}` : `unmerged ${sha || '?'}`;
 }
 
-export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = '{}', n = 0, mature = 300, out = MEDIA + '/o1', ui = false, scale = 2, crf = 10, vw = 1920, vh = 1080, track = [], hevc = false, world = {} }) {
+export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = '{}', n = 0, mature = 300, out = MEDIA + '/o1', ui = false, scale = 2, crf = 10, vw = 1920, vh = 1080, track = [], hevc = false, world = {}, sndAll = false }) {
   fs.mkdirSync(winPath(out), { recursive: true });
   const file = path.resolve(html);
   const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); fs.createReadStream(file).pipe(res); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   // (installed Chrome, headless: Playwright's Chromium lacks H.264)
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(process.env.TEMP || os.tmpdir(), 'off-')), {
-    ...launchOptions({ args: ['--no-first-run', '--autoplay-policy=no-user-gesture-required'], vk: false, headless: true }),
+    // (on Linux: OLAB_CHROME, an installed Chrome; with TIDEMOTE_VK=1 Playwright's Chromium on the GPU through Vulkan;
+    // OLAB_SOFT=1 SwiftShader shown in an X server (xvfb-run): headless, its swap chain loses the page's GPU instance at
+    // the first frame (docs/release.md, Launch check); a frame takes seconds, for stills only)
+    ...launchOptions({ args: ['--no-first-run', '--autoplay-policy=no-user-gesture-required', ...(process.platform === 'linux' ? ['--enable-unsafe-webgpu'] : []),
+      ...(process.env.OLAB_SOFT ? ['--disable-gpu-watchdog', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'] : [])],
+    vk: process.platform === 'linux' ? undefined : false, headless: !process.env.OLAB_SOFT,
+      executablePath: process.platform === 'linux' && !process.env.TIDEMOTE_VK ? process.env.OLAB_CHROME || '/usr/bin/google-chrome' : null }),
     viewport: { width: +vw, height: +vh }, deviceScaleFactor: +scale });
   const page = ctx.pages()[0];
   page.setDefaultTimeout(0);
@@ -74,6 +94,7 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     };
     window.__release = () => { window.__own = false; for (const cb of q.splice(0)) orig(cb); for (const a of document.getAnimations()) if (a.__vt0 != null) { a.__vt0 = null; a.play(); } };
   });
+  if (sndAll) await page.addInitScript(() => { globalThis.__sndAll = true; });
   await page.addInitScript((view) => {
     if (!sessionStorage.getItem('tm-init')) {
       sessionStorage.setItem('tm-init', '1');
@@ -83,11 +104,13 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     globalThis.__snd = [];
     const post = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function (m, tr) {
-      if (m && (m.type === 'listen' || m.type === 'slots' || m.type === 'world')) {
+      // (sndAll: every message the soundtrack's audio thread is sent (reset, era, warm, hand...), to render it whole offline:
+      // tools/promo/hour-sound.mjs)
+      if (m && typeof m.type === 'string' && (globalThis.__sndAll || m.type === 'listen' || m.type === 'slots' || m.type === 'world')) {
         const c = { ...m }; if (c.ev) c.ev = Array.from(c.ev, (x) => Math.round(x * 1e4) / 1e4);
         if (c.slots) c.slots = c.slots.map((s) => ({ ...s }));
         globalThis.__snd.push({ wall: performance.now(), sim: globalThis.__tidemote?.eng.simTime ?? 0, msg: c });
-        if (globalThis.__snd.length > 20000) globalThis.__snd.splice(0, 10000);
+        if (!globalThis.__sndAll && globalThis.__snd.length > 20000) globalThis.__snd.splice(0, 10000);
       }
       return post.call(this, m, tr);
     };
@@ -138,10 +161,16 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
   // every await bounded: a stage that hangs is named, and the frame goes on without it
   const within = (p, s, what) => { let tm; const at = fn; return Promise.race([p, new Promise((r) => { tm = setTimeout(() => { console.log(`[watchdog] ${what} took over ${s} s (frame ${at})`); r('timeout'); }, s * 1000); })]).finally(() => clearTimeout(tm)); };
   let fn0 = 0;
+  // where a step's time goes (ms, summed since the last reset): the fake clock's timers, the frame itself (rAF: steps
+  // and drawing submitted), the GPU finishing it
+  const prof = { clock: 0, frame: 0, gpu: 0 };
+  const lap = (k, t) => { const n = performance.now(); prof[k] += n - t; return n; };
   const step = async () => {
+    let t = performance.now();
     fn++; const k = fn - fn0, exact = tBase + (k * 1000) / 60, d = Math.round(exact) - Math.round(tBase + ((k - 1) * 1000) / 60);
     // timers move on with the (whole millisecond) clock; then exactly one frame, at the exact time
     await within(page.clock.runFor(d), 20, 'clock');
+    t = lap('clock', t);
     // offline every frame is drawn in full, as if the GPU kept up: the page's real-time adaptation (perf.slow: every
     // 2nd-4th frame at 4K), fast speeds' step budget (from measured GPU time) and their drawing the world only every
     // few frames are held off
@@ -158,7 +187,9 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
       return [...c, ran, rects];
     }, [exact, track]);
     camLog.push(cam);
-    await within(T(() => Promise.race([globalThis.__tidemote.eng.device.queue.onSubmittedWorkDone(), new Promise((r) => setTimeout(r, 5000))])), 20, 'gpu');
+    t = lap('frame', t);
+    await within(T(() => Promise.race([globalThis.__tidemote.eng.device.queue.onSubmittedWorkDone().catch(() => {}), new Promise((r) => setTimeout(r, 5000))])), 20, 'gpu');
+    lap('gpu', t);
   };
   const cdp = await ctx.newCDPSession(page);
   const stats = () => T(() => { const T = globalThis.__tidemote; return { count: T.eng.count, scale: T.renderScale(), sim: +T.eng.simTime.toFixed(2) }; });
@@ -183,7 +214,7 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
     await T(() => { globalThis.__snd.length = 0; });
     camLog.length = 0;
     const t0 = await T(() => performance.now()), sim0 = await simTime(), s0 = await stats(), wallStart = Date.now();
-    const enc = spawn('wsl.exe', ['-e', 'ffmpeg', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-', ...(hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '12'] : ['-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf)]),
+    const enc = ffmpeg(['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '60', '-i', '-', ...(hevc ? ['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-rc', 'constqp', '-qp', '12'] : ['-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf)]),
       '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', `${out}/${name}.mp4`], { stdio: ['pipe', 'inherit', 'inherit'] });
     for (let f = 0; f < frames; f++) {
       if (each) await each(f);
@@ -271,5 +302,5 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
   /** The pointer moved eased from `from` to `to` over frames f0 to f0 + n (a shot's actions), or along points `pts`. */
   const glide = (f0, n, from, to) => Array.from({ length: n }, (_, i) => { const e = ease((i + 1) / n); return [f0 + i, () => page.mouse.move(from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e)]; });
   const stroke = (f0, n, pts) => { const seg = n / (pts.length - 1), out = []; for (let k = 0; k + 1 < pts.length; k++) out.push(...glide(Math.round(f0 + k * seg), Math.round(seg), pts[k], pts[k + 1])); return out; };
-  return { ctx, page, T, simTime, setSpeed, evalCode, wait, natural, freeze, step, shot, spots, rate, bestSpots, cellsInView, esc, lab, calm, glide, stroke, close: async () => { await ctx.close(); server.close(); } };
+  return { ctx, page, T, prof, simTime, setSpeed, evalCode, wait, natural, freeze, step, shot, spots, rate, bestSpots, cellsInView, esc, lab, calm, glide, stroke, close: async () => { await ctx.close(); server.close(); } };
 }

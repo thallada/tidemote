@@ -710,14 +710,32 @@ export function createNoteView(g) {
   // whole beyond the edge before the view is panned to it, rather than cut along where the view was at the last look.
   // What is read from the view's cells (a range, the barren, the dead) only from the squares in view (sqIn). Squares
   // left out count as outside, a finite way below the level: an edge between them and one inside falls halfway, as
-  // any other, never along a row of square middles.)
-  function gridLoops(field, grid, level, valid = null) {
-    const f = new Float32Array(NOTE_TG * NOTE_TG);
+  // any other, never along a row of square middles.
+  // reach: the squares in view carried a square further out (each square just past them, in the grid or a ring about
+  // it, taking the value of the one inward of it), so a shape that meets the view's edge runs on past the screen and
+  // closes out of sight, rather than ending in a cut a little short of the edge. The squares in view overlap the
+  // watched stretch, itself 40 px past the screen, so the square past them lies wholly beyond it.)
+  function gridLoops(field, grid, level, valid = null, reach = false) {
+    const T = NOTE_TG, R = reach ? 1 : 0, N = T + 2 * R;
+    const f = new Float32Array(N * N);
     let span = 0;
-    for (let k = 0; k < f.length; k++) span = Math.max(span, Math.abs(field[k] - level));
-    for (let k = 0; k < f.length; k++) f[k] = valid && !valid[k] ? level - Math.max(span, 1e-3) : field[k];
+    for (let k = 0; k < T * T; k++) span = Math.max(span, Math.abs(field[k] - level));
+    const low = level - Math.max(span, 1e-3);
+    const ok = (i, j) => i >= 0 && j >= 0 && i < T && j < T && (!valid || valid[j * T + i]);
+    for (let j = -R; j < T + R; j++) for (let i = -R; i < T + R; i++) {
+      let x = low;
+      if (ok(i, j)) x = field[j * T + i];
+      else if (reach) {
+        // (from the square straight inward; at a corner of the view, where none is, from the one inward on the diagonal)
+        let m = -Infinity;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok(i + a, j + b)) m = Math.max(m, field[(j + b) * T + i + a]);
+        if (m === -Infinity) for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (ok(i + a, j + b)) m = Math.max(m, field[(j + b) * T + i + a]);
+        if (m > -Infinity) x = m;
+      }
+      f[(j + R) * N + i + R] = x;
+    }
     const [ox, oy, s2] = grid;
-    return contours(f, NOTE_TG, NOTE_TG, level).map((L) => smooth(L, 3).map(([x, y]) => [ox + (x + 0.5) * s2, oy + (y + 0.5) * s2]));
+    return contours(f, N, N, level).map((L) => smooth(L, 3).map(([x, y]) => [ox + (x - R + 0.5) * s2, oy + (y - R + 0.5) * s2]));
   }
   // From points (a crowd): each spreads a soft bump of radius R about it on a lattice fixed in the world (a third of R a
   // side); where they sum past half a bump's top is inside. The field is carried from look to look in `st` and eased,
@@ -1451,7 +1469,7 @@ export function createNoteView(g) {
       for (const x of parts) P.keys.push({ glyph: 'ring', text: tr('notes.key.range', 'RANGE OF {name}', { name: nm(x.kind) }), tone: INK });
     } else if (d.type === 'barren') {
       // barren water: where no cell lives in view, and what it lacks
-      if (S.emptyOf !== d.field) { S.emptyOf = d.field; S.loops = gridLoops(d.field.map((x) => -x), d.grid, -d.level, M.view.sqIn); }
+      if (S.emptyOf !== d.field) { S.emptyOf = d.field; S.loops = gridLoops(d.field.map((x) => -x), d.grid, -d.level, M.view.sqIn, true); }
       const loops = S.loops;
       if (!loops.length) return null;
       P.draws.push((t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 }));
@@ -1466,7 +1484,7 @@ export function createNoteView(g) {
       P.keys.push({ glyph: 'ring', text: tr('notes.key.no-life', 'NO LIFE HERE'), tone: INK3 });
     } else if (d.type === 'deaths') {
       // a killing ground: where most died lately, and of what
-      if (S.deadOf !== d.field) { S.deadOf = d.field; S.loops = gridLoops(d.field, d.grid, d.level, M.view.sqIn); }
+      if (S.deadOf !== d.field) { S.deadOf = d.field; S.loops = gridLoops(d.field, d.grid, d.level, M.view.sqIn, true); }
       const loops = S.loops;
       if (!loops.length) return null;
       P.tone = HOT;
@@ -1678,7 +1696,7 @@ export function createNoteView(g) {
   /**
    * Draws the notes and the devices around them. F: { now (s), dt (s), ppu (CSS px a world unit), world [W, H], notes,
    * model, species(slot), project(sample, kind) -> [sx, sy] | null, radius(kind) css px, open {l, t, r, b} (the world
-   * clear of the panels), avoid [rects], mode (the frame's tag), pool (°C), phone, roster (bool), cap (census glyphs a
+   * clear of the panels), marks {l, t, r, b} (where marks may be drawn; open if none), avoid [rects], mode (the frame's tag), pool (°C), phone, roster (bool), cap (census glyphs a
    * note) }. Returns the rects it took (for the page's own labels).
    */
   function draw(F) {
@@ -1771,7 +1789,8 @@ export function createNoteView(g) {
     if (F.lens) { const { x, y, r } = F.lens; g.beginPath(); g.rect(-1e4, -1e4, 2e4, 2e4); g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); g.clip('evenodd'); }
     g.save();
     g.beginPath();
-    g.rect(F.open.l, F.open.t, F.open.r - F.open.l, F.open.b - F.open.t);
+    const mk = F.marks || F.open;
+    g.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
     for (const b of panels) { g.moveTo(b.l, b.t); g.lineTo(b.l, b.b); g.lineTo(b.r, b.b); g.lineTo(b.r, b.t); g.closePath(); }
     g.clip('evenodd');
     const allPts = [];
@@ -1810,7 +1829,8 @@ export function createNoteView(g) {
     const T2 = performance.now();
     // the frame's devices: its corners, its mode, the species in view, the water's gauge, the key
     owner = 'frame';
-    corners(F.open);
+    // (globalThis.__noteCorners === false: a tool's film without them, tools/promo/hour.mjs --corners 0)
+    if (globalThis.__noteCorners !== false) corners(F.open);
     // (the mode gives way to the page's own text, as the roster does)
     if (modeAt) {
       const w = width('head', F.mode) + 14, mb = { l: modeAt[0] - w / 2, t: modeAt[1] - 11, r: modeAt[0] + w / 2, b: modeAt[1] + 5 };

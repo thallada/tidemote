@@ -1,6 +1,6 @@
 // Renderer for Tidemote's ambient & choreographed Interlude Songs (for long-form ambient videos).
 // Usage:
-//   node tools/promo/interludes/render.mjs [--only epoch_gyre,tectonic_pulse] [--out /mnt/d/tidemote-promo/interludes]
+//   node tools/promo/interludes/render.mjs [--only epoch_gyre,tectonic_pulse] [--out /mnt/d/tidemote-promo/interludes] [--fmt flac]
 //   node tools/promo/interludes/render.mjs --timesheets [--out ...]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,7 +81,7 @@ export function buildTimesheet(song, barTimes = computeBarTimes(song)) {
   };
 }
 
-export function renderInterlude(name, outDir, targetLufs = -16) {
+export function renderInterlude(name, outDir, targetLufs = -16, fmt = 'mp3') {
   const song = INTERLUDES[name](d2m);
   const seed = song.seed ?? 101;
   const eng = new SongEngine(SR, { seed });
@@ -97,9 +97,10 @@ export function renderInterlude(name, outDir, targetLufs = -16) {
   for (let i = 0; i < fadeOutS && i < nTot; i++) { const k = nTot - 1 - i, g = (i / fadeOutS) ** 2; L[k] *= g; R[k] *= g; }
 
   fs.mkdirSync(outDir, { recursive: true });
-  const raw = path.join(outDir, `${name}.raw.wav`), mp3 = path.join(outDir, `${name}.mp3`);
+  // (flac: lossless, for a master; mp3 by default)
+  const raw = path.join(outDir, `${name}.raw.wav`), mp3 = path.join(outDir, `${name}.${fmt}`);
   writeFloatWav(raw, L, R);
-  const I = masterToLufs(raw, mp3, targetLufs, ['-b:a', '256k']);
+  const I = masterToLufs(raw, mp3, targetLufs, fmt === 'flac' ? ['-c:a', 'flac'] : ['-b:a', '256k']);
   fs.unlinkSync(raw);
   const barTimes = [...cond.barTimes, song.lead + song.length()];
   const secTimes = song.sections.map((s) => ({ name: s.name, t: +(cond.barTimes[s.bar] ?? 0).toFixed(1), bpm: s.b0 === s.b1 ? `${s.b0}` : `${s.b0}→${s.b1}` }));
@@ -110,7 +111,7 @@ export function renderInterlude(name, outDir, targetLufs = -16) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const args = { only: null, out: path.join(ROOT, 'interludes'), timesheets: false, ...cliArgs() };
+  const args = { only: null, out: path.join(ROOT, 'interludes'), timesheets: false, fmt: 'mp3', ...cliArgs() };
   const list = args.only ? String(args.only).split(',') : Object.keys(INTERLUDES);
   if (args.timesheets) {
     const sheets = list.map((n) => buildTimesheet(INTERLUDES[n](d2m)));
@@ -119,7 +120,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const mf = path.join(args.out, 'manifest.json');
     const prev = fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, 'utf8')) : [];
     const byName = new Map(prev.map((x) => [x.name, x]));
-    for (const n of list) byName.set(n, renderInterlude(n, args.out));
+    for (const n of list) byName.set(n, renderInterlude(n, args.out, -16, args.fmt));
     const ordered = Object.keys(INTERLUDES).map((k) => byName.get(k)).filter(Boolean);
     fs.writeFileSync(mf, JSON.stringify(ordered, null, 2));
     const sheets = ordered.filter((x) => x.timesheet).map((x) => x.timesheet);

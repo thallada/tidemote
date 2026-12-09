@@ -30,7 +30,7 @@ import { NoteCanvas } from './gpunotes.js';
 import { createChronicler, watchMap, durWords } from './chronicler.js';
 import { earned, reached, worthy, worldFacts, createPacer, PACE, EVENT_BITS } from './achievements.js';
 import { createCards, strangerCard, PORTRAIT_BOX, PORTRAIT_SHOWN, CARD_SCALE, CARD_W, CARD_H } from './card.js';
-import { createFilm, clearFilms } from './film.js';
+import { createFilm, clearFilms, filmComposer } from './film.js';
 import { parseMind, interpretMind, settleMind } from './mind.js';
 import { createHand, REACH, reachStep, toolOf, TOOLS, works, INSTRUMENTS } from './hand.js';
 import { createBench } from './bench.js';
@@ -6496,6 +6496,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const l = lab.isOpen() && !phone() ? labRight() : phone() ? 0 : 40;
     return { l: l + 8, t: top + 8, r: innerWidth - specInset().right - 8, b: dockTop - 8 };
   }
+  // where the notes' marks (their shapes, hatching, glyphs) may be drawn: the whole screen but the side panels that cover
+  // the world (the Field Lab, the specimen sheet). The rail and dock are see-through bars the world runs on under, and a
+  // film has neither, so a shape runs on to the screen's edge rather than stopping in a straight cut short of it
+  function markArea() {
+    const l = lab.isOpen() && !phone() ? labRight() : 0;
+    return { l, t: 0, r: innerWidth - specInset().right, b: innerHeight };
+  }
   // each frame: the stretch of world to watch (the view and a margin), or none
   function watchNotes() {
     const on = notesOn();
@@ -6582,10 +6589,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     if (cr && cr.width) noteCap = { l: cr.left - 8, t: cr.top - 8, r: cr.right + 8, b: cr.bottom + 8, at: now };
     if (noteCap && (cr?.width || (director.active && now - noteCap.at < 30))) avoid.push(noteCap);
     if (plateRect) avoid.push(plateRect);
+    // (a tool's own text burned over the view, css px: tools/promo/hour.mjs's corner title)
+    if (globalThis.__noteAvoid) avoid.push(...globalThis.__noteAvoid);
     const sh = director.active ? director.shot : null;
     const mode = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
     noteView.draw({ now, dt: dtMs / 1000, ppu: cssPPU(), world: eng.grid, flow: noteFlow, shade: noteShade, lens: noteLens, notes: list, model: notes, species: (k) => notes.sp(k), project: noteProject, radius: noteRadius,
-      open: noteOpen, avoid, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
+      open: noteOpen, marks: markArea(), avoid, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
     const ms = performance.now() - t0;
     notes.ms.draw += ms;
     notes.worst('draw', ms, { ...(notes.ms.lastParts || {}) });
@@ -7155,7 +7164,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     sound.away(document.hidden);
   });
   // a handle for tools/perf, which profiles the page in a real browser
-  globalThis.__tidemote = { state, cam, perf, eng, notes, noteView, sound, lab, life: () => life, climate: () => climate, renderScale: () => renderScale, maxZoom, setSpeed, findMember, deselect,
+  globalThis.__tidemote = {
+    // a film's frame (the world's canvas, its marks, the caption) for a tool to draw while the canvas is current (in a
+    // display.onFrame tap): tools/promo/hour.mjs encodes it frame by frame
+    filmComposer: (o = {}) => filmComposer({ canvas, overlay, caption: capEl, ...o }),
+    state, cam, perf, eng, notes, noteView, sound, lab, life: () => life, climate: () => climate, renderScale: () => renderScale, maxZoom, setSpeed, findMember, deselect,
     chron, cards, film, filmAct, openSpecies, director, saveWorld, worlds: worldStore, boot: bootTimes, pruned,
     setScale(v) { state.perf.scale = v; if (v !== 'auto') renderScale = v; resetAdapt(); fit(); },
     // the tuner's knobs' levels; setEffects('low' | 'high' | 'auto') pins the dressing's knobs (not the neighbors,
