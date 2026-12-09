@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+56c96037ab61", environment: "production", line: 2119, debugId: "38b91380-03c1-4237-afc4-4516fec84171" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+43232f339d13", environment: "production", line: 2119, debugId: "ef91920a-2186-446d-a409-4de5bb4a9c36" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -37148,6 +37148,169 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     return p2;
   }
 
+  // src/morph.js
+  var HI = 4;
+  var BG = -1;
+  var Morph = class {
+    /**
+     * tau: each stage's time constant (s); off: where a lattice point sits in its square (0.5: square middles); passes:
+     * Chaikin's corner cuts. While `on` is false (morph.on) the shape fades out (vis), keeping its field.
+     */
+    constructor({ tau = 0.35, off = 0, passes = 2 } = {}) {
+      this.tau = tau;
+      this.off = off;
+      this.passes = passes;
+      this.c = 0;
+      this.i0 = 0;
+      this.j0 = 0;
+      this.nx = 0;
+      this.ny = 0;
+      this.goal = null;
+      this.mid = null;
+      this.shown = null;
+      this.on = true;
+      this.vis = 0;
+      this.fresh = true;
+      this._loops = [];
+      this._dirty = true;
+    }
+    /**
+     * A look's field: values f (nx × ny, row by row) on lattice side c from lattice point (i0, j0); inside where
+     * f >= level; `scale` how far from the level counts as wholly in or out (default: the field's own reach from it).
+     * valid (optional, per value): where the look saw; elsewhere counts as background.
+     */
+    target(f3, nx, ny, i0, j0, c, level, { scale = 0, valid = null } = {}) {
+      if (!(nx > 0 && ny > 0 && c > 0)) return;
+      if (!scale) {
+        for (let k2 = 0; k2 < f3.length; k2++) if (!valid || valid[k2]) scale = Math.max(scale, Math.abs(f3[k2] - level));
+      }
+      scale = Math.max(scale, 1e-6);
+      if (this.c && Math.abs(this.c - c) > 1e-9 * c) this._resample(c);
+      this.c = c;
+      if (!this.shown) {
+        this._alloc(i0, j0, nx, ny);
+      } else {
+        const a0 = Math.min(this.i0, i0), b0 = Math.min(this.j0, j0), a1 = Math.max(this.i0 + this.nx, i0 + nx), b1 = Math.max(this.j0 + this.ny, j0 + ny);
+        if (a0 !== this.i0 || b0 !== this.j0 || a1 - a0 !== this.nx || b1 - b0 !== this.ny) this._grow(a0, b0, a1 - a0, b1 - b0);
+      }
+      const G2 = this.goal;
+      G2.fill(BG);
+      for (let j2 = 0; j2 < ny; j2++) for (let i = 0; i < nx; i++) {
+        const k2 = j2 * nx + i;
+        if (valid && !valid[k2]) continue;
+        const u = (f3[k2] - level) / scale;
+        G2[(j2 + j0 - this.j0) * this.nx + (i + i0 - this.i0)] = u < BG ? BG : u > HI ? HI : u;
+      }
+      if (this.fresh) {
+        this.fresh = false;
+        this.mid.set(G2);
+        this.shown.set(G2);
+      }
+      this._dirty = true;
+    }
+    /** Eased toward the target over dt seconds; true when what is shown changed. */
+    step(dt2) {
+      this.vis += ((this.on ? 1 : 0) - this.vis) * (1 - Math.exp(-Math.max(0, dt2) / 0.25));
+      if (this.on && this.vis > 0.999) this.vis = 1;
+      if (!this.on && this.vis < 1e-3) this.vis = 0;
+      if (!this.shown || !(dt2 > 0)) return false;
+      const a = 1 - Math.exp(-dt2 / this.tau), G2 = this.goal, M2 = this.mid, S = this.shown;
+      let moved = 0;
+      for (let k2 = 0; k2 < S.length; k2++) {
+        const m = M2[k2] + (G2[k2] - M2[k2]) * a, s = S[k2] + (m - S[k2]) * a;
+        moved = Math.max(moved, Math.abs(s - S[k2]));
+        M2[k2] = m;
+        S[k2] = s;
+      }
+      if (moved > 1e-4) this._dirty = true;
+      if (this._dirty && this.nx * this.ny > 64) this._trim();
+      return this._dirty;
+    }
+    /** The loops where the shown field crosses the level, in world units (or the riding frame's). */
+    loops() {
+      if (!this._dirty) return this._loops;
+      this._dirty = false;
+      if (!this.shown) return this._loops = [];
+      const { c, off, i0, j0 } = this;
+      this._loops = contours(this.shown, this.nx, this.ny, 0).map((L2) => smooth3(L2, this.passes).map(([x, y]) => [(x + i0 + off) * c, (y + j0 + off) * c]));
+      return this._loops;
+    }
+    _alloc(i0, j0, nx, ny) {
+      this.i0 = i0;
+      this.j0 = j0;
+      this.nx = nx;
+      this.ny = ny;
+      const n2 = nx * ny;
+      this.goal = new Float32Array(n2).fill(BG);
+      this.mid = new Float32Array(n2).fill(BG);
+      this.shown = new Float32Array(n2).fill(BG);
+    }
+    _grow(i0, j0, nx, ny) {
+      const old = { i0: this.i0, j0: this.j0, nx: this.nx, ny: this.ny, mid: this.mid, shown: this.shown };
+      this._alloc(i0, j0, nx, ny);
+      for (let j2 = 0; j2 < old.ny; j2++) for (let i = 0; i < old.nx; i++) {
+        const k2 = (j2 + old.j0 - j0) * nx + (i + old.i0 - i0), q2 = j2 * old.nx + i;
+        this.mid[k2] = old.mid[q2];
+        this.shown[k2] = old.shown[q2];
+      }
+    }
+    _trim() {
+      const { nx, ny, mid, shown, goal } = this, live = (k2) => goal[k2] > BG + 1e-3 || mid[k2] > BG + 1e-3 || shown[k2] > BG + 1e-3;
+      let a0 = nx, a1 = -1, b0 = ny, b1 = -1;
+      for (let j2 = 0; j2 < ny; j2++) for (let i = 0; i < nx; i++) if (live(j2 * nx + i)) {
+        if (i < a0) a0 = i;
+        if (i > a1) a1 = i;
+        if (j2 < b0) b0 = j2;
+        if (j2 > b1) b1 = j2;
+      }
+      if (a1 < 0) {
+        a0 = a1 = b0 = b1 = 0;
+      }
+      a0 = Math.max(0, a0 - 1);
+      b0 = Math.max(0, b0 - 1);
+      a1 = Math.min(nx - 1, a1 + 1);
+      b1 = Math.min(ny - 1, b1 + 1);
+      const w2 = a1 - a0 + 1, h = b1 - b0 + 1;
+      if (w2 * h > 0.6 * nx * ny) return;
+      const old = { goal, mid, shown };
+      const i0 = this.i0 + a0, j0 = this.j0 + b0;
+      this._alloc(i0, j0, w2, h);
+      for (let j2 = 0; j2 < h; j2++) for (let i = 0; i < w2; i++) {
+        const q2 = (j2 + b0) * nx + (i + a0), k2 = j2 * w2 + i;
+        this.goal[k2] = old.goal[q2];
+        this.mid[k2] = old.mid[q2];
+        this.shown[k2] = old.shown[q2];
+      }
+    }
+    // what is shown carried onto a lattice of side c (bilinear, the background beyond the window)
+    _resample(c) {
+      if (!this.shown) return;
+      const o = this.c, off = this.off, { i0, j0, nx, ny } = this;
+      const x0 = (i0 + off) * o, y0 = (j0 + off) * o, x1 = (i0 + nx - 1 + off) * o, y1 = (j0 + ny - 1 + off) * o;
+      const a0 = Math.floor(x0 / c - off) - 1, b0 = Math.floor(y0 / c - off) - 1, a1 = Math.ceil(x1 / c - off) + 1, b1 = Math.ceil(y1 / c - off) + 1;
+      const w2 = a1 - a0 + 1, h = b1 - b0 + 1;
+      if (!(w2 > 0 && h > 0 && w2 * h <= 1e6)) {
+        this.shown = null;
+        this.fresh = true;
+        return;
+      }
+      const sample = (F2, x, y) => {
+        const u = x / o - off - i0, v2 = y / o - off - j0, i = Math.floor(u), j2 = Math.floor(v2), fu = u - i, fv = v2 - j2;
+        const at2 = (p2, q2) => p2 < 0 || q2 < 0 || p2 >= nx || q2 >= ny ? BG : F2[q2 * nx + p2];
+        return (at2(i, j2) * (1 - fu) + at2(i + 1, j2) * fu) * (1 - fv) + (at2(i, j2 + 1) * (1 - fu) + at2(i + 1, j2 + 1) * fu) * fv;
+      };
+      const mid = this.mid, shown = this.shown, goal = this.goal;
+      this.c = c;
+      this._alloc(a0, b0, w2, h);
+      for (let j2 = 0; j2 < h; j2++) for (let i = 0; i < w2; i++) {
+        const x = (i + a0 + off) * c, y = (j2 + b0 + off) * c, k2 = j2 * w2 + i;
+        this.mid[k2] = sample(mid, x, y);
+        this.shown[k2] = sample(shown, x, y);
+        this.goal[k2] = sample(goal, x, y);
+      }
+    }
+  };
+
   // src/noteview.js
   var FONT2 = 'Saira, Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif';
   var INK4 = "226,241,240";
@@ -38043,77 +38206,57 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       st2.anchor = best[2];
       return best;
     }
-    function gridLoops(field, grid2, level, valid = null) {
-      const f3 = new Float32Array(NOTE_TG * NOTE_TG);
-      let span2 = 0;
-      for (let k2 = 0; k2 < f3.length; k2++) span2 = Math.max(span2, Math.abs(field[k2] - level));
-      for (let k2 = 0; k2 < f3.length; k2++) f3[k2] = valid && !valid[k2] ? level - Math.max(span2, 1e-3) : field[k2];
-      const [ox, oy, s2] = grid2;
-      return contours(f3, NOTE_TG, NOTE_TG, level).map((L2) => smooth3(L2, 3).map(([x, y]) => [ox + (x + 0.5) * s2, oy + (y + 0.5) * s2]));
+    function gridLoops(st2, field, grid2, level, valid = null) {
+      const m = st2.morph ||= new Morph({ off: 0.5, passes: 3 });
+      if (st2.field !== field || st2.grid?.[2] !== grid2[2] || st2.grid?.[0] !== grid2[0] || st2.grid?.[1] !== grid2[1]) {
+        st2.field = field;
+        st2.grid = grid2;
+        const [ox, oy, s2] = grid2;
+        m.target(field, NOTE_TG, NOTE_TG, Math.round(ox / s2), Math.round(oy / s2), s2, level, { valid });
+      }
+      return morphed(m);
+    }
+    function morphed(m) {
+      if (m.frame !== curF.now) {
+        m.frame = curF.now;
+        m.step(curF.dt);
+      }
+      return m.loops();
     }
     function crowdLoops(pts, R3, st2, rel = 0) {
-      const c = R3 / 3, K3 = Math.ceil(R3 / c), key2 = (i, j2) => (i + 1048576) * 2097152 + (j2 + 1048576);
-      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
-      for (const [x, y] of pts) {
-        const i = Math.round(x / c), j2 = Math.round(y / c);
-        a0 = Math.min(a0, i);
-        a1 = Math.max(a1, i);
-        b0 = Math.min(b0, j2);
-        b1 = Math.max(b1, j2);
-      }
-      a0 -= K3;
-      b0 -= K3;
-      const fw = a1 + K3 - a0 + 1, fh = b1 + K3 - b0 + 1;
-      if (!(fw * fh <= 25e4)) return [];
-      const field = new Float32Array(fw * fh);
-      for (const [x, y] of pts) {
-        const i02 = Math.round(x / c), j02 = Math.round(y / c);
-        for (let a = -K3; a <= K3; a++) for (let b2 = -K3; b2 <= K3; b2++) {
-          const d2 = ((i02 + a) * c - x) ** 2 + ((j02 + b2) * c - y) ** 2;
-          if (d2 < R3 * R3) field[(j02 + b2 - b0) * fw + (i02 + a - a0)] += (1 - d2 / (R3 * R3)) ** 2;
+      const c = R3 / 3, K3 = Math.ceil(R3 / c);
+      const m = st2.morph ||= new Morph({ passes: 2 });
+      if (pts.length) {
+        let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+        for (const [x, y] of pts) {
+          const i = Math.round(x / c), j2 = Math.round(y / c);
+          a0 = Math.min(a0, i);
+          a1 = Math.max(a1, i);
+          b0 = Math.min(b0, j2);
+          b1 = Math.max(b1, j2);
+        }
+        a0 -= K3;
+        b0 -= K3;
+        const fw = a1 + K3 - a0 + 1, fh = b1 + K3 - b0 + 1;
+        if (fw * fh <= 25e4) {
+          const field = new Float32Array(fw * fh);
+          for (const [x, y] of pts) {
+            const i0 = Math.round(x / c), j0 = Math.round(y / c);
+            for (let a = -K3; a <= K3; a++) for (let b2 = -K3; b2 <= K3; b2++) {
+              const d2 = ((i0 + a) * c - x) ** 2 + ((j0 + b2) * c - y) ** 2;
+              if (d2 < R3 * R3) field[(j0 + b2 - b0) * fw + (i0 + a - a0)] += (1 - d2 / (R3 * R3)) ** 2;
+            }
+          }
+          let level = 0.5;
+          if (rel) {
+            let peak = 0;
+            for (const w2 of field) peak = Math.max(peak, w2);
+            level = Math.max(0.05, rel * peak);
+          }
+          m.target(field, fw, fh, a0, b0, c, level, { scale: level });
         }
       }
-      if (st2.c !== c) {
-        st2.c = c;
-        st2.f = /* @__PURE__ */ new Map();
-      }
-      const at2 = (k2) => {
-        const i = Math.floor(k2 / 2097152) - 1048576 - a0, j2 = k2 % 2097152 - 1048576 - b0;
-        return i >= 0 && j2 >= 0 && i < fw && j2 < fh ? field[j2 * fw + i] : 0;
-      };
-      for (const [k2, w2] of st2.f) {
-        const nw = w2 * 0.83 + at2(k2) * 0.17;
-        if (nw < 0.02) st2.f.delete(k2);
-        else st2.f.set(k2, nw);
-      }
-      for (let j2 = 0; j2 < fh; j2++) for (let i = 0; i < fw; i++) {
-        const w2 = field[j2 * fw + i], k2 = key2(i + a0, j2 + b0);
-        if (w2 > 0 && !st2.f.has(k2)) st2.f.set(k2, w2 * 0.17);
-      }
-      const f3 = st2.f;
-      if (!f3.size) return [];
-      let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
-      for (const k2 of f3.keys()) {
-        const i = Math.floor(k2 / 2097152) - 1048576, j2 = k2 % 2097152 - 1048576;
-        i0 = Math.min(i0, i);
-        i1 = Math.max(i1, i);
-        j0 = Math.min(j0, j2);
-        j1 = Math.max(j1, j2);
-      }
-      const nx = i1 - i0 + 1, ny = j1 - j0 + 1;
-      if (nx * ny > 25e4) return [];
-      const arr = new Float32Array(nx * ny);
-      for (const [k2, w2] of f3) {
-        const i = Math.floor(k2 / 2097152) - 1048576, j2 = k2 % 2097152 - 1048576;
-        arr[(j2 - j0) * nx + (i - i0)] = w2;
-      }
-      let level = 0.5;
-      if (rel) {
-        let peak = 0;
-        for (const w2 of arr) peak = Math.max(peak, w2);
-        level = Math.max(0.05, rel * peak);
-      }
-      return contours(arr, nx, ny, level).map((L2) => smooth3(L2, 2).map(([x, y]) => [(x + i0) * c, (y + j0) * c]));
+      return m;
     }
     function ride(st2, rows, kind, R3, rel = 0) {
       const F2 = curF, v2 = F2.model.view;
@@ -38141,9 +38284,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         st2.o = st2.o ? here2(st2, kind) : [mx / n2, my / n2];
         st2.t = v2.simTime;
         st2.vm = [vx / n2, vy / n2];
-        st2.loops = crowdLoops(pts.map(([x, y]) => [x - st2.o[0], y - st2.o[1]]), R3, st2.crowd ||= {}, rel);
+        st2.m = crowdLoops(pts.map(([x, y]) => [x - st2.o[0], y - st2.o[1]]), R3, st2.crowd ||= {}, rel);
       }
-      return st2.loops ? { loops: st2.loops, at: () => here2(st2, kind) } : null;
+      if (!st2.m) return null;
+      st2.loops = morphed(st2.m);
+      return { loops: st2.loops, at: () => here2(st2, kind) };
     }
     function middleOf(loops) {
       let a = 0, x = 0, y = 0;
@@ -38182,7 +38327,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.closePath();
         n2 += L2.length;
       }
-      const fIn = reduced ? 1 : clamp9(t / 0.5, 0, 1);
+      const fIn = (reduced ? 1 : clamp9(t / 0.5, 0, 1)) * (o.vis ?? 1);
+      if (!(fIn > 0)) return null;
       if (o.fill) {
         g2.globalAlpha = a * fIn * o.fill[1];
         g2.fillStyle = o.fill[0];
@@ -38541,12 +38687,12 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (wide) {
           let inView = 0;
           for (const b2 of M2.view.sqIn) inView += b2;
-          if (S.heatView !== M2.view) {
-            S.heatView = M2.view;
-            S.loops = d.squares.length <= 0.7 * inView ? gridLoops(M2.view.temps, M2.view.grid, g22.topt + 0.8 * g22.tol, M2.view.sqOnce) : [];
-          }
-          const loops = S.loops;
-          P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true }));
+          const hs = S.heat ||= {}, share2 = d.squares.length / Math.max(inView, 1);
+          hs.on = hs.on == null ? share2 <= 0.7 : hs.on ? share2 <= 0.8 : share2 <= 0.65;
+          const loops = gridLoops(hs, M2.view.temps, M2.view.grid, g22.topt + 0.8 * g22.tol, M2.view.sqOnce);
+          hs.morph.on = hs.on;
+          const vis = hs.morph.vis;
+          P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, vis }));
         } else {
           const sh = ride(S.ride ||= {}, rows, d.kind, clamp9(F2.radius(d.kind) * 2.4, 16, 90) / F2.ppu);
           if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { hatch: true, at: sh.at }));
@@ -38588,11 +38734,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!an2) return null;
         P3.tone = CYAN2;
         if (wide) {
-          if (S.iceView !== M2.view) {
-            S.iceView = M2.view;
-            S.loops = gridLoops(M2.view.ice, M2.view.grid, 0.3, M2.view.sqOnce);
-          }
-          const loops = S.loops;
+          const loops = gridLoops(S.ice ||= {}, M2.view.ice, M2.view.grid, 0.3, M2.view.sqOnce);
           P3.draws.push((t) => blob(loops, CYAN2, t, F2, { hatch: true }));
         } else P3.draws.push((t) => census(pts, "ring", CYAN2, t, an2));
         const froze = recent("froze", null, 10);
@@ -38818,11 +38960,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         };
         P3.keys.push({ glyph: "plus", text: tr("notes.key.beating", "{name}: ONE BEATING BODY", { name: nm(d.kind) }), tone: HOT });
       } else if (d.type === "light") {
-        if (S.lightOf !== d.light) {
-          S.lightOf = d.light;
-          S.loops = gridLoops(d.light, d.grid, d.level, M2.view.sqOnce);
-        }
-        const loops = S.loops;
+        const loops = gridLoops(S.light ||= {}, d.light, d.grid, d.level, M2.view.sqOnce);
         P3.tone = SUN2;
         P3.draws.push((t) => blob(loops, SUN2, t, F2, { hatch: true, hatchA: 0.5 }));
         if (!S.at) {
@@ -38848,10 +38986,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         };
         P3.keys.push({ glyph: "square", text: tr("notes.key.brightest", "THE BRIGHTEST WATER IN VIEW"), tone: SUN2 });
       } else if (d.type === "shelter") {
-        if (S.stoneOf !== d.stone) {
-          S.stoneOf = d.stone;
-          S.loops = gridLoops(d.stone, d.grid, 6, M2.view.sqOnce);
-        }
+        S.loops = gridLoops(S.stone ||= {}, d.stone, d.grid, 6, M2.view.sqOnce);
         const loops = S.loops, W22 = F2.world;
         const rows = viewRows("s", d.stone, (v2) => {
           const rows2 = [];
@@ -38906,11 +39041,12 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         };
         for (const x of parts) P3.keys.push({ glyph: "ring", text: tr("notes.key.range", "RANGE OF {name}", { name: nm(x.kind) }), tone: INK4 });
       } else if (d.type === "barren") {
-        if (S.emptyOf !== d.field) {
-          S.emptyOf = d.field;
-          S.loops = gridLoops(d.field.map((x) => -x), d.grid, -d.level, M2.view.sqIn);
+        const es2 = S.empty ||= {};
+        if (es2.of !== d.field) {
+          es2.of = d.field;
+          es2.neg = d.field.map((x) => -x);
         }
-        const loops = S.loops;
+        const loops = gridLoops(es2, es2.neg, d.grid, -d.level, M2.view.sqIn);
         if (!loops.length) return null;
         P3.draws.push((t) => blob(loops, INK32, t, F2, { dash: [2, 4], width: 1.2 }));
         if (!S.at) {
@@ -38922,11 +39058,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.label = { tone: INK22, eye: tr("notes.barren.eye", "BARREN WATER"), num: pctUp(d.share), main: tr("notes.barren.main", "OF THE VIEW NEARLY EMPTY"), data: [why] };
         P3.keys.push({ glyph: "ring", text: tr("notes.key.no-life", "NO LIFE HERE"), tone: INK32 });
       } else if (d.type === "deaths") {
-        if (S.deadOf !== d.field) {
-          S.deadOf = d.field;
-          S.loops = gridLoops(d.field, d.grid, d.level, M2.view.sqIn);
-        }
-        const loops = S.loops;
+        const loops = gridLoops(S.dead ||= {}, d.field, d.grid, d.level, M2.view.sqIn);
         if (!loops.length) return null;
         P3.tone = HOT;
         P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
@@ -38978,11 +39110,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         });
         const pts = group("i", rows), an2 = hang(0, pts, -2);
         if (!an2) return null;
-        if (S.iceView !== v2) {
-          S.iceView = v2;
-          S.loops = gridLoops(v2.ice, v2.grid, 0.5, v2.sqOnce);
-        }
-        const loops = S.loops;
+        const loops = gridLoops(S.ice ||= {}, v2.ice, v2.grid, 0.5, v2.sqOnce);
         P3.tone = CYAN2;
         P3.draws.push((t) => blob(loops, CYAN2, t, F2, { hatch: true }));
         P3.draws.push((t) => census(pts, "ring", CYAN2, t, an2, 3.5));
@@ -39010,9 +39138,9 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           S.shadeView = v2;
           const f3 = new Float32Array(NOTE_TG * NOTE_TG), [ox, oy, gs] = v2.grid;
           for (let k2 = 0; k2 < f3.length; k2++) f3[k2] = F2.shade(ox + (k2 % NOTE_TG + 0.5) * gs, oy + (Math.floor(k2 / NOTE_TG) + 0.5) * gs);
-          S.loops = gridLoops(f3, v2.grid, 0.4, v2.sqOnce);
+          S.shadeF = f3;
         }
-        const loops = S.loops;
+        const loops = gridLoops(S.shade ||= {}, S.shadeF, v2.grid, 0.4, v2.sqOnce);
         P3.tone = MOSS;
         P3.draws.push((t) => blob(loops, MOSS, t, F2, { hatch: true, hatchA: 0.6, fill: ["rgba(2,4,3,1)", 0.25] }));
         P3.draws.push((t) => census(pts, "plus", MOSS, t, an2, 3.5));
