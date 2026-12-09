@@ -461,3 +461,41 @@ test('a beating body is told only when its beat plainly moves it: a tree or tail
   assert.equal(beat(swinging(Eel, 0.4).map((c) => ({ ...c, will: 1 }))), undefined);
   assert.ok(beat(swinging(Eel, 0.4).map((c) => ({ ...c, will: 4 }))));
 });
+
+test('balance split bar keeps large negative and positive totals inside the annotation plate', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const plates = [], texts = [];
+  const noopPath = () => ({ moveTo() {}, lineTo() {}, arc() {}, rect() {}, closePath() {} });
+  const g = {
+    font: '', fontStretch: 'normal', letterSpacing: '0px', textAlign: 'left', fillStyle: '', strokeStyle: '', lineWidth: 1, lineJoin: 'miter', globalAlpha: 1,
+    save() {}, restore() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {}, rect() {}, clip() {}, stroke() {}, fill() {}, setLineDash() {},
+    newPath: noopPath, hatch: () => '', strokeText() {},
+    measureText: (s) => ({ width: s.length * 8.5 }),
+    fillRect(x, y, w, h) { if (this.fillStyle === 'rgba(4,7,8,0.8)') plates.push({ l: x, t: y, r: x + w, b: y + h }); },
+    fillText(s, x, y) {
+      const w = s.length * 8.5, l = this.textAlign === 'right' ? x - w : this.textAlign === 'center' ? x - w / 2 : x;
+      texts.push({ s, l, r: l + w, y });
+    },
+  };
+  for (const [cx, born, dead] of [[20, 613, 2650], [80, 98765, 123456]]) {
+    plates.length = 0; texts.length = 0;
+    const view = createNoteView(g);
+    const cells = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, x: cx + (i % 3), y: 50 + (i >> 1), vx: 0, vy: 0, kind: Wd }));
+    const N = notes();
+    N.ingest(scan(cells));
+    N.update(ctx(10));
+    const note = { id: 1, type: 'balance', born: 0, exitAt: null, data: { type: 'balance', kind: Wd, born, dead, died: { scalded: Math.round(dead * 0.6), starved: dead - Math.round(dead * 0.6) } } };
+    view.draw({
+      now: 2, dt: 1 / 60, ppu: 10, world: [100, 100], notes: [note], model: N,
+      species: () => ({ name: 'Yuskol Luvilix', guild: 'producer', col: '#cfe86a' }),
+      project: (p) => [p.x * 10, p.y * 10], radius: () => 5,
+      open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64,
+    });
+    assert.equal(plates.length, 1, 'draws one balance plate');
+    const plate = plates[0];
+    const neg = texts.find((t) => t.s === `−${dead}`), pos = texts.find((t) => t.s === `+${born}`);
+    assert.ok(neg && pos, `draws both split totals (−${dead} and +${born})`);
+    assert.ok(neg.l >= plate.l, `negative total left ${neg.l} stays inside plate left ${plate.l}`);
+    assert.ok(pos.r <= plate.r, `positive total right ${pos.r} stays inside plate right ${plate.r}`);
+  }
+});

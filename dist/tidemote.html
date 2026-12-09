@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+0602dfaf81ca", environment: "production", line: 2119, debugId: "c479562f-ddfa-4b2e-9821-d083ae0d9503" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+4d090e300497", environment: "production", line: 2119, debugId: "1123ed99-7548-4a81-8841-38697167dc8a" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -38606,13 +38606,19 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       g2.arc(sx, sy, r, 0, TAU3);
       g2.stroke();
     }
-    const RANGE_W = 120, SPLIT_W = 170, TABLE_W = 230, TABLE_ROW = 18;
+    const RANGE_W = 120, SPLIT_W = 170, SPLIT_HALF = 51, TABLE_W = 230, TABLE_ROW = 18;
+    function splitGeom(B2) {
+      const dead = B2.deaths.reduce((s2, d) => s2 + d[1], 0);
+      const sDead = `−${dead}`, sBorn = `+${B2.born}`;
+      const padL = width("micro", sDead) + 4, padR = width("micro", sBorn) + 4;
+      return { dead, sDead, sBorn, padL, half: SPLIT_HALF, w: padL + 2 * SPLIT_HALF + padR };
+    }
     function labelSize(L2) {
       const head = (L2.eye ? width("eye", L2.eye) : 0) + (L2.tag ? width("tag", L2.tag) + 10 + (L2.eye ? 8 : 0) : 0);
       const row = (L2.num ? width("num", L2.num) + 8 : 0) + (L2.main ? width("main", L2.main) : 0) + (L2.kind != null ? 14 : 0);
       const data = Math.max(0, ...(L2.data || []).map((d, i) => width("data", d) + (L2.dataKinds?.[i] != null ? 13 : 0)));
       const table = L2.table ? Math.max(TABLE_W, ...(L2.why || []).map((w22) => width("data", w22)), L2.why ? width("micro", whyHead()) : 0) : 0;
-      const w2 = Math.max(head, row, data, table, L2.range ? RANGE_W + 8 : 0, L2.split || L2.stack || L2.wave ? SPLIT_W : 0);
+      const w2 = Math.max(head, row, data, table, L2.range ? RANGE_W + 8 : 0, L2.split ? splitGeom(L2.split).w : 0, L2.stack || L2.wave ? SPLIT_W : 0);
       let h = 0;
       if (L2.eye || L2.tag) h += 13;
       if (L2.num || L2.main) h += (L2.num ? 24 : 15) + 4;
@@ -38714,7 +38720,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       if (L2.split) {
         yy += 12;
-        split(L2.split, dir > 0 ? x : x - SPLIT_W, yy, t - 0.25);
+        const sg = splitGeom(L2.split);
+        split(L2.split, dir > 0 ? x : x - sg.w, yy, t - 0.25, sg);
         yy += 12;
       }
       if (L2.stack) {
@@ -38765,10 +38772,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       text2("micro", sv, clamp9(f3(R3.v), x0 - 4 + wv / 2, x0 + bw + 4 - wv / 2), y - 7, rgba2(out ? HOT : INK4, 1), "center");
       g2.globalAlpha = a;
     }
-    function split(B2, x0, y, t) {
+    function split(B2, x0, y, t, sg = splitGeom(B2)) {
       if (t < 0 && !reduced) return;
-      const a = g2.globalAlpha, u = reduced ? 1 : ease3(t / 0.5), mid = x0 + SPLIT_W / 2, half2 = SPLIT_W / 2 - 34;
-      const dead = B2.deaths.reduce((s2, d) => s2 + d[1], 0), k2 = half2 / Math.max(1, B2.born, dead) * u;
+      const a = g2.globalAlpha, u = reduced ? 1 : ease3(t / 0.5), mid = x0 + sg.padL + sg.half, half2 = sg.half;
+      const k2 = half2 / Math.max(1, B2.born, sg.dead) * u;
       g2.globalAlpha = a * (reduced ? 1 : clamp9(t / 0.3, 0, 1));
       g2.fillStyle = rgba2(CYAN2, 0.75);
       g2.fillRect(mid + 1, y - 3, B2.born * k2, 6);
@@ -38781,8 +38788,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       });
       g2.fillStyle = rgba2(INK4, 0.9);
       g2.fillRect(mid - 0.5, y - 6, 1, 12);
-      text2("micro", `−${dead}`, mid - half2 - 4, y + 4, rgba2(HOT, 1), "right");
-      text2("micro", `+${B2.born}`, mid + half2 + 4, y + 4, rgba2(CYAN2, 1), "left");
+      text2("micro", sg.sDead, mid - half2 - 4, y + 4, rgba2(HOT, 1), "right");
+      text2("micro", sg.sBorn, mid + half2 + 4, y + 4, rgba2(CYAN2, 1), "left");
       g2.globalAlpha = a;
     }
     function wave(W22, x0, y, t) {
