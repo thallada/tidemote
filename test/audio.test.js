@@ -521,13 +521,16 @@ test('weather, raindrops and tide strength feed into the soundtrack', () => {
   cond.message(scan);
   renderBars(cond, 8);
   assert.ok(defs.includes('drop') && defs.includes('chime'), 'raindrops in view ripple with drop + chime');
-  assert.ok(defs.includes('rustle'), 'storm rain adds soft patter');
+  assert.ok(defs.filter((d) => d === 'plink').length > 10, 'storm rain lands all around the view');
+  const bed = cond.rainBed;
+  assert.ok(bed && eng.nodes.get(bed).p.amp > 0, 'storm rain holds a soft hiss');
   assert.ok(defs.includes('sub'), 'strong tide adds deep hydrophone sub swells');
   // drought tightens reverb decay
   const wetDecay = eng.fdn.p.decay;
   cond.message({ type: 'world', world: { rain: 0, level: 0.55, parch: 0.9 } });
   renderBars(cond, 4);
   assert.ok(eng.fdn.p.decay < wetDecay - 1.5, `drought tightened decay ${eng.fdn.p.decay} vs ${wetDecay}`);
+  assert.ok(cond.rainBed == null && !eng.nodes.has(bed), 'the hiss ends with the rain');
 });
 
 test('melodic interludes span varied lead instruments rather than repeating one piano figure', () => {
