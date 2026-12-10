@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+210fa1444563", environment: "production", line: 2119, debugId: "9829822d-df61-4f95-9c3c-6e0dd9db439d" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+90e4a9783c2b", environment: "production", line: 2119, debugId: "f4ded119-0b86-4921-a6f3-0ff5d88c2c13" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -15228,15 +15228,48 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   var c = vec3f(0.0);
   let dCtr = wp - ctr1;
   let bodyMask = iceCov * smoothstep(-0.004, 0.035, ed);
+  let deltaC = ctr2 - ctr1;
+  let deltaLen = max(length(deltaC), 1e-4);
+  let seamDist = max(d2 - d1, 0.0) / (2.0 * deltaLen);
+  let seamLit = dot(deltaC / deltaLen, LAMP_L);
+  let bothSolid = smoothstep(0.18, 0.65, -sd) * smoothstep(0.25, 0.65, min(share1, share2)) * iceCov;
 
-  // Translucent dark-glass polycrystalline interior
-  let grainTilt = vec2f(hash12(vec2f(id1, 11.0)), hash12(vec2f(id1, 12.0))) - 0.5;
-  let tiltLit = clamp(0.45 + 1.55 * dot(grainTilt, LAMP_L) + 0.35 * (hash12(vec2f(id1, 14.0)) - 0.5), 0.14, 1.75);
-  let facetGrad = clamp(1.0 + dot(dCtr / ICE_GS, grainTilt) * 0.55, 0.65, 1.4);
-  let sheetScatter = mix(0.68, tiltLit * facetGrad, 0.35 + 0.65 * smoothstep(3.0, 14.0, ICE_GS * ppu)) * (0.84 + 0.32 * wNoiseX);
-  let coolShift = (hash12(vec2f(id1, 15.7)) - 0.5) * 0.18;
-  let glassTint = vec3f(0.0022 + coolShift * 0.001, 0.0031, 0.0048 - coolShift * 0.0012);
-  c += glassTint * sheetScatter * bodyMask * mix(1.0, 0.55, fresh);
+  // Translucent polycrystalline interior with subtle multi-scale cloudy haze
+  if (bodyMask > 0.001) {
+    let grainW = 0.35 + 0.65 * smoothstep(3.0, 14.0, ICE_GS * ppu);
+    let grainTilt = vec2f(hash12(vec2f(id1, 11.0)), hash12(vec2f(id1, 12.0))) - 0.5;
+    let tiltLit = clamp(0.45 + 1.55 * dot(grainTilt, LAMP_L) + 0.35 * (hash12(vec2f(id1, 14.0)) - 0.5), 0.14, 1.75);
+    let facetGrad = clamp(1.0 + dot(dCtr / ICE_GS, grainTilt) * 0.55, 0.65, 1.4);
+    let grainShade = mix(0.88, clamp(mix(0.86, tiltLit * facetGrad, 0.34), 0.68, 1.24), grainW);
+    let coolShift = (hash12(vec2f(id1, 15.7)) - 0.5) * 0.14;
+    let glassTint = vec3f(0.0026 + coolShift * 0.0008, 0.0038, 0.0056 - coolShift * 0.0010);
+    c += glassTint * grainShade * (0.86 + 0.28 * wNoiseX) * bodyMask * mix(1.0, 0.45, fresh);
+
+    // Fold-free domain-warped cloudiness (warp amp < 0.33 / f keeps det(J) > 0 everywhere)
+    let wpH = wp + vec2f(wNoiseY - 0.5, 0.5 - wNoiseX) * 0.48;
+    let cloudMacro = fbm3T(wpH, 0.24, vec2f(11.3, 4.7));
+    let wpWisp = wpH + vec2f(cloudMacro - 0.5, wNoiseX - 0.5) * 0.34;
+    let wispA = vnoiseT(wpWisp, 0.85, vec2f(23.1, 14.9));
+    let wispB = mix(0.5, vnoiseT(wpWisp, 1.85, vec2f(41.7, 9.3)), smoothstep(8.0, 32.0, effPpu));
+    // Fine frosty grain, LOD-faded toward its mean (0.5) at far zoom to prevent shimmer or brightness shift
+    let fineLod = smoothstep(22.0, 95.0, effPpu);
+    var microGrain = 0.5;
+    if (fineLod > 0.001) {
+      let g1 = vnoiseT(wpWisp, 3.8, vec2f(17.9, 53.2));
+      let g2Lod = smoothstep(70.0, 210.0, effPpu);
+      var g2 = 0.5;
+      if (g2Lod > 0.001) { g2 = vnoiseT(wpWisp, 9.5, vec2f(63.4, 7.1)); }
+      microGrain = mix(0.5, g1 * 0.62 + mix(0.5, g2, g2Lod) * 0.38, fineLod);
+    }
+    let cloudPatch = sqr(smoothstep(0.24, 0.84, cloudMacro * 0.42 + wispA * 0.26 + wispB * 0.18 + microGrain * 0.14));
+    let fineTex = 0.58 + 0.84 * smoothstep(0.26, 0.80, wispB * 0.55 + microGrain * 0.45);
+    let grainCloud = mix(1.0, 0.92 + 0.16 * hash12(vec2f(id1, 18.3)), grainW);
+    let seamFrost = exp(-seamDist / 0.15) * bothSolid * 0.15 * (0.30 + 0.95 * wispA * fineTex);
+    let hazeEnv = bodyMask * mix(0.14, 1.0, smoothstep(-0.08, 0.72, -sd)) * mix(1.0, 0.78, melt);
+    let hazeDens = (0.18 + (1.02 * cloudPatch + 0.40 * smoothstep(0.32, 0.84, wispA)) * fineTex) * grainCloud * mix(0.92, grainShade, 0.45) + seamFrost;
+    let hazeCol = vec3f(0.0094 + coolShift * 0.0012, 0.0126, 0.0168 - coolShift * 0.0014);
+    c += hazeCol * hazeDens * hazeEnv;
+  }
 
   // Dendrite midribs & oblique prism bevels
   if (hasDend && fresh > 0.01 && iceCov > 0.001) {
@@ -15249,11 +15282,6 @@ fn iceLook(wp: vec2f, ic: IceSeen, ppu: f32, grow: f32, melt: f32) -> vec4f {
   }
 
   // Polycrystalline grain boundaries (exact Laguerre grooved seams)
-  let deltaC = ctr2 - ctr1;
-  let deltaLen = max(length(deltaC), 1e-4);
-  let seamDist = max(d2 - d1, 0.0) / (2.0 * deltaLen);
-  let seamLit = dot(deltaC / deltaLen, LAMP_L);
-  let bothSolid = smoothstep(0.18, 0.65, -sd) * smoothstep(0.25, 0.65, min(share1, share2)) * iceCov;
   if (bothSolid > 0.001 && seamDist < 0.06 + 3.0 * px) {
     let sw = max(0.0022, 0.68 * px);
     let sEnergy = min(1.0, 0.008 / sw + 0.30);
@@ -49657,9 +49685,9 @@ Reason: ${h}`));
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "9219b64b4c5fa535") return;
+      if (localStorage.getItem(key) === "d9d42817435cb0ec") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "9219b64b4c5fa535");
+      if (res) localStorage.setItem(key, "d9d42817435cb0ec");
     } catch {
     }
   }
