@@ -11,6 +11,10 @@ import { HandSound } from './handsound.js';
 import { eraTheme } from '../eras.js';
 
 export const STEP = 0.18; // one sixteenth: tidemote's soundtrack pulse
+// offscreen rain, as if heard from under the surface: a dark hiss (its level, center, width and gusts' depth), and
+// the drops beyond the view a bar holds in full rain (their level, low ring, impact click and reverb); the drops about
+// as loud as the patter they replaced, the hiss well under them
+export const RAIN = { hiss: 0.007, hissHz: 2000, hissRq: 2.5, gust: 0.2, drops: 6, drop: 0.025, dropHz: 1700, click: 0.03, wet: 0.9 };
 // the layer of the viewer's mix (Engine.groups) that what each message schedules belongs to
 const MSG_LAYER = { listen: 'cells', slots: 'cells', hand: 'tools', reset: 'water', open: 'water' };
 
@@ -102,6 +106,7 @@ export class Conductor {
     this.warm = 0;
     this.hallUntil = 0;
     this.nodeN = 0;
+    this.rainBed = null; // the held hiss of offscreen rain while it rains
     this.setEra(eraMusic('The First Tides', null, this.ws), true);
     this.score = new Score(this);
     engine.master.p.gain = 1.6;
@@ -268,14 +273,24 @@ export class Conductor {
       this.nextWave = ts + dur * 0.6 + (14 - 8.5 * Math.max(td, rain)) * (0.5 + this.rnd());
     }
 
-    // continuous rain texture during a storm or drought refill: delicate stereo micro-patter
+    // offscreen rain, during a storm or a drought's refill, heard from under the surface: a muffled hiss of rain on
+    // the water all around and drops landing beyond the view (each a breath of a click and a brief low bubble, far and wet)
+    if (rain > 0.02 && !this.rainBed) {
+      this.rainBed = 'rain' + ++this.nodeN;
+      this.at(ts, 'air', { amp: 0, freq: RAIN.hissHz, rq: RAIN.hissRq, gust: RAIN.gust, rate: 0.3, pan: 0, rev: 0.6, dly: 0 }, this.rainBed);
+    }
+    if (this.rainBed) {
+      this.setAt(ts, this.rainBed, { amp: RAIN.hiss * Math.sqrt(rain) * lvl });
+      if (rain <= 0.02) { this.setAt(ts, this.rainBed, { amp: 0 }); this.queue.push({ t: ts + 3, free: this.rainBed }); this.rainBed = null; }
+    }
     if (rain > 0.08 && this.switchAt == null) {
-      const nDrops = Math.min(4, Math.ceil(rain * 3.5));
-      for (let i = 0; i < nDrops; i++) {
-        const dt = this.rnd() * 16 * this.step;
-        const pan = (this.rnd() - 0.5) * 1.7;
-        const f = 900 + 2400 * this.rnd();
-        this.at(ts + dt, 'rustle', { f0: f, f1: f * 0.72, rq: 0.45, atk: 0.008, dec: 0.06 + 0.08 * this.rnd(), amp: 0.022 * rain * lvl, pan, rev: 0.5, dly: 0.1 });
+      const n = Math.round(rain * RAIN.drops * (0.7 + 0.6 * this.rnd()));
+      for (let i = 0; i < n; i++) {
+        const k = 0.7 + 0.6 * this.rnd();
+        this.at(ts + this.rnd() * 16 * this.step, 'plink', {
+          freq: (RAIN.dropHz / k) * (0.85 + 0.35 * this.rnd()), chirp: 1.04 + 0.08 * this.rnd(), dec: (0.015 + 0.015 * this.rnd()) * Math.sqrt(k),
+          click: RAIN.click * (1 + this.rnd()), amp: RAIN.drop * rain * lvl * (0.6 + 0.4 * this.rnd()), pan: (this.rnd() - 0.5) * 1.8, rev: RAIN.wet, dly: 0,
+        });
       }
     }
 
