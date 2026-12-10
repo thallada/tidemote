@@ -172,7 +172,7 @@
   "menu.continue": "Continue",
   "menu.particles": "Particles",
   "menu.saved-worlds": "Saved worlds",
-  "intro.gpu-note": "Tidemote runs best on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, and quality may degrade as the device warms up.",
+  "intro.gpu-note": "Tidemote is best experienced with headphones on a computer with a dedicated graphics card. Phones and laptops will run with fewer particles and at a lower frame rate, and quality may degrade as the device warms up.",
   "intro.reports": "Send error reports",
   "intro.reports-info.aria": "About error reports",
   "linked.kind": "A species card",
