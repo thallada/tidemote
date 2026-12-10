@@ -11562,7 +11562,7 @@ ${POST_STRUCT}struct Loupe { center: vec2f, radius: f32, strength: f32, res: vec
 // Prefix of DRAW's View: reuse the inspection cameras, without another buffer (lit: 1 where the world's light shows,
 // the main view, the loupe and the live close-up; 0 in a card's portrait)
 struct MicroView { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, p: array<vec4f, 4>, level: f32, lit: u32 };
-struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32, snap: f32, q0: f32, q1: f32, q2: f32 };
+struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32, norm: f32, sq: f32, q1: f32, q2: f32 };
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> post: Post;
@@ -14507,18 +14507,38 @@ fn loupeScene(r: vec2f) -> vec3f {
 }
 
 // trails: carry last frame's image along with the camera, then fade it
-// The history at u: filtered, or (rp.snap, sprites a few pixels across under a moving camera) the one texel u falls in.
-// Filtered, a moving camera resamples it between pixels and spreads each sprite's light and coverage into its
-// neighbors, which the composite (dividing light by coverage) shows brighter: the view brightened about 3% far out as
-// it moved, and until 2026-12-06 such trails were dropped while the camera moved (they vanished on every zoom there).
-// Taken whole, nothing spreads; the engine moves the history by whole pixels as it pans (Engine._snapRes keeps the
-// rest for the next frame), so it never lags by more than half a pixel, and a zoom picks each pixel's nearest texel.
+// The history at u: filtered, or (rp.norm, unresolved sprites under a moving camera) pre-normalized bilinear with a
+// perceptual (sqrt-space) blend (rp.sq) for small sprites. Raw bilinear spreads inflated coverage (> 1 under trails)
+// and sharp 1 px dots in linear space before concave tonemapping and gamma, brightening the view as the camera moves;
+// nearest-neighbor pixel snapping (2026-12-06) avoided that blur on paper but jumped the whole history by 1 px every
+// time slow pan crossed a pixel (a 5-15% whole-world brightness strobe, worst at 50% render scale with glow off) and
+// produced nearest-neighbor banding and +15-40% lift on slow zoom. Dividing each tap by max(1, a) before filtering
+// prevents excess coverage from spilling into neighbors, and blending into sqrt-space filtering cancels the gamma
+// brightening while staying smooth at every subpixel phase (exact identity at rest and easing to raw bilinear by 6 px).
+fn reprojLoad(p: vec2i, lim: vec2i) -> vec4f { return max(textureLoad(src, clamp(p, vec2i(0), lim), 0), vec4f(0.0)); }
+fn bilerp4(a: vec4f, b: vec4f, c: vec4f, d: vec4f, f: vec2f) -> vec4f { return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
 fn reprojTap(u: vec2f) -> vec4f {
-  if (rp.snap > 0.5) {
-    let d = vec2f(textureDimensions(src));
-    return textureLoad(src, vec2i(clamp(floor(u * d), vec2f(0.0), d - 1.0)), 0);
+  if (rp.norm <= 0.0) { return textureSampleLevel(src, samp, u, 0.0); }
+  let d = vec2f(textureDimensions(src));
+  let lim = vec2i(d) - 1;
+  let p = u * d - 0.5;
+  let i0 = vec2i(floor(p));
+  let f = p - vec2f(i0);
+  let v00 = reprojLoad(i0, lim);
+  let v10 = reprojLoad(i0 + vec2i(1, 0), lim);
+  let v01 = reprojLoad(i0 + vec2i(0, 1), lim);
+  let v11 = reprojLoad(i0 + vec2i(1, 1), lim);
+  let n00 = v00 / max(1.0, v00.a);
+  let n10 = v10 / max(1.0, v10.a);
+  let n01 = v01 / max(1.0, v01.a);
+  let n11 = v11 / max(1.0, v11.a);
+  var res = bilerp4(n00, n10, n01, n11, f);
+  if (rp.sq > 0.0) {
+    let sq = bilerp4(sqrt(n00), sqrt(n10), sqrt(n01), sqrt(n11), f);
+    res = mix(res, sq * sq, rp.sq);
   }
-  return textureSampleLevel(src, samp, u, 0.0);
+  if (rp.norm < 1.0) { res = mix(bilerp4(v00, v10, v01, v11, f), res, rp.norm); }
+  return res;
 }
 @fragment fn fsReproj(i: VO) -> @location(0) vec4f {
   let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift;

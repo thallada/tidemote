@@ -77,17 +77,52 @@ export const MAX_STEPS = 512;
 export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false } = {}) {
   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
-  const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, late);
+  const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
+  await e._initShaders(onProgress);
   const errs = await e.compileErrors();
   if (errs.length) throw new Error('Shader compile failed:\n' + errs.join('\n'));
   await e.pipelinesReady(onProgress);
-  if (late) e._lateDone = e._compileLate();
+  if (late) {
+    e.late = { done: 0, total: e._later.length, needDone: 0, need: e._later.filter((j) => j.need).length };
+    if (late !== 'manual') e.startLate();
+  }
   return e;
+}
+
+// Yields at least one compositor frame so Viz SwapBuffers can present the loading animation between heavy GPU
+// compile bursts (falls back after 50 ms so background tabs still finish compiling).
+const yieldFrame = () => new Promise((r) => {
+  let done = false;
+  const fin = () => { if (!done) { done = true; r(); } };
+  const id = setTimeout(fin, 50);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { clearTimeout(id); setTimeout(fin, 0); });
+});
+
+// Runs a bounded pool of async pipeline compile jobs: probes the first job so warm-cache loads pay no stagger
+// delay, while cold compiles yield a compositor frame whenever >= 12 ms have elapsed since the last yield.
+async function runCompilePool(queue, concurrency, runJob, aborted = () => false) {
+  let lastYield = performance.now(), firstDone;
+  const firstProbe = new Promise((r) => { firstDone = r; });
+  const worker = async (idx) => {
+    if (idx > 0) await Promise.race([firstProbe, yieldFrame()]);
+    while (queue.length && !aborted()) {
+      if (performance.now() - lastYield >= 12) {
+        await yieldFrame();
+        lastYield = performance.now();
+        if (aborted()) break;
+      }
+      const item = queue.shift();
+      if (!item) break;
+      try { await runJob(item); } finally { firstDone(); }
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, (_, i) => worker(i)));
 }
 
 // Pipelines are created async: the browser compiles them in parallel, where created one by one it
 // compiles them in turn (an uncached start, 2026-10-23, RTX 4070 Ti on D3D12: 20.7 s in turn, 4.7 s
-// in parallel). Their rough compile costs there, in units of about 100 ms, weigh the progress shown.
+// in parallel). Their rough compile costs there, in units of about 100 ms, weigh the progress shown
+// and order the page's bounded compile pool longest-first.
 // The longest to compile, and not needed to start a world: coarse steps (fast speeds, low frame rates)
 // and the replay of a watched cell's decision.
 const COARSE_PIPES = ['senseMainCoarse', 'lifeMainCoarse', 'bodyTick', 'bodyArgs'];
@@ -97,7 +132,11 @@ const LATE = new Set([...COARSE_PIPES, 'mindMain', 'mindMainCoarse', 'rangeMain'
 // faster on a Pixel 3.)
 const LEAN_PIPES = ['lifeMainLean', 'lifeMainCoarseLean'];
 const LEAN_IDLE = { IDLE_HAND: 1, IDLE_DRY: 1, IDLE_RAIN: 1, IDLE_DUCK: 1 };
-const COMPILE_COST = { lifeMain: 26, fsPoint: 15, 'fsPointLive+live': 13, fsComposite: 11, fsLoupe: 8, matterMain: 5 };
+const COMPILE_COST = {
+  lifeMain: 26, fsPoint: 15, 'fsPointLive+live': 13, fsComposite: 11, senseMain: 10,
+  fsLoupe: 8, fsIce: 8, fsField: 6, matterMain: 5, fsStone: 5, 'fsStone edge': 4,
+  'fsFlagellum+live': 4, 'fsEvent+live': 4,
+};
 
 
 // how long the sea's wind takes to turn toward the tide's drift (simulated seconds, its time constant)
@@ -420,11 +459,32 @@ class Engine {
     this._surveyFrames = 0;
     this._surveySim = null;
 
-    // every pipeline below is a promise until pipelinesReady() puts the pipeline in its place
+    this._hasTimestamps = hasTimestamps;
+    this._late = late;
+  }
+
+  async _initShaders(onProgress) {
+    const d = this.device, b = this.b, K = this.K, format = this.format, late = this._late, hasTimestamps = this._hasTimestamps;
+    if (late) onProgress?.(0);
+    // every pipeline below is a promise until pipelinesReady() puts the pipeline in its place; on the page (late),
+    // descriptors are queued here and launched through a concurrency-capped pool in pipelinesReady() so CrGpuMain
+    // and Viz SwapBuffers are never starved by a burst of dozens of simultaneous shader compilations
     this._pipes = [];
-    const track = (pr, label) => { this._pipes.push({ pr, w: COMPILE_COST[label] ?? 1.5 }); return pr; };
-    const cPipe = (desc) => track(d.createComputePipelineAsync(desc), desc.label);
-    const rPipe = (desc) => track(d.createRenderPipelineAsync(desc), desc.label);
+    const enqueue = (desc, compute) => {
+      const w = COMPILE_COST[desc.label] ?? 1.5;
+      if (!late) {
+        const pr = compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc);
+        this._pipes.push({ pr, w });
+        return pr;
+      }
+      let resolve, reject;
+      const pr = new Promise((res, rej) => { resolve = res; reject = rej; });
+      pr.catch(() => {});
+      this._pipes.push({ desc, compute, pr, resolve, reject, w });
+      return pr;
+    };
+    const cPipe = (desc) => enqueue(desc, true);
+    const rPipe = (desc) => enqueue(desc, false);
     // The page (late): the pipelines a first frame can do without (the loupe, the close-up, the pipette's bore, cells'
     // insides and bridges, the full composite, the specks) compile in a second wave once the first is ready, two at a
     // time (_compileLate), each landing in place (set) with its bind groups (_rebindLate); until one lands what uses
@@ -445,18 +505,24 @@ class Engine {
     // scan became senseMain)
     const apple = d.adapterInfo?.vendor === 'apple';
     const lifeWG = apple ? 256 : 128;
-    // every module made here, for compileErrors
-    const shader = (desc) => { const m = d.createShaderModule(desc); this.modules.push(m); return m; };
+    // every module made here, for compileErrors (large modules yield a frame on the page so Tint parsing on CrGpuMain
+    // never blocks the loading animation across multiple modules back to back)
+    const shader = async (desc) => {
+      const m = d.createShaderModule(desc);
+      this.modules.push(m);
+      if (late && desc.code.length > 50000) await yieldFrame();
+      return m;
+    };
     this.modules = [];
-    this.simModule = shader({ code: simWGSL(K, { dp4a, lifeWG }), label: 'sim' });
-    this.pickModule = shader({ code: PICK_WGSL, label: 'pick' });
-    this.listenModule = shader({ code: LISTEN_WGSL, label: 'listen' });
-    this.watchModule = shader({ code: WATCH_WGSL, label: 'watch' });
-    this.surveyModule = shader({ code: SURVEY_WGSL, label: 'survey' });
-    this.noteModule = shader({ code: NOTE_WGSL, label: 'note' });
-    this.drawModule = shader({ code: DRAW_WGSL, label: 'draw' });
+    this.simModule = await shader({ code: simWGSL(K, { dp4a, lifeWG }), label: 'sim' });
+    this.pickModule = await shader({ code: PICK_WGSL, label: 'pick' });
+    this.listenModule = await shader({ code: LISTEN_WGSL, label: 'listen' });
+    this.watchModule = await shader({ code: WATCH_WGSL, label: 'watch' });
+    this.surveyModule = await shader({ code: SURVEY_WGSL, label: 'survey' });
+    this.noteModule = await shader({ code: NOTE_WGSL, label: 'note' });
+    this.drawModule = await shader({ code: DRAW_WGSL, label: 'draw' });
     // coarse steps drawn in between (LERP_WGSL): this.lerp is how far along the last step to draw the world, or null
-    const lerpModule = shader({ code: LERP_WGSL, label: 'lerp' });
+    const lerpModule = await shader({ code: LERP_WGSL, label: 'lerp' });
     this.cpLerp = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpApply' }, label: 'lerpApply' });
     this.cpLerpBack = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpRestore' }, label: 'lerpRestore' });
     this.lerp = null;
@@ -469,7 +535,7 @@ class Engine {
     this._lerpN = 0;
     this._lerpOk = false;
     // culling for the main view, the loupe and the specimen (CULL_WGSL): uniforms, segments, draw arguments
-    const cullModule = shader({ code: CULL_WGSL, label: 'cull' });
+    const cullModule = await shader({ code: CULL_WGSL, label: 'cull' });
     this.cpCull = cPipe({ layout: 'auto', compute: { module: cullModule, entryPoint: 'cullRows' }, label: 'cullRows' });
     this.cull = [0, 1, 2].map(() => {
       const u = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
@@ -480,11 +546,11 @@ class Engine {
     // particles are in grid-cell order (cellStart valid) once a step has sorted them
     this.sorted = false;
     b.inbondU = d.createBuffer({ size: 80, usage: U.UNIFORM | U.COPY_DST });
-    const inbond = shader({ code: INBOND_WGSL, label: 'inbond' });
+    const inbond = await shader({ code: INBOND_WGSL, label: 'inbond' });
     this.cpInbond = ['inbondReset', 'inbondGather', 'contactGather'].map((entryPoint) => cPipe({ layout: 'auto', compute: { module: inbond, entryPoint }, label: entryPoint }));
     this.cpCarry = cPipe({ layout: 'auto', compute: { module: inbond, entryPoint: 'touchCarry' }, label: 'touchCarry' });
     // physics-based low-Reynolds-number flagella (compute solver + tapered Catmull-Rom ribbon pass)
-    this.flagModule = shader({ code: FLAGELLA_WGSL, label: 'flagella' });
+    this.flagModule = await shader({ code: FLAGELLA_WGSL, label: 'flagella' });
     this.cpFlagella = cPipe({ layout: 'auto', compute: { module: this.flagModule, entryPoint: 'flagellaStep' }, label: 'flagellaStep' });
     b.flagU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST });
     b.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
@@ -494,7 +560,7 @@ class Engine {
     this._flagOn = false;
     this._flagGen = -1;
     // procedural biological interaction & death FX (EVENT_WGSL: reads in-view ledger events, injects Sway impulses, draws darkfield FX)
-    this.eventModule = shader({ code: EVENT_WGSL, label: 'eventFx' });
+    this.eventModule = await shader({ code: EVENT_WGSL, label: 'eventFx' });
     this.cpEventSync = cPipe({ layout: 'auto', compute: { module: this.eventModule, entryPoint: 'eventSync' }, label: 'eventSync' });
     b.eventU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
     b.evPool = d.createBuffer({ size: EVFX_MAX * EVFX_BYTES, usage: U.STORAGE | U.COPY_SRC });
@@ -532,7 +598,7 @@ class Engine {
     new Uint32Array(b.studioSway.getMappedRange()).fill(0xffffffff);
     b.studioSway.unmap();
     this.studioBridgeBG = null;
-    this.postModule = shader({ code: POST_WGSL, label: 'post' });
+    this.postModule = await shader({ code: POST_WGSL, label: 'post' });
 
     const cp = (mod, entryPoint) => cPipe({ layout: 'auto', compute: { module: mod, entryPoint }, label: entryPoint });
     this.cpDefs = {
@@ -598,12 +664,12 @@ class Engine {
     this.cpWatchArgs = cp(this.watchModule, 'watchArgs');
     this.cpSurvey = { pipe: cp(this.surveyModule, 'surveyMain'), bg: null };
     this.cpNote = { pipe: cp(this.noteModule, 'noteMain'), bg: null };
-    const seaModule = shader({ code: SEA_WGSL, label: 'sea' });
+    const seaModule = await shader({ code: SEA_WGSL, label: 'sea' });
     // the water's bend over the main view, read back for the page's overlays (seaShiftMap; seaShift)
     this.cpShift = cp(this.postModule, 'seaShiftMap');
     this.cpSeaField = cp(this.postModule, 'seaFieldMain');
     this.cpOptics = cp(this.postModule, 'opticsMain');
-    const iceShowModule = shader({ code: ICE_SHOW_WGSL, label: 'iceShow' });
+    const iceShowModule = await shader({ code: ICE_SHOW_WGSL, label: 'iceShow' });
     this.cpIceShow = cp(iceShowModule, 'iceShowMain');
     this.cpIceArgs = cp(iceShowModule, 'iceArgsMain');
     this.cpIceAxes = cp(iceShowModule, 'iceAxesMain');
@@ -782,7 +848,7 @@ class Engine {
     const holdDesc = (fmt = format) => rpDesc(this.postModule, 'vsFull', 'fsReproj', 'triangle-list', undefined, fmt);
     this.pHold = rPipe(holdDesc());
     // the panels' frosted glass (setGlass): blurred across into glassTex[1], then down into the view, faded as its panel
-    const glassMod = shader({ code: GLASS_WGSL, label: 'glass' });
+    const glassMod = await shader({ code: GLASS_WGSL, label: 'glass' });
     const glassFade = { color: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' }, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } };
     const glassDesc = (blend, fmt = format) => ({ layout: 'auto', label: 'fsGlass', primitive: { topology: 'triangle-list' },
       vertex: { module: glassMod, entryPoint: 'vsGlass' }, fragment: { module: glassMod, entryPoint: 'fsGlass', targets: [{ format: fmt, blend }] } });
@@ -805,7 +871,7 @@ class Engine {
     this.glass = [];
 
     // the main view's micro-suspension: specks found per frame, then drawn as quads (MICRO_WGSL)
-    this.microModule = shader({ code: MICRO_WGSL, label: 'micro' });
+    this.microModule = await shader({ code: MICRO_WGSL, label: 'micro' });
     this.cpMicro = defer({ layout: 'auto', compute: { module: this.microModule, entryPoint: 'microSpecks' }, label: 'microSpecks' }, true, (p) => { this.cpMicro = p; });
     this.pSpeck = defer(rpDesc(this.microModule, 'vsSpeck', 'fsSpeck', 'triangle-strip', additive), false, (p) => { this.pSpeck = p; });
     b.microU = d.createBuffer({ size: 256, usage: U.UNIFORM | U.COPY_DST });
@@ -814,14 +880,36 @@ class Engine {
     this.microData = new ArrayBuffer(256);
   }
 
-  // Waits for every pipeline the constructor started, puts each in its place (fields, arrays and
+  // Waits for every pipeline _initShaders queued, puts each in its place (fields, arrays and
   // objects one or two deep that hold a promise), then makes the bind groups that need their layouts.
   async pipelinesReady(onProgress) {
+    const d = this.device, b = this.b;
     const total = this._pipes.reduce((a, p) => a + p.w, 0);
     let done = 0;
     onProgress?.(0);
     try {
-      await Promise.all(this._pipes.map((p) => p.pr.then(() => { done += p.w; onProgress?.(done / total); })));
+      if (this._late) {
+        // Longest-first bounded pool: keeps CPU cores, GPU driver locks and CrGpuMain free so Viz
+        // SwapBuffers never stalls while dozens of pipelines compile on a cold shader cache.
+        const queue = [...this._pipes].sort((a, q) => q.w - a.w);
+        const cores = globalThis.navigator?.hardwareConcurrency || 4;
+        const concurrency = Math.max(2, Math.min(6, Math.floor(cores / 3)));
+        let failed = null;
+        await runCompilePool(queue, concurrency, async (p) => {
+          try {
+            const pipe = await (p.compute ? d.createComputePipelineAsync(p.desc) : d.createRenderPipelineAsync(p.desc));
+            p.resolve(pipe);
+            done += p.w;
+            onProgress?.(done / total);
+          } catch (e) {
+            failed ??= e;
+            p.reject(e);
+          }
+        }, () => !!failed);
+        if (failed) throw failed;
+      } else {
+        await Promise.all(this._pipes.map((p) => p.pr.then(() => { done += p.w; onProgress?.(done / total); })));
+      }
     } catch (e) {
       // a pipeline that fails validation is a shader error; anything else (a lost device) may pass on a retry
       throw new Error(e?.reason === 'validation' ? `Shader compile failed:\n${e.message}` : String(e?.message || e));
@@ -835,7 +923,6 @@ class Engine {
       }
     };
     await settle(this, 2);
-    const d = this.device, b = this.b;
     for (const c of this.cull) c.bg = d.createBindGroup({ layout: this.cpCull.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: c.u } }, { binding: 1, resource: { buffer: b.cellStart } },
       { binding: 2, resource: { buffer: c.segs } }, { binding: 3, resource: { buffer: c.args } }] });
@@ -881,26 +968,27 @@ class Engine {
     };
   }
 
+  /** Starts the second wave of shader compilation (called automatically unless createEngine got late: 'manual'). */
+  startLate() {
+    return (this._lateDone ??= this._compileLate());
+  }
+
   // The second wave (late, the page): compiled two at a time, each in place as it lands, its bind groups made then
   async _compileLate() {
     const d = this.device, queue = this._later;
     this._later = [];
     // how many have landed (or failed) of how many, for the page's indicator: onLate after each; and of those a world's
     // first moments need (job.need: cells' insides and bridges, jelly, the coarse steps), which the page's Begin waits for
-    this.late = { done: 0, total: queue.length, needDone: 0, need: queue.filter((j) => j.need).length };
-    const run = async () => {
-      while (queue.length) {
-        const j = queue.shift();
-        try {
-          j.set(await (j.compute ? d.createComputePipelineAsync(j.desc) : d.createRenderPipelineAsync(j.desc)));
-          this._rebindLate();
-        } catch (e) { console.error('[tidemote] pipeline', j.desc.label, e?.message || e); }
-        this.late.done++;
-        if (j.need) this.late.needDone++;
-        this.onLate?.(this.late);
-      }
-    };
-    await Promise.all([run(), run()]);
+    this.late ??= { done: 0, total: queue.length, needDone: 0, need: queue.filter((j) => j.need).length };
+    await runCompilePool(queue, 2, async (j) => {
+      try {
+        j.set(await (j.compute ? d.createComputePipelineAsync(j.desc) : d.createRenderPipelineAsync(j.desc)));
+        this._rebindLate();
+      } catch (e) { console.error('[tidemote] pipeline', j.desc.label, e?.message || e); }
+      this.late.done++;
+      if (j.need) this.late.needDone++;
+      this.onLate?.(this.late);
+    });
   }
 
   /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
@@ -3654,22 +3742,23 @@ class Engine {
         // the same moment counts as a 60 Hz frame.
         const t = this.settings.trails;
         let keep = Math.pow(t, 60 * (realT > lc.t ? Math.min(0.5, realT - lc.t) : 1 / 60));
-        // A moving camera resamples the last image between pixels, spreading each cell's light into its neighbors,
-        // where the living drawn over it no longer hide it: sprites a few pixels across brightened the view as the
-        // camera moved (3% far out). Those take the history texel by texel instead (reprojTap's snap), moved by whole
-        // pixels as the camera pans, what is left over kept for the next frame (_snapRes): no spreading, and the trails
-        // stay while zooming (until 2026-12-06 they carried nothing while the camera moved, and vanished on a zoom)
-        let shx = (wx * lc.ppu) / lc.w, shy = (wy * lc.ppu) / lc.h, snap = 0;
-        if (!carry && ps < 5 && (sx !== 1 || sy !== 1 || wx || wy)) {
-          const r = this._snapRes ??= [0, 0];
-          const px = wx * lc.ppu + r[0], py = wy * lc.ppu + r[1];
-          const ix = Math.round(px), iy = Math.round(py);
-          r[0] = px - ix; r[1] = py - iy;
-          shx = ix / lc.w; shy = iy / lc.h; snap = 1;
-        } else this._snapRes = null;
+        // A moving camera resamples the last image between pixels: raw linear filtering spreads inflated coverage
+        // (accum.a > 1) and sharp sub-pixel dots before concave tonemapping and gamma, brightening the view far out;
+        // whole-pixel snapping (2026-12-06) instead caused a periodic whole-world flicker on slow pan and banding on
+        // slow zoom. For unresolved sprites under a moving camera, reprojTap normalizes each tap's coverage before
+        // bilinear filtering (norm: eased out from 5 to 6 px where resolved fills already weight by 1 - trails) and
+        // blends into sqrt-space filtering for the smallest sprites (sq: eased out from 0.5 to 3.5 px), keeping trails
+        // smooth and visible through pan and zoom without flickering or brightening.
+        const shx = (wx * lc.ppu) / lc.w, shy = (wy * lc.ppu) / lc.h;
+        let norm = 0, sq = 0;
+        if (!carry && ps < 6 && (sx !== 1 || sy !== 1 || wx || wy)) {
+          const ease = (x) => { const v = Math.min(1, Math.max(0, x)); return v * v * (3 - 2 * v); };
+          norm = ease(6 - ps);
+          sq = ease((3.5 - ps) / 3);
+        }
         gain = (1 - keep) / (1 - t);
         if (keep > 0) {
-          d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, shx, shy, keep, lc.ppu, lc.w, lc.h, snap, 0, 0, 0]));
+          d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, shx, shy, keep, lc.ppu, lc.w, lc.h, norm, sq, 0, 0]));
           // (burnt in where the water showed them, by the change in its bend since the last frame: fsReprojFilm; after a
           // resize, with no field of the last frame's size, as before)
           const film = !carry && this._fieldWasOK;

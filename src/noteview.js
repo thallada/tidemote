@@ -305,13 +305,19 @@ export function createNoteView(g) {
   //   ├──[█████]──┤            a range bar: a band of comfort on a scale, the reading as a tick
   //      14    28              the band's ends
   // Each row has its own band of height, so nothing in one reaches into another; the block sits on a faint plate.
-  const RANGE_W = 120, SPLIT_W = 170, TABLE_W = 230, TABLE_ROW = 18;
+  const RANGE_W = 120, SPLIT_W = 170, SPLIT_HALF = 51, TABLE_W = 230, TABLE_ROW = 18;
+  function splitGeom(B) {
+    const dead = B.deaths.reduce((s2, d) => s2 + d[1], 0);
+    const sDead = `−${dead}`, sBorn = `+${B.born}`;
+    const padL = width('micro', sDead) + 4, padR = width('micro', sBorn) + 4;
+    return { dead, sDead, sBorn, padL, half: SPLIT_HALF, w: padL + 2 * SPLIT_HALF + padR };
+  }
   function labelSize(L) {
     const head = (L.eye ? width('eye', L.eye) : 0) + (L.tag ? width('tag', L.tag) + 10 + (L.eye ? 8 : 0) : 0);
     const row = (L.num ? width('num', L.num) + 8 : 0) + (L.main ? width('main', L.main) : 0) + (L.kind != null ? 14 : 0);
     const data = Math.max(0, ...(L.data || []).map((d, i) => width('data', d) + (L.dataKinds?.[i] != null ? 13 : 0)));
     const table = L.table ? Math.max(TABLE_W, ...(L.why || []).map((w2) => width('data', w2)), L.why ? width('micro', whyHead()) : 0) : 0;
-    const w = Math.max(head, row, data, table, L.range ? RANGE_W + 8 : 0, L.split || L.stack || L.wave ? SPLIT_W : 0);
+    const w = Math.max(head, row, data, table, L.range ? RANGE_W + 8 : 0, L.split ? splitGeom(L.split).w : 0, L.stack || L.wave ? SPLIT_W : 0);
     let h = 0;
     if (L.eye || L.tag) h += 13;
     if (L.num || L.main) h += (L.num ? 24 : 15) + 4;
@@ -389,7 +395,7 @@ export function createNoteView(g) {
     }
     if (L.wave) { yy += 16; wave(L.wave, dir > 0 ? x : x - SPLIT_W, yy, t - 0.25); yy += 10; }
     if (L.range) { yy += 22; range(L.range, dir > 0 ? x : x - RANGE_W, yy, t - 0.25); yy += 20; }
-    if (L.split) { yy += 12; split(L.split, dir > 0 ? x : x - SPLIT_W, yy, t - 0.25); yy += 12; }
+    if (L.split) { yy += 12; const sg = splitGeom(L.split); split(L.split, dir > 0 ? x : x - sg.w, yy, t - 0.25, sg); yy += 12; }
     if (L.stack) { yy += 10; stack(L.stack, dir > 0 ? x : x - SPLIT_W, yy, t - 0.25); yy += 6; }
     return { w, h: yy - y };
   }
@@ -425,19 +431,18 @@ export function createNoteView(g) {
     g.globalAlpha = a;
   }
   // SPLIT: a balance, deaths to the left of the zero (by cause, each its own shade) and births to its right, on one
-  // scale; its two totals at its ends
-  function split(B, x0, y, t) {
+  // scale; its two totals at its ends, measured so large counts stay inside the plate
+  function split(B, x0, y, t, sg = splitGeom(B)) {
     if (t < 0 && !reduced) return;
-    // (its totals at its ends, inside its width)
-    const a = g.globalAlpha, u = reduced ? 1 : ease(t / 0.5), mid = x0 + SPLIT_W / 2, half = SPLIT_W / 2 - 34;
-    const dead = B.deaths.reduce((s2, d) => s2 + d[1], 0), k = (half / Math.max(1, B.born, dead)) * u;
+    const a = g.globalAlpha, u = reduced ? 1 : ease(t / 0.5), mid = x0 + sg.padL + sg.half, half = sg.half;
+    const k = (half / Math.max(1, B.born, sg.dead)) * u;
     g.globalAlpha = a * (reduced ? 1 : clamp(t / 0.3, 0, 1));
     g.fillStyle = rgba(CYAN, 0.75); g.fillRect(mid + 1, y - 3, B.born * k, 6);
     let xx = mid - 1;
     B.deaths.forEach(([, c, tone], i) => { const w = c * k; g.fillStyle = rgba(tone, i % 2 ? 0.7 : 0.95); g.fillRect(xx - w, y - 3, Math.max(0, w - 1), 6); xx -= w; });
     g.fillStyle = rgba(INK, 0.9); g.fillRect(mid - 0.5, y - 6, 1, 12);
-    text('micro', `−${dead}`, mid - half - 4, y + 4, rgba(HOT, 1), 'right');
-    text('micro', `+${B.born}`, mid + half + 4, y + 4, rgba(CYAN, 1), 'left');
+    text('micro', sg.sDead, mid - half - 4, y + 4, rgba(HOT, 1), 'right');
+    text('micro', sg.sBorn, mid + half + 4, y + 4, rgba(CYAN, 1), 'left');
     g.globalAlpha = a;
   }
   // WAVE: a beat as an oscillograph, running at the beat's own rate (its genome's beats a second)

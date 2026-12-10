@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+aff737aa3abb", environment: "production", line: 2119, debugId: "d46bafda-dc39-42e9-b42e-1f22bf000000" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+210fa1444563", environment: "production", line: 2119, debugId: "9829822d-df61-4f95-9c3c-6e0dd9db439d" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -13918,7 +13918,7 @@ ${POST_STRUCT}struct Loupe { center: vec2f, radius: f32, strength: f32, res: vec
 // Prefix of DRAW's View: reuse the inspection cameras, without another buffer (lit: 1 where the world's light shows,
 // the main view, the loupe and the live close-up; 0 in a card's portrait)
 struct MicroView { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, p: array<vec4f, 4>, level: f32, lit: u32 };
-struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32, snap: f32, q0: f32, q1: f32, q2: f32 };
+struct Reproj { scale: vec2f, shift: vec2f, k: f32, p0: f32, p1: f32, p2: f32, norm: f32, sq: f32, q1: f32, q2: f32 };
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> post: Post;
@@ -16863,18 +16863,38 @@ fn loupeScene(r: vec2f) -> vec3f {
 }
 
 // trails: carry last frame's image along with the camera, then fade it
-// The history at u: filtered, or (rp.snap, sprites a few pixels across under a moving camera) the one texel u falls in.
-// Filtered, a moving camera resamples it between pixels and spreads each sprite's light and coverage into its
-// neighbors, which the composite (dividing light by coverage) shows brighter: the view brightened about 3% far out as
-// it moved, and until 2026-12-06 such trails were dropped while the camera moved (they vanished on every zoom there).
-// Taken whole, nothing spreads; the engine moves the history by whole pixels as it pans (Engine._snapRes keeps the
-// rest for the next frame), so it never lags by more than half a pixel, and a zoom picks each pixel's nearest texel.
+// The history at u: filtered, or (rp.norm, unresolved sprites under a moving camera) pre-normalized bilinear with a
+// perceptual (sqrt-space) blend (rp.sq) for small sprites. Raw bilinear spreads inflated coverage (> 1 under trails)
+// and sharp 1 px dots in linear space before concave tonemapping and gamma, brightening the view as the camera moves;
+// nearest-neighbor pixel snapping (2026-12-06) avoided that blur on paper but jumped the whole history by 1 px every
+// time slow pan crossed a pixel (a 5-15% whole-world brightness strobe, worst at 50% render scale with glow off) and
+// produced nearest-neighbor banding and +15-40% lift on slow zoom. Dividing each tap by max(1, a) before filtering
+// prevents excess coverage from spilling into neighbors, and blending into sqrt-space filtering cancels the gamma
+// brightening while staying smooth at every subpixel phase (exact identity at rest and easing to raw bilinear by 6 px).
+fn reprojLoad(p: vec2i, lim: vec2i) -> vec4f { return max(textureLoad(src, clamp(p, vec2i(0), lim), 0), vec4f(0.0)); }
+fn bilerp4(a: vec4f, b: vec4f, c: vec4f, d: vec4f, f: vec2f) -> vec4f { return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
 fn reprojTap(u: vec2f) -> vec4f {
-  if (rp.snap > 0.5) {
-    let d = vec2f(textureDimensions(src));
-    return textureLoad(src, vec2i(clamp(floor(u * d), vec2f(0.0), d - 1.0)), 0);
+  if (rp.norm <= 0.0) { return textureSampleLevel(src, samp, u, 0.0); }
+  let d = vec2f(textureDimensions(src));
+  let lim = vec2i(d) - 1;
+  let p = u * d - 0.5;
+  let i0 = vec2i(floor(p));
+  let f = p - vec2f(i0);
+  let v00 = reprojLoad(i0, lim);
+  let v10 = reprojLoad(i0 + vec2i(1, 0), lim);
+  let v01 = reprojLoad(i0 + vec2i(0, 1), lim);
+  let v11 = reprojLoad(i0 + vec2i(1, 1), lim);
+  let n00 = v00 / max(1.0, v00.a);
+  let n10 = v10 / max(1.0, v10.a);
+  let n01 = v01 / max(1.0, v01.a);
+  let n11 = v11 / max(1.0, v11.a);
+  var res = bilerp4(n00, n10, n01, n11, f);
+  if (rp.sq > 0.0) {
+    let sq = bilerp4(sqrt(n00), sqrt(n10), sqrt(n01), sqrt(n11), f);
+    res = mix(res, sq * sq, rp.sq);
   }
-  return textureSampleLevel(src, samp, u, 0.0);
+  if (rp.norm < 1.0) { res = mix(bilerp4(v00, v10, v01, v11, f), res, rp.norm); }
+  return res;
 }
 @fragment fn fsReproj(i: VO) -> @location(0) vec4f {
   let u = (i.uv - 0.5) * rp.scale + 0.5 + rp.shift;
@@ -21548,14 +21568,14 @@ fn evCellWhite(col: vec3f) -> vec3f {
     return out;
   }
   function compile(id, message) {
-    let fmt2;
+    let fmt3;
     try {
-      fmt2 = new IntlMessageFormat(message, LOCALE, void 0, { ignoreTag: false });
+      fmt3 = new IntlMessageFormat(message, LOCALE, void 0, { ignoreTag: false });
     } catch (e) {
       console.warn(`i18n: ${id}: ${e.message}`);
       return null;
     }
-    const ast = fmt2.getAst();
+    const ast = fmt3.getAst();
     if (ast.length === 1 && ast[0].type === 0) {
       const s = ast[0].value;
       return () => s;
@@ -21564,7 +21584,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
     const tags = [...tagsOf(ast)];
     const defaults = Object.fromEntries(tags.map((tg) => [tg, own(tg)]));
     return (values) => {
-      const r = fmt2.format(tags.length ? { ...defaults, ...values } : values);
+      const r = fmt3.format(tags.length ? { ...defaults, ...values } : values);
       return Array.isArray(r) ? r.join("") : String(r);
     };
   }
@@ -23354,18 +23374,74 @@ fn evCellWhite(col: vec3f) -> vec3f {
   async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false } = {}) {
     const unknown = Object.keys(K3).filter((k2) => !(k2 in DEFAULT_K));
     if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(", ")} (see DEFAULT_K in shaders.js)`);
-    const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K3 }, late);
+    const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K3 }, !!late);
+    await e._initShaders(onProgress);
     const errs = await e.compileErrors();
     if (errs.length) throw new Error("Shader compile failed:\n" + errs.join("\n"));
     await e.pipelinesReady(onProgress);
-    if (late) e._lateDone = e._compileLate();
+    if (late) {
+      e.late = { done: 0, total: e._later.length, needDone: 0, need: e._later.filter((j2) => j2.need).length };
+      if (late !== "manual") e.startLate();
+    }
     return e;
+  }
+  var yieldFrame = () => new Promise((r) => {
+    let done2 = false;
+    const fin = () => {
+      if (!done2) {
+        done2 = true;
+        r();
+      }
+    };
+    const id = setTimeout(fin, 50);
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => {
+      clearTimeout(id);
+      setTimeout(fin, 0);
+    });
+  });
+  async function runCompilePool(queue, concurrency, runJob, aborted = () => false) {
+    let lastYield = performance.now(), firstDone;
+    const firstProbe = new Promise((r) => {
+      firstDone = r;
+    });
+    const worker = async (idx) => {
+      if (idx > 0) await Promise.race([firstProbe, yieldFrame()]);
+      while (queue.length && !aborted()) {
+        if (performance.now() - lastYield >= 12) {
+          await yieldFrame();
+          lastYield = performance.now();
+          if (aborted()) break;
+        }
+        const item = queue.shift();
+        if (!item) break;
+        try {
+          await runJob(item);
+        } finally {
+          firstDone();
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, (_, i) => worker(i)));
   }
   var COARSE_PIPES = ["senseMainCoarse", "lifeMainCoarse", "bodyTick", "bodyArgs"];
   var LATE = /* @__PURE__ */ new Set([...COARSE_PIPES, "mindMain", "mindMainCoarse", "rangeMain"]);
   var LEAN_PIPES = ["lifeMainLean", "lifeMainCoarseLean"];
   var LEAN_IDLE = { IDLE_HAND: 1, IDLE_DRY: 1, IDLE_RAIN: 1, IDLE_DUCK: 1 };
-  var COMPILE_COST = { lifeMain: 26, fsPoint: 15, "fsPointLive+live": 13, fsComposite: 11, fsLoupe: 8, matterMain: 5 };
+  var COMPILE_COST = {
+    lifeMain: 26,
+    fsPoint: 15,
+    "fsPointLive+live": 13,
+    fsComposite: 11,
+    senseMain: 10,
+    fsLoupe: 8,
+    fsIce: 8,
+    fsField: 6,
+    matterMain: 5,
+    fsStone: 5,
+    "fsStone edge": 4,
+    "fsFlagellum+live": 4,
+    "fsEvent+live": 4
+  };
   var SEA_WIND_EASE = 30;
   var SEA_U_BYTES = 16 * (SEA_CASCADES + SEA.systems.length + 4 + SEA_LAYERS);
   var FLOOR_MS = 2;
@@ -23630,13 +23706,32 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.onSurvey = null;
       this._surveyFrames = 0;
       this._surveySim = null;
+      this._hasTimestamps = hasTimestamps;
+      this._late = late;
+    }
+    async _initShaders(onProgress) {
+      const d = this.device, b2 = this.b, K3 = this.K, format = this.format, late = this._late, hasTimestamps = this._hasTimestamps;
+      if (late) onProgress?.(0);
       this._pipes = [];
-      const track = (pr2, label3) => {
-        this._pipes.push({ pr: pr2, w: COMPILE_COST[label3] ?? 1.5 });
+      const enqueue = (desc, compute) => {
+        const w2 = COMPILE_COST[desc.label] ?? 1.5;
+        if (!late) {
+          const pr3 = compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc);
+          this._pipes.push({ pr: pr3, w: w2 });
+          return pr3;
+        }
+        let resolve, reject;
+        const pr2 = new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        pr2.catch(() => {
+        });
+        this._pipes.push({ desc, compute, pr: pr2, resolve, reject, w: w2 });
         return pr2;
       };
-      const cPipe = (desc) => track(d.createComputePipelineAsync(desc), desc.label);
-      const rPipe = (desc) => track(d.createRenderPipelineAsync(desc), desc.label);
+      const cPipe = (desc) => enqueue(desc, true);
+      const rPipe = (desc) => enqueue(desc, false);
       this._later = [];
       let firsts = 0;
       const defer = (desc, compute, set, first = false, need = first) => {
@@ -23647,20 +23742,21 @@ fn evCellWhite(col: vec3f) -> vec3f {
       const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has("packed_4x8_integer_dot_product");
       const apple = d.adapterInfo?.vendor === "apple";
       const lifeWG = apple ? 256 : 128;
-      const shader = (desc) => {
+      const shader = async (desc) => {
         const m = d.createShaderModule(desc);
         this.modules.push(m);
+        if (late && desc.code.length > 5e4) await yieldFrame();
         return m;
       };
       this.modules = [];
-      this.simModule = shader({ code: simWGSL(K3, { dp4a, lifeWG }), label: "sim" });
-      this.pickModule = shader({ code: PICK_WGSL, label: "pick" });
-      this.listenModule = shader({ code: LISTEN_WGSL, label: "listen" });
-      this.watchModule = shader({ code: WATCH_WGSL, label: "watch" });
-      this.surveyModule = shader({ code: SURVEY_WGSL, label: "survey" });
-      this.noteModule = shader({ code: NOTE_WGSL, label: "note" });
-      this.drawModule = shader({ code: DRAW_WGSL, label: "draw" });
-      const lerpModule = shader({ code: LERP_WGSL, label: "lerp" });
+      this.simModule = await shader({ code: simWGSL(K3, { dp4a, lifeWG }), label: "sim" });
+      this.pickModule = await shader({ code: PICK_WGSL, label: "pick" });
+      this.listenModule = await shader({ code: LISTEN_WGSL, label: "listen" });
+      this.watchModule = await shader({ code: WATCH_WGSL, label: "watch" });
+      this.surveyModule = await shader({ code: SURVEY_WGSL, label: "survey" });
+      this.noteModule = await shader({ code: NOTE_WGSL, label: "note" });
+      this.drawModule = await shader({ code: DRAW_WGSL, label: "draw" });
+      const lerpModule = await shader({ code: LERP_WGSL, label: "lerp" });
       this.cpLerp = cPipe({ layout: "auto", compute: { module: lerpModule, entryPoint: "lerpApply" }, label: "lerpApply" });
       this.cpLerpBack = cPipe({ layout: "auto", compute: { module: lerpModule, entryPoint: "lerpRestore" }, label: "lerpRestore" });
       this.lerp = null;
@@ -23669,7 +23765,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.leanRan = false;
       this._lerpN = 0;
       this._lerpOk = false;
-      const cullModule = shader({ code: CULL_WGSL, label: "cull" });
+      const cullModule = await shader({ code: CULL_WGSL, label: "cull" });
       this.cpCull = cPipe({ layout: "auto", compute: { module: cullModule, entryPoint: "cullRows" }, label: "cullRows" });
       this.cull = [0, 1, 2].map(() => {
         const u = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
@@ -23679,10 +23775,10 @@ fn evCellWhite(col: vec3f) -> vec3f {
       });
       this.sorted = false;
       b2.inbondU = d.createBuffer({ size: 80, usage: U.UNIFORM | U.COPY_DST });
-      const inbond = shader({ code: INBOND_WGSL, label: "inbond" });
+      const inbond = await shader({ code: INBOND_WGSL, label: "inbond" });
       this.cpInbond = ["inbondReset", "inbondGather", "contactGather"].map((entryPoint) => cPipe({ layout: "auto", compute: { module: inbond, entryPoint }, label: entryPoint }));
       this.cpCarry = cPipe({ layout: "auto", compute: { module: inbond, entryPoint: "touchCarry" }, label: "touchCarry" });
-      this.flagModule = shader({ code: FLAGELLA_WGSL, label: "flagella" });
+      this.flagModule = await shader({ code: FLAGELLA_WGSL, label: "flagella" });
       this.cpFlagella = cPipe({ layout: "auto", compute: { module: this.flagModule, entryPoint: "flagellaStep" }, label: "flagellaStep" });
       b2.flagU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST });
       b2.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
@@ -23691,7 +23787,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.flagData = new ArrayBuffer(192);
       this._flagOn = false;
       this._flagGen = -1;
-      this.eventModule = shader({ code: EVENT_WGSL, label: "eventFx" });
+      this.eventModule = await shader({ code: EVENT_WGSL, label: "eventFx" });
       this.cpEventSync = cPipe({ layout: "auto", compute: { module: this.eventModule, entryPoint: "eventSync" }, label: "eventSync" });
       b2.eventU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
       b2.evPool = d.createBuffer({ size: EVFX_MAX * EVFX_BYTES, usage: U.STORAGE | U.COPY_SRC });
@@ -23722,7 +23818,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       new Uint32Array(b2.studioSway.getMappedRange()).fill(4294967295);
       b2.studioSway.unmap();
       this.studioBridgeBG = null;
-      this.postModule = shader({ code: POST_WGSL, label: "post" });
+      this.postModule = await shader({ code: POST_WGSL, label: "post" });
       const cp = (mod, entryPoint) => cPipe({ layout: "auto", compute: { module: mod, entryPoint }, label: entryPoint });
       this.cpDefs = {
         seedMain: [0, 1, 9, 10, 11],
@@ -23777,11 +23873,11 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.cpWatchArgs = cp(this.watchModule, "watchArgs");
       this.cpSurvey = { pipe: cp(this.surveyModule, "surveyMain"), bg: null };
       this.cpNote = { pipe: cp(this.noteModule, "noteMain"), bg: null };
-      const seaModule = shader({ code: SEA_WGSL, label: "sea" });
+      const seaModule = await shader({ code: SEA_WGSL, label: "sea" });
       this.cpShift = cp(this.postModule, "seaShiftMap");
       this.cpSeaField = cp(this.postModule, "seaFieldMain");
       this.cpOptics = cp(this.postModule, "opticsMain");
-      const iceShowModule = shader({ code: ICE_SHOW_WGSL, label: "iceShow" });
+      const iceShowModule = await shader({ code: ICE_SHOW_WGSL, label: "iceShow" });
       this.cpIceShow = cp(iceShowModule, "iceShowMain");
       this.cpIceArgs = cp(iceShowModule, "iceArgsMain");
       this.cpIceAxes = cp(iceShowModule, "iceAxesMain");
@@ -23792,10 +23888,10 @@ fn evCellWhite(col: vec3f) -> vec3f {
       const additive = { color: { srcFactor: "one", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one", operation: "add" } };
       const trail = { color: { srcFactor: "constant", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "constant", dstFactor: "one", operation: "add" } };
       const over = { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" } };
-      const rpDesc = (mod, vs, fs, topology, blend, fmt2 = HDR, constants = {}) => ({
+      const rpDesc = (mod, vs, fs, topology, blend, fmt3 = HDR, constants = {}) => ({
         layout: "auto",
         vertex: { module: mod, entryPoint: vs },
-        fragment: { module: mod, entryPoint: fs, targets: [{ format: fmt2, blend }], constants },
+        fragment: { module: mod, entryPoint: fs, targets: [{ format: fmt3, blend }], constants },
         primitive: { topology },
         label: fs
       });
@@ -23835,7 +23931,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.pStoneLitM = rp(this.postModule, "vsFull", "fsStoneLitMicro", "triangle-list", void 0);
       this.pUp = rp(this.postModule, "vsFull", "fsUp", "triangle-list", additive);
       this.pMurk = rp(this.postModule, "vsFull", "fsMurk", "triangle-list", void 0);
-      const compDesc = (constants, fmt2 = format) => rpDesc(this.postModule, "vsComp", "fsComposite", "triangle-list", void 0, fmt2, constants);
+      const compDesc = (constants, fmt3 = format) => rpDesc(this.postModule, "vsComp", "fsComposite", "triangle-list", void 0, fmt3, constants);
       this.pComp = defer(compDesc({}), false, (p2) => {
         this.pComp = p2;
       });
@@ -23880,8 +23976,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.pIce = rp(this.postModule, "vsComp", "fsIce", "triangle-list");
       this.cpCompPick = cPipe({ layout: "auto", compute: { module: this.postModule, entryPoint: "compPick" }, label: "compPick" });
       b2.compArgs = d.createBuffer({ size: 80, usage: U.STORAGE | U.INDIRECT });
-      const loupeDesc = (fmt2 = format) => rpDesc(this.postModule, "vsLoupe", "fsLoupe", "triangle-list", over, fmt2);
-      const plainDesc = (fmt2 = format) => rpDesc(this.postModule, "vsFull", "fsPlain", "triangle-list", void 0, fmt2);
+      const loupeDesc = (fmt3 = format) => rpDesc(this.postModule, "vsLoupe", "fsLoupe", "triangle-list", over, fmt3);
+      const plainDesc = (fmt3 = format) => rpDesc(this.postModule, "vsFull", "fsPlain", "triangle-list", void 0, fmt3);
       this.pLoupe = defer(loupeDesc(), false, (p2) => {
         this.pLoupe = p2;
       }, true, false);
@@ -23971,53 +24067,53 @@ fn evCellWhite(col: vec3f) -> vec3f {
       this.cpShapeDirty = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "shapeDirty" }, label: "shapeDirty" });
       this.cpShapeBake = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "shapeBake" }, label: "shapeBake" });
       b2.holdU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
-      const holdDesc = (fmt2 = format) => rpDesc(this.postModule, "vsFull", "fsReproj", "triangle-list", void 0, fmt2);
+      const holdDesc = (fmt3 = format) => rpDesc(this.postModule, "vsFull", "fsReproj", "triangle-list", void 0, fmt3);
       this.pHold = rPipe(holdDesc());
-      const glassMod = shader({ code: GLASS_WGSL, label: "glass" });
+      const glassMod = await shader({ code: GLASS_WGSL, label: "glass" });
       const glassFade = { color: { srcFactor: "constant", dstFactor: "one-minus-constant", operation: "add" }, alpha: { srcFactor: "zero", dstFactor: "one", operation: "add" } };
-      const glassDesc = (blend, fmt2 = format) => ({
+      const glassDesc = (blend, fmt3 = format) => ({
         layout: "auto",
         label: "fsGlass",
         primitive: { topology: "triangle-list" },
         vertex: { module: glassMod, entryPoint: "vsGlass" },
-        fragment: { module: glassMod, entryPoint: "fsGlass", targets: [{ format: fmt2, blend }] }
+        fragment: { module: glassMod, entryPoint: "fsGlass", targets: [{ format: fmt3, blend }] }
       });
       this.pGlass = [rPipe(glassDesc(void 0)), rPipe(glassDesc(glassFade))];
-      this._canvasJobs = (fmt2) => [
-        [compDesc({}, fmt2), (p2) => {
+      this._canvasJobs = (fmt3) => [
+        [compDesc({}, fmt3), (p2) => {
           this.pComp = p2;
         }],
-        [compDesc({ MICRO_SUSPENSION: 0 }, fmt2), (p2) => {
+        [compDesc({ MICRO_SUSPENSION: 0 }, fmt3), (p2) => {
           this.pCompClear = p2;
         }],
-        [compDesc({ LEAN: 1 }, fmt2), (p2) => {
+        [compDesc({ LEAN: 1 }, fmt3), (p2) => {
           this.pCompLean = p2;
         }],
-        [compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 }, fmt2), (p2) => {
+        [compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 }, fmt3), (p2) => {
           this.pCompClearLean = p2;
         }],
-        ...this.compParts.flatMap((q2) => [{}, { MICRO_SUSPENSION: 0 }].map((m, i) => [compDesc({ LEAN: 1, ...m, ...q2.part }, fmt2), (p2) => {
+        ...this.compParts.flatMap((q2) => [{}, { MICRO_SUSPENSION: 0 }].map((m, i) => [compDesc({ LEAN: 1, ...m, ...q2.part }, fmt3), (p2) => {
           q2.p[i] = p2;
         }])),
-        [loupeDesc(fmt2), (p2) => {
+        [loupeDesc(fmt3), (p2) => {
           this.pLoupe = p2;
         }],
-        [plainDesc(fmt2), (p2) => {
+        [plainDesc(fmt3), (p2) => {
           this.pPlain = p2;
         }],
-        [holdDesc(fmt2), (p2) => {
+        [holdDesc(fmt3), (p2) => {
           this.pHold = p2;
         }],
-        [glassDesc(void 0, fmt2), (p2) => {
+        [glassDesc(void 0, fmt3), (p2) => {
           this.pGlass[0] = p2;
         }],
-        [glassDesc(glassFade, fmt2), (p2) => {
+        [glassDesc(glassFade, fmt3), (p2) => {
           this.pGlass[1] = p2;
         }]
       ];
       this.glassU = [0, 1].map(() => d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
       this.glass = [];
-      this.microModule = shader({ code: MICRO_WGSL, label: "micro" });
+      this.microModule = await shader({ code: MICRO_WGSL, label: "micro" });
       this.cpMicro = defer({ layout: "auto", compute: { module: this.microModule, entryPoint: "microSpecks" }, label: "microSpecks" }, true, (p2) => {
         this.cpMicro = p2;
       });
@@ -24029,17 +24125,37 @@ fn evCellWhite(col: vec3f) -> vec3f {
       b2.microArgs = d.createBuffer({ size: 16, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
       this.microData = new ArrayBuffer(256);
     }
-    // Waits for every pipeline the constructor started, puts each in its place (fields, arrays and
+    // Waits for every pipeline _initShaders queued, puts each in its place (fields, arrays and
     // objects one or two deep that hold a promise), then makes the bind groups that need their layouts.
     async pipelinesReady(onProgress) {
+      const d = this.device, b2 = this.b;
       const total = this._pipes.reduce((a, p2) => a + p2.w, 0);
       let done2 = 0;
       onProgress?.(0);
       try {
-        await Promise.all(this._pipes.map((p2) => p2.pr.then(() => {
-          done2 += p2.w;
-          onProgress?.(done2 / total);
-        })));
+        if (this._late) {
+          const queue = [...this._pipes].sort((a, q2) => q2.w - a.w);
+          const cores = globalThis.navigator?.hardwareConcurrency || 4;
+          const concurrency = Math.max(2, Math.min(6, Math.floor(cores / 3)));
+          let failed = null;
+          await runCompilePool(queue, concurrency, async (p2) => {
+            try {
+              const pipe2 = await (p2.compute ? d.createComputePipelineAsync(p2.desc) : d.createRenderPipelineAsync(p2.desc));
+              p2.resolve(pipe2);
+              done2 += p2.w;
+              onProgress?.(done2 / total);
+            } catch (e) {
+              failed ??= e;
+              p2.reject(e);
+            }
+          }, () => !!failed);
+          if (failed) throw failed;
+        } else {
+          await Promise.all(this._pipes.map((p2) => p2.pr.then(() => {
+            done2 += p2.w;
+            onProgress?.(done2 / total);
+          })));
+        }
       } catch (e) {
         throw new Error(e?.reason === "validation" ? `Shader compile failed:
 ${e.message}` : String(e?.message || e));
@@ -24053,7 +24169,6 @@ ${e.message}` : String(e?.message || e));
         }
       };
       await settle(this, 2);
-      const d = this.device, b2 = this.b;
       for (const c of this.cull) c.bg = d.createBindGroup({ layout: this.cpCull.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: c.u } },
         { binding: 1, resource: { buffer: b2.cellStart } },
@@ -24096,13 +24211,13 @@ ${e.message}` : String(e?.message || e));
      * format. Resolves to a function that switches them in, to be called in the same task as the canvas is configured
      * anew (before the next frame), or to null when the format stays.
      */
-    async prepareFormat(fmt2) {
+    async prepareFormat(fmt3) {
       await Promise.allSettled([this._lateDone, this._wave1]);
-      if (fmt2 === this.format) return null;
-      const jobs = this._canvasJobs(fmt2);
+      if (fmt3 === this.format) return null;
+      const jobs = this._canvasJobs(fmt3);
       const pipes = await Promise.all(jobs.map(([desc]) => this.device.createRenderPipelineAsync(desc)));
       return () => {
-        this.format = fmt2;
+        this.format = fmt3;
         jobs.forEach(([, set], i) => set(pipes[i]));
         this.compBG = this.compClearBG = this.compLeanBG = this.compClearLeanBG = null;
         for (const q2 of this.compParts) q2.bg = [null, null];
@@ -24113,26 +24228,26 @@ ${e.message}` : String(e?.message || e));
         this._rebindLate();
       };
     }
+    /** Starts the second wave of shader compilation (called automatically unless createEngine got late: 'manual'). */
+    startLate() {
+      return this._lateDone ??= this._compileLate();
+    }
     // The second wave (late, the page): compiled two at a time, each in place as it lands, its bind groups made then
     async _compileLate() {
       const d = this.device, queue = this._later;
       this._later = [];
-      this.late = { done: 0, total: queue.length, needDone: 0, need: queue.filter((j2) => j2.need).length };
-      const run2 = async () => {
-        while (queue.length) {
-          const j2 = queue.shift();
-          try {
-            j2.set(await (j2.compute ? d.createComputePipelineAsync(j2.desc) : d.createRenderPipelineAsync(j2.desc)));
-            this._rebindLate();
-          } catch (e) {
-            console.error("[tidemote] pipeline", j2.desc.label, e?.message || e);
-          }
-          this.late.done++;
-          if (j2.need) this.late.needDone++;
-          this.onLate?.(this.late);
+      this.late ??= { done: 0, total: queue.length, needDone: 0, need: queue.filter((j2) => j2.need).length };
+      await runCompilePool(queue, 2, async (j2) => {
+        try {
+          j2.set(await (j2.compute ? d.createComputePipelineAsync(j2.desc) : d.createRenderPipelineAsync(j2.desc)));
+          this._rebindLate();
+        } catch (e) {
+          console.error("[tidemote] pipeline", j2.desc.label, e?.message || e);
         }
-      };
-      await Promise.all([run2(), run2()]);
+        this.late.done++;
+        if (j2.need) this.late.needDone++;
+        this.onLate?.(this.late);
+      });
     }
     /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
     closeupReady(studio = false) {
@@ -27351,20 +27466,19 @@ ${e.message}` : String(e?.message || e));
           const sx = lc.ppu * W4 / (cam.ppu * lc.w), sy = lc.ppu * H4 / (cam.ppu * lc.h);
           const t = this.settings.trails;
           let keep = Math.pow(t, 60 * (realT > lc.t ? Math.min(0.5, realT - lc.t) : 1 / 60));
-          let shx = wx * lc.ppu / lc.w, shy = wy * lc.ppu / lc.h, snap = 0;
-          if (!carry && ps < 5 && (sx !== 1 || sy !== 1 || wx || wy)) {
-            const r = this._snapRes ??= [0, 0];
-            const px = wx * lc.ppu + r[0], py = wy * lc.ppu + r[1];
-            const ix = Math.round(px), iy = Math.round(py);
-            r[0] = px - ix;
-            r[1] = py - iy;
-            shx = ix / lc.w;
-            shy = iy / lc.h;
-            snap = 1;
-          } else this._snapRes = null;
+          const shx = wx * lc.ppu / lc.w, shy = wy * lc.ppu / lc.h;
+          let norm = 0, sq = 0;
+          if (!carry && ps < 6 && (sx !== 1 || sy !== 1 || wx || wy)) {
+            const ease4 = (x) => {
+              const v2 = Math.min(1, Math.max(0, x));
+              return v2 * v2 * (3 - 2 * v2);
+            };
+            norm = ease4(6 - ps);
+            sq = ease4((3.5 - ps) / 3);
+          }
           gain = (1 - keep) / (1 - t);
           if (keep > 0) {
-            d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, shx, shy, keep, lc.ppu, lc.w, lc.h, snap, 0, 0, 0]));
+            d.queue.writeBuffer(this.b.reprojU, 0, new Float32Array([sx, sy, shx, shy, keep, lc.ppu, lc.w, lc.h, norm, sq, 0, 0]));
             const film = !carry && this._fieldWasOK;
             pass2.setPipeline(film ? this.main.reprojFilm : this.main.reproj);
             pass2.setBindGroup(0, carry ? carry.bg : (film ? this.reprojFilmBG : this.reprojBG)[srcI]);
@@ -34456,41 +34570,29 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   }
   var bodyPatch = (edges, start2, max) => component(edges, new Uint8Array(edges.length), start2, max);
 
-  // src/loader.js
+  // src/loader-core.js
   var C = {
     line: "rgba(130, 205, 214, 0.22)",
     line2: "rgba(150, 222, 230, 0.55)",
     ink2: "#a3bdbe",
     ink3: "#6f8a8c",
     sun: "#f1e3a0",
-    sunLine: "rgba(241, 227, 160, 0.5)"
-  };
-  var KINDS = [
-    ["#cfe86a", tr("loader.kind.photosynth", "PRODUCER"), tr("loader.kind-short.photosynth", "PHOTO")],
-    ["#7fd6df", tr("loader.kind.grazer", "GRAZER"), tr("loader.kind-short.grazer", "GRAZER")],
-    ["#ff8a6a", tr("loader.kind.predator", "PREDATOR"), tr("loader.kind-short.predator", "PRED")],
-    ["#c3a2f0", tr("loader.kind.scavenger", "SCAVENGER"), tr("loader.kind-short.scavenger", "SCAV")]
-  ];
-  var WORDS2 = {
-    acquiring: tr("loader.acquiring", "ACQUIRING"),
-    specimen: tr("loader.specimen", "SPECIMEN"),
-    specimenNo: (no2) => tr("loader.specimen-no", "SPECIMEN {no}", { no: no2 }),
-    no: (no2) => tr("loader.no", "NO {no}", { no: no2 }),
-    cells: (n2) => tr("loader.cells", "CELLS {n}", { n: n2 }),
-    size: (n2) => tr("loader.size", "{n} µm", { n: n2 }),
-    field: tr("loader.field", "FIELD 01"),
-    count: (n2) => tr("loader.count", "N {n}", { n: n2 }),
-    temp: (t) => tr("loader.temp", "{t}°", { t }),
-    lux: (n2) => tr("loader.lux", "LUX {n}%", { n: n2 })
+    sunLine: "rgba(241, 227, 160, 0.5)",
+    floater: "#e6f7f8",
+    floaterRing: "rgba(230, 247, 248, 0.45)"
   };
   var TAU2 = Math.PI * 2;
   var SWEEP = 1.2;
   var GAIN = 10;
   var DAMP = 0.88;
-  var FMAX = 0.7;
-  var VMAX = 1.6;
+  var FMAX = 0.72;
+  var VMAX = 1.75;
+  var COLONY_N = 118;
+  var FLOATER_N = 7;
+  var SENTINEL = "";
   var clamp7 = (x, a, b2) => Math.max(a, Math.min(b2, x));
   var pad2 = (n2, w2) => String(Math.max(0, Math.round(n2))).padStart(w2, "0");
+  var fmt2 = (tpl, v2) => tpl.replace(SENTINEL, String(v2));
   var font = (ctx) => {
     ctx.font = "500 9px Saira, 'Bahnschrift', sans-serif";
     ctx.letterSpacing = "1.6px";
@@ -34521,17 +34623,53 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     ctx.stroke();
   }
-  function reticle2(W4, H4, ctx) {
-    const wide = W4 >= 2 * (H4 / 2 - 16) + 220;
-    font(ctx);
-    const colW = Math.max(...[WORDS2.acquiring, WORDS2.specimen, WORDS2.cells("00"), KINDS[1][2], WORDS2.size("000"), WORDS2.field, WORDS2.lux("00"), WORDS2.temp("00.0")].map((x) => ctx.measureText(x).width));
-    const gap = 16;
-    const R3 = wide ? H4 / 2 - 16 : Math.max(36, Math.min(H4 / 2 - 16, W4 / 2 - gap - colW - 4));
-    const cx = W4 / 2, cy = H4 / 2;
+  function reticle2(W4, H4, ctx, strings) {
+    const { kinds: KINDS2, words: W_TPL } = strings;
     const rnd = Math.random;
-    const T3 = KINDS.length;
-    const KIN3 = [0.5, 1], OTHER2 = [-0.6, 0.2];
-    const MUTUAL = 0.6;
+    const T3 = KINDS2.length;
+    const gap = 16;
+    let wide = false, colW = 60, R3 = 60, cx = W4 / 2, cy = H4 / 2;
+    const measureLayout = (w2, h) => {
+      const oldCx = cx, oldCy = cy, oldR = R3;
+      W4 = w2;
+      H4 = h;
+      wide = W4 >= 2 * (H4 / 2 - 16) + 220;
+      font(ctx);
+      const samples = [
+        W_TPL.acquiring,
+        W_TPL.specimen,
+        fmt2(W_TPL.cells, "00"),
+        KINDS2[1][2],
+        fmt2(W_TPL.size, "000"),
+        W_TPL.field,
+        fmt2(W_TPL.lux, "00"),
+        fmt2(W_TPL.temp, "00.0")
+      ];
+      colW = Math.max(...samples.map((x) => ctx.measureText(x).width));
+      R3 = wide ? H4 / 2 - 16 : Math.max(36, Math.min(H4 / 2 - 16, W4 / 2 - gap - colW - 4));
+      cx = W4 / 2;
+      cy = H4 / 2;
+      if (P3 && oldR > 0) {
+        const s = R3 / oldR;
+        for (const p2 of P3) {
+          p2.x = cx + (p2.x - oldCx) * s;
+          p2.y = cy + (p2.y - oldCy) * s;
+          if (p2.trail) for (const pt2 of p2.trail) {
+            pt2.x = cx + (pt2.x - oldCx) * s;
+            pt2.y = cy + (pt2.y - oldCy) * s;
+          }
+        }
+        for (const g2 of glints) {
+          g2.x = cx + (g2.x - oldCx) * s;
+          g2.y = cy + (g2.y - oldCy) * s;
+        }
+      }
+    };
+    let P3 = null;
+    const glints = [];
+    measureLayout(W4, H4);
+    const KIN3 = [0.45, 0.95], OTHER2 = [-0.7, 0.42];
+    const MUTUAL = 0.35;
     const M2 = Array.from({ length: T3 }, (_, a) => Array.from({ length: T3 }, (_2, b2) => {
       const [lo2, hi2] = a === b2 ? KIN3 : OTHER2;
       return lo2 + rnd() * (hi2 - lo2);
@@ -34542,18 +34680,36 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       M2[b2][a] += (m - M2[b2][a]) * MUTUAL;
     }
     const Mt2 = M2.map((r) => [...r]);
-    const P3 = Array.from({ length: 120 }, (_, i) => {
-      const a = rnd() * TAU2, r = Math.sqrt(rnd()) * R3 * 0.9;
-      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, vx: 0, vy: 0, t: i % T3 };
+    P3 = Array.from({ length: COLONY_N + FLOATER_N }, (_, i) => {
+      const a = rnd() * TAU2, r = Math.sqrt(rnd()) * R3 * 0.88;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      if (i < COLONY_N) return { x, y, vx: 0, vy: 0, t: i % T3, floater: false, ph: rnd() * TAU2 };
+      const ang = rnd() * TAU2, spd = 0.72 + rnd() * 0.45;
+      return {
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        t: i % T3,
+        floater: true,
+        ang,
+        turn: (rnd() - 0.5) * 1.4,
+        spd,
+        ph: rnd() * TAU2,
+        bumpAt: -9,
+        trail: []
+      };
     });
     let lock = null, lockAt = -9, serial = Math.floor(rnd() * 900) + 100, mutAt = 0;
-    const kinOf = (p2) => P3.filter((q2) => q2.t === p2.t && Math.hypot(q2.x - p2.x, q2.y - p2.y) < 16);
-    const step = (dt2) => {
+    const kinOf = (p2) => P3.filter((q2) => !q2.floater && q2.t === p2.t && Math.hypot(q2.x - p2.x, q2.y - p2.y) < 16);
+    const step = (t, dt2) => {
       const rr2 = 26;
-      for (const p2 of P3) {
+      for (let i = 0; i < COLONY_N; i++) {
+        const p2 = P3[i];
         let fx = 0, fy = 0;
-        for (const q2 of P3) {
-          if (q2 === p2) continue;
+        for (let j2 = 0; j2 < COLONY_N; j2++) {
+          if (i === j2) continue;
+          const q2 = P3[j2];
           const dx2 = q2.x - p2.x, dy2 = q2.y - p2.y, d2 = Math.hypot(dx2, dy2);
           if (d2 > rr2 || d2 < 1e-3) continue;
           const x = d2 / rr2;
@@ -34572,8 +34728,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           fx -= dx / d * k2 * k2 * 2;
           fy -= dy / d * k2 * k2 * 2;
         }
-        fx += -dy / R3 * 0.2;
-        fy += dx / R3 * 0.2;
+        fx += -dy / R3 * 0.22 + Math.sin(t * 0.6 + p2.y * 0.045 + p2.ph) * 0.07;
+        fy += dx / R3 * 0.22 + Math.cos(t * 0.55 + p2.x * 0.045 + p2.ph) * 0.07;
         p2.vx = p2.vx * DAMP + fx * GAIN * dt2;
         p2.vy = p2.vy * DAMP + fy * GAIN * dt2;
         const v2 = Math.hypot(p2.vx, p2.vy);
@@ -34582,25 +34738,117 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           p2.vy *= VMAX / v2;
         }
       }
-      for (let a = 0; a < T3; a++) for (let b2 = 0; b2 < T3; b2++) M2[a][b2] += (Mt2[a][b2] - M2[a][b2]) * Math.min(1, dt2 * 0.6);
-      for (const p2 of P3) {
-        p2.x += p2.vx;
-        p2.y += p2.vy;
-        const dx = p2.x - cx, dy = p2.y - cy, d = Math.hypot(dx, dy), max = R3 * 0.94;
-        if (d > max) {
-          p2.x = cx + dx / d * max;
-          p2.y = cy + dy / d * max;
-          p2.vx *= 0.5;
-          p2.vy *= 0.5;
+      for (let i = COLONY_N; i < P3.length; i++) {
+        const p2 = P3[i];
+        p2.turn = clamp7(p2.turn + (rnd() - 0.5) * 6.5 * dt2, -2.4, 2.4);
+        if (rnd() < dt2 * 0.55) p2.turn = (rnd() - 0.5) * 3;
+        p2.ang += (p2.turn + Math.sin(t * 4.5 + p2.ph) * 0.5) * dt2;
+        const rx = p2.x - cx, ry = p2.y - cy, rd = Math.hypot(rx, ry);
+        if (rd > R3 * 0.72) {
+          const inward = Math.atan2(-ry, -rx);
+          let diff = ((inward - p2.ang + Math.PI) % TAU2 + TAU2) % TAU2 - Math.PI;
+          p2.ang += diff * clamp7((rd - R3 * 0.72) / (R3 * 0.2), 0, 1) * 4.5 * dt2;
+        }
+        const tx = Math.cos(p2.ang) * p2.spd, ty = Math.sin(p2.ang) * p2.spd;
+        p2.vx += (tx - p2.vx) * Math.min(1, dt2 * 4.2);
+        p2.vy += (ty - p2.vy) * Math.min(1, dt2 * 4.2);
+        let hit = false, nxSum = 0, nySum = 0, hitX = 0, hitY = 0, hits = 0;
+        for (let j2 = 0; j2 < P3.length; j2++) {
+          if (i === j2) continue;
+          const q2 = P3[j2];
+          const dx = p2.x - q2.x, dy = p2.y - q2.y;
+          const bumpR = q2.floater ? 10 : 8.5;
+          if (Math.abs(dx) > bumpR || Math.abs(dy) > bumpR) continue;
+          const d = Math.hypot(dx, dy);
+          if (d >= bumpR || d < 1e-3) continue;
+          const nx = dx / d, ny = dy / d, pen = 1 - d / bumpR;
+          if (q2.floater) {
+            const kick = 0.55 * pen + 0.25;
+            p2.vx += nx * kick;
+            p2.vy += ny * kick;
+            q2.vx -= nx * kick;
+            q2.vy -= ny * kick;
+          } else {
+            const kick = 0.95 * pen + 0.55;
+            q2.vx -= nx * kick - ny * (p2.turn * 0.08);
+            q2.vy -= ny * kick + nx * (p2.turn * 0.08);
+            const qv = Math.hypot(q2.vx, q2.vy);
+            if (qv > VMAX * 1.35) {
+              q2.vx *= VMAX * 1.35 / qv;
+              q2.vy *= VMAX * 1.35 / qv;
+            }
+            nxSum += nx;
+            nySum += ny;
+            hitX += q2.x;
+            hitY += q2.y;
+            hits++;
+          }
+          hit = true;
+        }
+        if (hits) {
+          const nm = Math.hypot(nxSum, nySum) || 1;
+          const nx = nxSum / nm, ny = nySum / nm;
+          const dot = p2.vx * nx + p2.vy * ny;
+          if (dot < 0) {
+            p2.vx -= 1.65 * dot * nx;
+            p2.vy -= 1.65 * dot * ny;
+          } else {
+            p2.vx += nx * 0.45;
+            p2.vy += ny * 0.45;
+          }
+          p2.ang = Math.atan2(p2.vy, p2.vx) + (rnd() - 0.5) * 0.35;
+          if (t - p2.bumpAt > 0.2 && glints.length < 14) {
+            p2.bumpAt = t;
+            glints.push({ x: (p2.x + hitX / hits) * 0.5, y: (p2.y + hitY / hits) * 0.5, t0: t, col: KINDS2[p2.t][0] });
+          }
+        } else if (hit) {
+          p2.ang = Math.atan2(p2.vy, p2.vx);
+        }
+        const v2 = Math.hypot(p2.vx, p2.vy);
+        const maxFv = p2.spd * 1.6;
+        if (v2 > maxFv) {
+          p2.vx *= maxFv / v2;
+          p2.vy *= maxFv / v2;
         }
       }
+      for (let a = 0; a < T3; a++) for (let b2 = 0; b2 < T3; b2++) M2[a][b2] += (Mt2[a][b2] - M2[a][b2]) * Math.min(1, dt2 * 0.85);
+      const fStep = dt2 * 30;
+      for (const p2 of P3) {
+        if (p2.floater) {
+          p2.trail.push({ x: p2.x, y: p2.y });
+          if (p2.trail.length > 8) p2.trail.shift();
+          p2.x += p2.vx * fStep;
+          p2.y += p2.vy * fStep;
+        } else {
+          p2.x += p2.vx;
+          p2.y += p2.vy;
+        }
+        const dx = p2.x - cx, dy = p2.y - cy, d = Math.hypot(dx, dy), max = R3 * 0.94;
+        if (d > max) {
+          const nx = dx / d, ny = dy / d;
+          p2.x = cx + nx * max;
+          p2.y = cy + ny * max;
+          if (p2.floater) {
+            const dot = p2.vx * nx + p2.vy * ny;
+            if (dot > 0) {
+              p2.vx -= 1.8 * dot * nx;
+              p2.vy -= 1.8 * dot * ny;
+            }
+            p2.ang = Math.atan2(p2.vy, p2.vx);
+          } else {
+            p2.vx *= 0.5;
+            p2.vy *= 0.5;
+          }
+        }
+      }
+      for (let i = glints.length - 1; i >= 0; i--) if (t - glints[i].t0 > 0.32) glints.splice(i, 1);
     };
-    return (t, dt2) => {
-      step(Math.min(dt2, 0.05));
-      if (t - mutAt > 2.5) {
+    const draw = (t, dt2) => {
+      step(t, Math.min(dt2, 0.05));
+      if (t - mutAt > 1.8) {
         mutAt = t;
         const a = Math.floor(rnd() * T3), b2 = Math.floor(rnd() * T3), [lo2, hi2] = a === b2 ? KIN3 : OTHER2;
-        const dm = (rnd() - 0.5) * 0.6;
+        const dm = (rnd() - 0.5) * 0.75;
         Mt2[a][b2] = clamp7(Mt2[a][b2] + dm, lo2, hi2);
         if (a !== b2) Mt2[b2][a] = clamp7(Mt2[b2][a] + dm * MUTUAL, lo2, hi2);
       }
@@ -34640,30 +34888,74 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       line(ctx, cx - 5, cy, cx + 5, cy, C.line2);
       line(ctx, cx, cy - 5, cx, cy + 5, C.line2);
-      for (let i = 0; i < P3.length; i++) for (let j2 = i + 1; j2 < P3.length; j2++) {
+      ctx.lineWidth = 1;
+      for (let i = 0; i < COLONY_N; i++) for (let j2 = i + 1; j2 < COLONY_N; j2++) {
         const p2 = P3[i], q2 = P3[j2];
-        if (p2.t !== q2.t || Math.abs(p2.x - q2.x) > 11) continue;
-        if (Math.hypot(p2.x - q2.x, p2.y - q2.y) < 11) {
-          ctx.strokeStyle = KINDS[p2.t][0] + "55";
+        if (p2.t !== q2.t || Math.abs(p2.x - q2.x) > 12 || Math.abs(p2.y - q2.y) > 12) continue;
+        const d = Math.hypot(p2.x - q2.x, p2.y - q2.y);
+        if (d < 12) {
+          ctx.globalAlpha = 0.42 * (1 - d / 12);
+          ctx.strokeStyle = KINDS2[p2.t][0];
           ctx.beginPath();
           ctx.moveTo(p2.x, p2.y);
           ctx.lineTo(q2.x, q2.y);
           ctx.stroke();
         }
       }
-      for (const p2 of P3) {
-        const behind = ((sa2 - Math.atan2(p2.y - cy, p2.x - cx)) % TAU2 + TAU2) % TAU2;
-        ctx.globalAlpha = 0.55 + 0.45 * (behind < SWEEP ? 1 - behind / SWEEP : 0);
-        ctx.fillStyle = KINDS[p2.t][0];
+      for (const gl2 of glints) {
+        const u = clamp7((t - gl2.t0) / 0.32, 0, 1);
+        ctx.globalAlpha = (1 - u) * 0.42;
+        ctx.strokeStyle = gl2.col;
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
-        ctx.arc(p2.x, p2.y, 1.7, 0, TAU2);
+        ctx.arc(gl2.x, gl2.y, 2.2 + u * 6.5, 0, TAU2);
+        ctx.stroke();
+      }
+      for (let i = 0; i < COLONY_N; i++) {
+        const p2 = P3[i];
+        const behind = ((sa2 - Math.atan2(p2.y - cy, p2.x - cx)) % TAU2 + TAU2) % TAU2;
+        const glow = behind < SWEEP ? 1 - behind / SWEEP : 0;
+        ctx.globalAlpha = 0.55 + 0.45 * glow;
+        ctx.fillStyle = KINDS2[p2.t][0];
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, 1.7 + 0.35 * glow, 0, TAU2);
+        ctx.fill();
+      }
+      for (let i = COLONY_N; i < P3.length; i++) {
+        const p2 = P3[i];
+        const behind = ((sa2 - Math.atan2(p2.y - cy, p2.x - cx)) % TAU2 + TAU2) % TAU2;
+        const glow = behind < SWEEP ? 1 - behind / SWEEP : 0;
+        if (p2.trail.length > 1) {
+          ctx.lineWidth = 1;
+          for (let k2 = 1; k2 < p2.trail.length; k2++) {
+            const a = p2.trail[k2 - 1], b2 = p2.trail[k2];
+            ctx.globalAlpha = k2 / p2.trail.length * (0.22 + 0.18 * glow);
+            ctx.strokeStyle = C.floater;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b2.x, b2.y);
+            ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = 0.26 + 0.3 * glow;
+        ctx.strokeStyle = C.floaterRing;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, 3.4 + 0.4 * glow, 0, TAU2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.78 + 0.22 * glow;
+        ctx.fillStyle = C.floater;
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, 1.95 + 0.35 * glow, 0, TAU2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+      ctx.lineWidth = 1;
       if (t - lockAt > 3.2 || lock && lock.x < cx - R3 * 0.35) {
         const was = (p2) => lock && p2.t === lock.t && Math.hypot(p2.x - lock.x, p2.y - lock.y) < 40;
         const seen = /* @__PURE__ */ new Set(), cands = [];
-        for (const p2 of P3) {
+        for (let i = 0; i < COLONY_N; i++) {
+          const p2 = P3[i];
           if (p2.x < cx - R3 * 0.15 || was(p2) || seen.has(p2)) continue;
           const kin = kinOf(p2);
           if (kin.length < 2) continue;
@@ -34696,59 +34988,714 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         ctx.lineTo(Math.min(bx, rx - 2), ry);
         ctx.lineTo(rx + lead, ry);
         ctx.stroke();
-        const no2 = pad2(serial, 4), rest = [WORDS2.cells(pad2(kin.length, 2)), KINDS[lock.t][wide ? 1 : 2], WORDS2.size(pad2(Math.hypot(x1 - x0, y1 - y0) * 6.6 + 12, 3))];
-        label2(ctx, k2 < 1 ? WORDS2.acquiring : wide ? WORDS2.specimenNo(no2) : WORDS2.specimen, rx, ry - 5, { color: C.sun });
-        if (!wide && k2 >= 1) label2(ctx, WORDS2.no(no2), rx, ry + 14, { color: C.sun });
+        const no2 = pad2(serial, 4), rest = [fmt2(W_TPL.cells, pad2(kin.length, 2)), KINDS2[lock.t][wide ? 1 : 2], fmt2(W_TPL.size, pad2(Math.hypot(x1 - x0, y1 - y0) * 6.6 + 12, 3))];
+        label2(ctx, k2 < 1 ? W_TPL.acquiring : wide ? fmt2(W_TPL.specimenNo, no2) : W_TPL.specimen, rx, ry - 5, { color: C.sun });
+        if (!wide && k2 >= 1) label2(ctx, fmt2(W_TPL.no, no2), rx, ry + 14, { color: C.sun });
         rest.forEach((s, i) => label2(ctx, s, rx, ry + 14 * (i + (wide ? 1 : 2))));
       }
       const lx = cx - R3 - (wide ? 22 : gap);
-      label2(ctx, WORDS2.field, lx, ry - 5, { align: "right", color: C.ink2 });
+      label2(ctx, W_TPL.field, lx, ry - 5, { align: "right", color: C.ink2 });
       line(ctx, lx - (wide ? 72 : colW), ry, lx + (wide ? 8 : 2), ry);
-      [WORDS2.count(P3.length), WORDS2.temp((14.6 + Math.sin(t * 0.3) * 0.4).toFixed(1)), WORDS2.lux(pad2(18 + Math.sin(t * 0.2) * 3, 2))].forEach((s, i) => label2(ctx, s, lx, ry + 14 * (i + 1), { align: "right" }));
+      [fmt2(W_TPL.count, P3.length), fmt2(W_TPL.temp, (14.6 + Math.sin(t * 0.3) * 0.4).toFixed(1)), fmt2(W_TPL.lux, pad2(18 + Math.sin(t * 0.2) * 3, 2))].forEach((s, i) => label2(ctx, s, lx, ry + 14 * (i + 1), { align: "right" }));
     };
+    draw.resize = measureLayout;
+    return draw;
   }
-  function startLoader(canvas2) {
+  var nextTick = (fn2) => typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn2) : setTimeout(() => fn2(performance.now()), 33);
+  var cancelTick = (id) => typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : clearTimeout(id);
+  function createRunner(canvas2, strings, pace = 1) {
     const ctx = canvas2?.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return () => {
-    };
-    let W4 = 0, H4 = 0, draw = null, raf = 0, last = 0, prev = 0, t0 = null;
-    const fit3 = () => {
-      const r = canvas2.getBoundingClientRect();
-      if (Math.round(r.width) === W4 && Math.round(r.height) === H4 && draw) return true;
-      W4 = Math.round(r.width);
-      H4 = Math.round(r.height);
-      if (W4 < 120 || H4 < 80) return false;
-      const dpr = Math.min(devicePixelRatio || 1, 2);
+    if (!ctx) return null;
+    let W4 = 0, H4 = 0, dpr = 1, draw = null, raf = 0, last = 0, prev = 0, t0 = null, stopped = false;
+    const resize = (w2, h, r) => {
+      w2 = Math.round(w2);
+      h = Math.round(h);
+      r = Math.min(r || 1, 2);
+      if (w2 < 120 || h < 80) {
+        W4 = 0;
+        H4 = 0;
+        return;
+      }
+      if (w2 === W4 && h === H4 && r === dpr && draw) return;
+      W4 = w2;
+      H4 = h;
+      dpr = r;
       canvas2.width = Math.max(1, Math.round(W4 * dpr));
       canvas2.height = Math.max(1, Math.round(H4 * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      draw = reticle2(W4, H4, ctx);
-      return true;
+      if (draw) draw.resize(W4, H4);
+      else draw = reticle2(W4, H4, ctx, strings);
+    };
+    const remeasure = () => {
+      if (!stopped && draw && W4 >= 120 && H4 >= 80) draw.resize(W4, H4);
     };
     const frame = (now) => {
-      raf = requestAnimationFrame(frame);
+      if (stopped) return;
+      raf = nextTick(frame);
       if (now - last < 1e3 / 30 - 2) return;
       last = now;
       t0 ??= now;
-      const t = (now - t0) / 1e3, dt2 = Math.min(0.1, t - prev);
+      const t = (now - t0) / 1e3 * pace, dt2 = Math.min(0.1, t - prev);
       prev = t;
-      if (!fit3()) return;
+      if (!draw || W4 < 120 || H4 < 80) return;
       ctx.clearRect(0, 0, W4, H4);
       draw(t, dt2);
     };
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      if (fit3()) for (let i = 0; i <= 150; i++) {
-        ctx.clearRect(0, 0, W4, H4);
-        draw(i / 30, 1 / 30);
+    raf = nextTick(frame);
+    return {
+      resize,
+      remeasure,
+      stop() {
+        stopped = true;
+        cancelTick(raf);
       }
-      return () => {
-      };
+    };
+  }
+
+  // src/loader.js
+  var KINDS = [
+    ["#cfe86a", tr("loader.kind.photosynth", "PRODUCER"), tr("loader.kind-short.photosynth", "PHOTO")],
+    ["#7fd6df", tr("loader.kind.grazer", "GRAZER"), tr("loader.kind-short.grazer", "GRAZER")],
+    ["#ff8a6a", tr("loader.kind.predator", "PREDATOR"), tr("loader.kind-short.predator", "PRED")],
+    ["#c3a2f0", tr("loader.kind.scavenger", "SCAVENGER"), tr("loader.kind-short.scavenger", "SCAV")]
+  ];
+  var WORDS2 = {
+    acquiring: tr("loader.acquiring", "ACQUIRING"),
+    specimen: tr("loader.specimen", "SPECIMEN"),
+    specimenNo: (no2) => tr("loader.specimen-no", "SPECIMEN {no}", { no: no2 }),
+    no: (no2) => tr("loader.no", "NO {no}", { no: no2 }),
+    cells: (n2) => tr("loader.cells", "CELLS {n}", { n: n2 }),
+    size: (n2) => tr("loader.size", "{n} µm", { n: n2 }),
+    field: tr("loader.field", "FIELD 01"),
+    count: (n2) => tr("loader.count", "N {n}", { n: n2 }),
+    temp: (t) => tr("loader.temp", "{t}°", { t }),
+    lux: (n2) => tr("loader.lux", "LUX {n}%", { n: n2 })
+  };
+  var SENTINEL2 = "";
+  var loaderStrings = () => ({
+    kinds: KINDS,
+    words: {
+      acquiring: WORDS2.acquiring,
+      specimen: WORDS2.specimen,
+      specimenNo: WORDS2.specimenNo(SENTINEL2),
+      no: WORDS2.no(SENTINEL2),
+      cells: WORDS2.cells(SENTINEL2),
+      size: WORDS2.size(SENTINEL2),
+      field: WORDS2.field,
+      count: WORDS2.count(SENTINEL2),
+      temp: WORDS2.temp(SENTINEL2),
+      lux: WORDS2.lux(SENTINEL2)
     }
-    document.fonts?.ready.then(() => {
-      W4 = 0;
+  });
+  function sairaFaces() {
+    const faces = [];
+    try {
+      for (const sheet of document.styleSheets) {
+        let rules;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        for (const r of rules) {
+          if (r.type !== CSSRule.FONT_FACE_RULE) continue;
+          const fam = r.style.getPropertyValue("font-family").replace(/['"]/g, "").trim();
+          if (!/^saira$/i.test(fam)) continue;
+          const src = r.style.getPropertyValue("src");
+          if (!src) continue;
+          const desc = {};
+          for (const [prop, key] of [["font-weight", "weight"], ["font-style", "style"], ["font-stretch", "stretch"], ["unicode-range", "unicodeRange"]]) {
+            const v2 = r.style.getPropertyValue(prop);
+            if (v2) desc[key] = v2;
+          }
+          faces.push({ family: fam, src, desc });
+        }
+      }
+    } catch {
+    }
+    return faces;
+  }
+  function observeSize(canvas2, onResize) {
+    const send = () => {
+      const b2 = canvas2.getBoundingClientRect();
+      onResize(b2.width, b2.height, devicePixelRatio || 1);
+    };
+    const ro2 = typeof ResizeObserver !== "undefined" ? new ResizeObserver(send) : null;
+    ro2?.observe(canvas2);
+    addEventListener("resize", send);
+    return () => {
+      ro2?.disconnect();
+      removeEventListener("resize", send);
+    };
+  }
+  function startLoader(canvas2) {
+    if (!canvas2) return () => {
+    };
+    const strings = loaderStrings();
+    const pace = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.35 : 1;
+    if (typeof Worker !== "undefined" && typeof canvas2.transferControlToOffscreen === "function") {
+      let worker = null, url = null;
+      try {
+        url = URL.createObjectURL(new Blob([`(() => {
+  // src/loader-core.js
+  var C = {
+    line: "rgba(130, 205, 214, 0.22)",
+    line2: "rgba(150, 222, 230, 0.55)",
+    ink2: "#a3bdbe",
+    ink3: "#6f8a8c",
+    sun: "#f1e3a0",
+    sunLine: "rgba(241, 227, 160, 0.5)",
+    floater: "#e6f7f8",
+    floaterRing: "rgba(230, 247, 248, 0.45)"
+  };
+  var TAU = Math.PI * 2;
+  var SWEEP = 1.2;
+  var GAIN = 10;
+  var DAMP = 0.88;
+  var FMAX = 0.72;
+  var VMAX = 1.75;
+  var COLONY_N = 118;
+  var FLOATER_N = 7;
+  var SENTINEL = "";
+  var clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  var pad = (n, w) => String(Math.max(0, Math.round(n))).padStart(w, "0");
+  var fmt = (tpl, v) => tpl.replace(SENTINEL, String(v));
+  var font = (ctx) => {
+    ctx.font = "500 9px Saira, 'Bahnschrift', sans-serif";
+    ctx.letterSpacing = "1.6px";
+  };
+  function label(ctx, text, x, y, { color = C.ink3, align = "left" } = {}) {
+    font(ctx);
+    ctx.textAlign = align;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+  function line(ctx, x0, y0, x1, y1, color = C.line) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+  function brackets(ctx, x, y, w, h, len, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
+      ctx.moveTo(cx + dx * len, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + dy * len);
+    }
+    ctx.stroke();
+  }
+  function reticle(W, H, ctx, strings) {
+    const { kinds: KINDS, words: W_TPL } = strings;
+    const rnd = Math.random;
+    const T = KINDS.length;
+    const gap = 16;
+    let wide = false, colW = 60, R = 60, cx = W / 2, cy = H / 2;
+    const measureLayout = (w, h) => {
+      const oldCx = cx, oldCy = cy, oldR = R;
+      W = w;
+      H = h;
+      wide = W >= 2 * (H / 2 - 16) + 220;
+      font(ctx);
+      const samples = [
+        W_TPL.acquiring,
+        W_TPL.specimen,
+        fmt(W_TPL.cells, "00"),
+        KINDS[1][2],
+        fmt(W_TPL.size, "000"),
+        W_TPL.field,
+        fmt(W_TPL.lux, "00"),
+        fmt(W_TPL.temp, "00.0")
+      ];
+      colW = Math.max(...samples.map((x) => ctx.measureText(x).width));
+      R = wide ? H / 2 - 16 : Math.max(36, Math.min(H / 2 - 16, W / 2 - gap - colW - 4));
+      cx = W / 2;
+      cy = H / 2;
+      if (P && oldR > 0) {
+        const s = R / oldR;
+        for (const p of P) {
+          p.x = cx + (p.x - oldCx) * s;
+          p.y = cy + (p.y - oldCy) * s;
+          if (p.trail) for (const pt of p.trail) {
+            pt.x = cx + (pt.x - oldCx) * s;
+            pt.y = cy + (pt.y - oldCy) * s;
+          }
+        }
+        for (const g of glints) {
+          g.x = cx + (g.x - oldCx) * s;
+          g.y = cy + (g.y - oldCy) * s;
+        }
+      }
+    };
+    let P = null;
+    const glints = [];
+    measureLayout(W, H);
+    const KIN = [0.45, 0.95], OTHER = [-0.7, 0.42];
+    const MUTUAL = 0.35;
+    const M = Array.from({ length: T }, (_, a) => Array.from({ length: T }, (_2, b) => {
+      const [lo, hi] = a === b ? KIN : OTHER;
+      return lo + rnd() * (hi - lo);
+    }));
+    for (let a = 0; a < T; a++) for (let b = 0; b < a; b++) {
+      const m = (M[a][b] + M[b][a]) / 2;
+      M[a][b] += (m - M[a][b]) * MUTUAL;
+      M[b][a] += (m - M[b][a]) * MUTUAL;
+    }
+    const Mt = M.map((r) => [...r]);
+    P = Array.from({ length: COLONY_N + FLOATER_N }, (_, i) => {
+      const a = rnd() * TAU, r = Math.sqrt(rnd()) * R * 0.88;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      if (i < COLONY_N) return { x, y, vx: 0, vy: 0, t: i % T, floater: false, ph: rnd() * TAU };
+      const ang = rnd() * TAU, spd = 0.72 + rnd() * 0.45;
+      return {
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        t: i % T,
+        floater: true,
+        ang,
+        turn: (rnd() - 0.5) * 1.4,
+        spd,
+        ph: rnd() * TAU,
+        bumpAt: -9,
+        trail: []
+      };
     });
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    let lock = null, lockAt = -9, serial = Math.floor(rnd() * 900) + 100, mutAt = 0;
+    const kinOf = (p) => P.filter((q) => !q.floater && q.t === p.t && Math.hypot(q.x - p.x, q.y - p.y) < 16);
+    const step = (t, dt) => {
+      const rr = 26;
+      for (let i = 0; i < COLONY_N; i++) {
+        const p = P[i];
+        let fx = 0, fy = 0;
+        for (let j = 0; j < COLONY_N; j++) {
+          if (i === j) continue;
+          const q = P[j];
+          const dx2 = q.x - p.x, dy2 = q.y - p.y, d2 = Math.hypot(dx2, dy2);
+          if (d2 > rr || d2 < 1e-3) continue;
+          const x = d2 / rr;
+          const f = x < 0.25 ? x / 0.25 - 1 : M[p.t][q.t] * (1 - Math.abs(2 * x - 1.25) / 0.75);
+          fx += dx2 / d2 * f;
+          fy += dy2 / d2 * f;
+        }
+        const fm = Math.hypot(fx, fy);
+        if (fm > FMAX) {
+          fx *= FMAX / fm;
+          fy *= FMAX / fm;
+        }
+        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
+        if (d > R * 0.8) {
+          const k = (d - R * 0.8) / (R * 0.1);
+          fx -= dx / d * k * k * 2;
+          fy -= dy / d * k * k * 2;
+        }
+        fx += -dy / R * 0.22 + Math.sin(t * 0.6 + p.y * 0.045 + p.ph) * 0.07;
+        fy += dx / R * 0.22 + Math.cos(t * 0.55 + p.x * 0.045 + p.ph) * 0.07;
+        p.vx = p.vx * DAMP + fx * GAIN * dt;
+        p.vy = p.vy * DAMP + fy * GAIN * dt;
+        const v = Math.hypot(p.vx, p.vy);
+        if (v > VMAX) {
+          p.vx *= VMAX / v;
+          p.vy *= VMAX / v;
+        }
+      }
+      for (let i = COLONY_N; i < P.length; i++) {
+        const p = P[i];
+        p.turn = clamp(p.turn + (rnd() - 0.5) * 6.5 * dt, -2.4, 2.4);
+        if (rnd() < dt * 0.55) p.turn = (rnd() - 0.5) * 3;
+        p.ang += (p.turn + Math.sin(t * 4.5 + p.ph) * 0.5) * dt;
+        const rx = p.x - cx, ry = p.y - cy, rd = Math.hypot(rx, ry);
+        if (rd > R * 0.72) {
+          const inward = Math.atan2(-ry, -rx);
+          let diff = ((inward - p.ang + Math.PI) % TAU + TAU) % TAU - Math.PI;
+          p.ang += diff * clamp((rd - R * 0.72) / (R * 0.2), 0, 1) * 4.5 * dt;
+        }
+        const tx = Math.cos(p.ang) * p.spd, ty = Math.sin(p.ang) * p.spd;
+        p.vx += (tx - p.vx) * Math.min(1, dt * 4.2);
+        p.vy += (ty - p.vy) * Math.min(1, dt * 4.2);
+        let hit = false, nxSum = 0, nySum = 0, hitX = 0, hitY = 0, hits = 0;
+        for (let j = 0; j < P.length; j++) {
+          if (i === j) continue;
+          const q = P[j];
+          const dx = p.x - q.x, dy = p.y - q.y;
+          const bumpR = q.floater ? 10 : 8.5;
+          if (Math.abs(dx) > bumpR || Math.abs(dy) > bumpR) continue;
+          const d = Math.hypot(dx, dy);
+          if (d >= bumpR || d < 1e-3) continue;
+          const nx = dx / d, ny = dy / d, pen = 1 - d / bumpR;
+          if (q.floater) {
+            const kick = 0.55 * pen + 0.25;
+            p.vx += nx * kick;
+            p.vy += ny * kick;
+            q.vx -= nx * kick;
+            q.vy -= ny * kick;
+          } else {
+            const kick = 0.95 * pen + 0.55;
+            q.vx -= nx * kick - ny * (p.turn * 0.08);
+            q.vy -= ny * kick + nx * (p.turn * 0.08);
+            const qv = Math.hypot(q.vx, q.vy);
+            if (qv > VMAX * 1.35) {
+              q.vx *= VMAX * 1.35 / qv;
+              q.vy *= VMAX * 1.35 / qv;
+            }
+            nxSum += nx;
+            nySum += ny;
+            hitX += q.x;
+            hitY += q.y;
+            hits++;
+          }
+          hit = true;
+        }
+        if (hits) {
+          const nm = Math.hypot(nxSum, nySum) || 1;
+          const nx = nxSum / nm, ny = nySum / nm;
+          const dot = p.vx * nx + p.vy * ny;
+          if (dot < 0) {
+            p.vx -= 1.65 * dot * nx;
+            p.vy -= 1.65 * dot * ny;
+          } else {
+            p.vx += nx * 0.45;
+            p.vy += ny * 0.45;
+          }
+          p.ang = Math.atan2(p.vy, p.vx) + (rnd() - 0.5) * 0.35;
+          if (t - p.bumpAt > 0.2 && glints.length < 14) {
+            p.bumpAt = t;
+            glints.push({ x: (p.x + hitX / hits) * 0.5, y: (p.y + hitY / hits) * 0.5, t0: t, col: KINDS[p.t][0] });
+          }
+        } else if (hit) {
+          p.ang = Math.atan2(p.vy, p.vx);
+        }
+        const v = Math.hypot(p.vx, p.vy);
+        const maxFv = p.spd * 1.6;
+        if (v > maxFv) {
+          p.vx *= maxFv / v;
+          p.vy *= maxFv / v;
+        }
+      }
+      for (let a = 0; a < T; a++) for (let b = 0; b < T; b++) M[a][b] += (Mt[a][b] - M[a][b]) * Math.min(1, dt * 0.85);
+      const fStep = dt * 30;
+      for (const p of P) {
+        if (p.floater) {
+          p.trail.push({ x: p.x, y: p.y });
+          if (p.trail.length > 8) p.trail.shift();
+          p.x += p.vx * fStep;
+          p.y += p.vy * fStep;
+        } else {
+          p.x += p.vx;
+          p.y += p.vy;
+        }
+        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy), max = R * 0.94;
+        if (d > max) {
+          const nx = dx / d, ny = dy / d;
+          p.x = cx + nx * max;
+          p.y = cy + ny * max;
+          if (p.floater) {
+            const dot = p.vx * nx + p.vy * ny;
+            if (dot > 0) {
+              p.vx -= 1.8 * dot * nx;
+              p.vy -= 1.8 * dot * ny;
+            }
+            p.ang = Math.atan2(p.vy, p.vx);
+          } else {
+            p.vx *= 0.5;
+            p.vy *= 0.5;
+          }
+        }
+      }
+      for (let i = glints.length - 1; i >= 0; i--) if (t - glints[i].t0 > 0.32) glints.splice(i, 1);
+    };
+    const draw = (t, dt) => {
+      step(t, Math.min(dt, 0.05));
+      if (t - mutAt > 1.8) {
+        mutAt = t;
+        const a = Math.floor(rnd() * T), b = Math.floor(rnd() * T), [lo, hi] = a === b ? KIN : OTHER;
+        const dm = (rnd() - 0.5) * 0.75;
+        Mt[a][b] = clamp(Mt[a][b] + dm, lo, hi);
+        if (a !== b) Mt[b][a] = clamp(Mt[b][a] + dm * MUTUAL, lo, hi);
+      }
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, "rgba(127, 214, 223, 0.05)");
+      g.addColorStop(1, "rgba(127, 214, 223, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.fill();
+      const sa = t * 0.9;
+      const cg = ctx.createConicGradient(sa - SWEEP, cx, cy);
+      cg.addColorStop(0, "rgba(127, 214, 223, 0)");
+      cg.addColorStop(SWEEP / TAU, "rgba(127, 214, 223, 0.13)");
+      cg.addColorStop(SWEEP / TAU + 1e-3, "rgba(127, 214, 223, 0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.fill();
+      line(ctx, cx, cy, cx + Math.cos(sa) * R, cy + Math.sin(sa) * R, "rgba(127, 214, 223, 0.45)");
+      ctx.strokeStyle = C.line2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = C.line;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.5, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 9, -t * 0.15, -t * 0.15 + TAU * 0.7);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < 72; i++) {
+        const a = i / 72 * TAU, long = i % 6 === 0, r1 = R + (long ? 6 : 3);
+        line(ctx, cx + Math.cos(a) * R, cy + Math.sin(a) * R, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, long ? C.line2 : C.line);
+      }
+      line(ctx, cx - 5, cy, cx + 5, cy, C.line2);
+      line(ctx, cx, cy - 5, cx, cy + 5, C.line2);
+      ctx.lineWidth = 1;
+      for (let i = 0; i < COLONY_N; i++) for (let j = i + 1; j < COLONY_N; j++) {
+        const p = P[i], q = P[j];
+        if (p.t !== q.t || Math.abs(p.x - q.x) > 12 || Math.abs(p.y - q.y) > 12) continue;
+        const d = Math.hypot(p.x - q.x, p.y - q.y);
+        if (d < 12) {
+          ctx.globalAlpha = 0.42 * (1 - d / 12);
+          ctx.strokeStyle = KINDS[p.t][0];
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(q.x, q.y);
+          ctx.stroke();
+        }
+      }
+      for (const gl of glints) {
+        const u = clamp((t - gl.t0) / 0.32, 0, 1);
+        ctx.globalAlpha = (1 - u) * 0.42;
+        ctx.strokeStyle = gl.col;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(gl.x, gl.y, 2.2 + u * 6.5, 0, TAU);
+        ctx.stroke();
+      }
+      for (let i = 0; i < COLONY_N; i++) {
+        const p = P[i];
+        const behind = ((sa - Math.atan2(p.y - cy, p.x - cx)) % TAU + TAU) % TAU;
+        const glow = behind < SWEEP ? 1 - behind / SWEEP : 0;
+        ctx.globalAlpha = 0.55 + 0.45 * glow;
+        ctx.fillStyle = KINDS[p.t][0];
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.7 + 0.35 * glow, 0, TAU);
+        ctx.fill();
+      }
+      for (let i = COLONY_N; i < P.length; i++) {
+        const p = P[i];
+        const behind = ((sa - Math.atan2(p.y - cy, p.x - cx)) % TAU + TAU) % TAU;
+        const glow = behind < SWEEP ? 1 - behind / SWEEP : 0;
+        if (p.trail.length > 1) {
+          ctx.lineWidth = 1;
+          for (let k = 1; k < p.trail.length; k++) {
+            const a = p.trail[k - 1], b = p.trail[k];
+            ctx.globalAlpha = k / p.trail.length * (0.22 + 0.18 * glow);
+            ctx.strokeStyle = C.floater;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+        ctx.globalAlpha = 0.26 + 0.3 * glow;
+        ctx.strokeStyle = C.floaterRing;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.4 + 0.4 * glow, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 0.78 + 0.22 * glow;
+        ctx.fillStyle = C.floater;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.95 + 0.35 * glow, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1;
+      if (t - lockAt > 3.2 || lock && lock.x < cx - R * 0.35) {
+        const was = (p) => lock && p.t === lock.t && Math.hypot(p.x - lock.x, p.y - lock.y) < 40;
+        const seen = /* @__PURE__ */ new Set(), cands = [];
+        for (let i = 0; i < COLONY_N; i++) {
+          const p = P[i];
+          if (p.x < cx - R * 0.15 || was(p) || seen.has(p)) continue;
+          const kin = kinOf(p);
+          if (kin.length < 2) continue;
+          for (const q of kin) seen.add(q);
+          cands.push({ p, n: kin.length });
+        }
+        const top = Math.max(0, ...cands.map((c) => c.n)), pool = cands.filter((c) => c.n >= top / 2);
+        if (pool.length) {
+          lock = pool[Math.floor(rnd() * pool.length)].p;
+          lockAt = t;
+          serial += 1 + Math.floor(rnd() * 40);
+        } else if (lock && lock.x < cx - R * 0.35) lock = null;
+      }
+      const rx = cx + R + (wide ? 22 : gap), ry = cy - 22, lead = wide ? 76 : colW;
+      if (lock) {
+        const kin = kinOf(lock);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const q of kin) {
+          x0 = Math.min(x0, q.x);
+          y0 = Math.min(y0, q.y);
+          x1 = Math.max(x1, q.x);
+          y1 = Math.max(y1, q.y);
+        }
+        const k = clamp((t - lockAt) / 0.5, 0, 1), m = 4 + (1 - k) * 14;
+        brackets(ctx, x0 - m, y0 - m, x1 - x0 + 2 * m, y1 - y0 + 2 * m, 4, C.sun);
+        const ex = x1 + m, ey = (y0 + y1) / 2, bx = cx + R + 12;
+        ctx.strokeStyle = C.sunLine;
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(Math.min(bx, rx - 2), ry);
+        ctx.lineTo(rx + lead, ry);
+        ctx.stroke();
+        const no = pad(serial, 4), rest = [fmt(W_TPL.cells, pad(kin.length, 2)), KINDS[lock.t][wide ? 1 : 2], fmt(W_TPL.size, pad(Math.hypot(x1 - x0, y1 - y0) * 6.6 + 12, 3))];
+        label(ctx, k < 1 ? W_TPL.acquiring : wide ? fmt(W_TPL.specimenNo, no) : W_TPL.specimen, rx, ry - 5, { color: C.sun });
+        if (!wide && k >= 1) label(ctx, fmt(W_TPL.no, no), rx, ry + 14, { color: C.sun });
+        rest.forEach((s, i) => label(ctx, s, rx, ry + 14 * (i + (wide ? 1 : 2))));
+      }
+      const lx = cx - R - (wide ? 22 : gap);
+      label(ctx, W_TPL.field, lx, ry - 5, { align: "right", color: C.ink2 });
+      line(ctx, lx - (wide ? 72 : colW), ry, lx + (wide ? 8 : 2), ry);
+      [fmt(W_TPL.count, P.length), fmt(W_TPL.temp, (14.6 + Math.sin(t * 0.3) * 0.4).toFixed(1)), fmt(W_TPL.lux, pad(18 + Math.sin(t * 0.2) * 3, 2))].forEach((s, i) => label(ctx, s, lx, ry + 14 * (i + 1), { align: "right" }));
+    };
+    draw.resize = measureLayout;
+    return draw;
+  }
+  var nextTick = (fn) => typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : setTimeout(() => fn(performance.now()), 33);
+  var cancelTick = (id) => typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : clearTimeout(id);
+  function createRunner(canvas, strings, pace = 1) {
+    const ctx = canvas?.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    let W = 0, H = 0, dpr = 1, draw = null, raf = 0, last = 0, prev = 0, t0 = null, stopped = false;
+    const resize = (w, h, r) => {
+      w = Math.round(w);
+      h = Math.round(h);
+      r = Math.min(r || 1, 2);
+      if (w < 120 || h < 80) {
+        W = 0;
+        H = 0;
+        return;
+      }
+      if (w === W && h === H && r === dpr && draw) return;
+      W = w;
+      H = h;
+      dpr = r;
+      canvas.width = Math.max(1, Math.round(W * dpr));
+      canvas.height = Math.max(1, Math.round(H * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (draw) draw.resize(W, H);
+      else draw = reticle(W, H, ctx, strings);
+    };
+    const remeasure = () => {
+      if (!stopped && draw && W >= 120 && H >= 80) draw.resize(W, H);
+    };
+    const frame = (now) => {
+      if (stopped) return;
+      raf = nextTick(frame);
+      if (now - last < 1e3 / 30 - 2) return;
+      last = now;
+      t0 ??= now;
+      const t = (now - t0) / 1e3 * pace, dt = Math.min(0.1, t - prev);
+      prev = t;
+      if (!draw || W < 120 || H < 80) return;
+      ctx.clearRect(0, 0, W, H);
+      draw(t, dt);
+    };
+    raf = nextTick(frame);
+    return {
+      resize,
+      remeasure,
+      stop() {
+        stopped = true;
+        cancelTick(raf);
+      }
+    };
+  }
+
+  // src/loader-worker.js
+  var runner = null;
+  async function loadFonts(faces) {
+    if (!faces?.length || typeof FontFace === "undefined" || !self.fonts) return;
+    const loaded = [];
+    for (const f of faces) {
+      try {
+        const ff = new FontFace(f.family, f.src, f.desc);
+        self.fonts.add(ff);
+        loaded.push(ff.load().catch(() => {
+        }));
+      } catch {
+      }
+    }
+    if (!loaded.length) return;
+    await Promise.all(loaded);
+    runner?.remeasure();
+  }
+  self.onmessage = (e) => {
+    const m = e.data;
+    if (!m) return;
+    if (m.type === "init") {
+      runner = createRunner(m.canvas, m.strings, m.pace || 1);
+      if (!runner) return;
+      runner.resize(m.w, m.h, m.dpr);
+      if (m.fonts?.length) loadFonts(m.fonts);
+    } else if (m.type === "resize") {
+      runner?.resize(m.w, m.h, m.dpr);
+    } else if (m.type === "fonts") {
+      loadFonts(m.fonts);
+    } else if (m.type === "stop") {
+      runner?.stop();
+      runner = null;
+    }
+  };
+})();
+`], { type: "text/javascript" }));
+        worker = new Worker(url);
+        const offscreen = canvas2.transferControlToOffscreen();
+        const r2 = canvas2.getBoundingClientRect();
+        const faces = sairaFaces();
+        worker.postMessage({ type: "init", canvas: offscreen, w: r2.width, h: r2.height, dpr: devicePixelRatio || 1, pace, strings, fonts: faces }, [offscreen]);
+        let alive = true;
+        const unobserve2 = observeSize(canvas2, (w2, h, dpr) => {
+          if (alive) worker.postMessage({ type: "resize", w: w2, h, dpr });
+        });
+        if (!faces.length) {
+          document.fonts?.ready.then(() => {
+            if (!alive) return;
+            const later = sairaFaces();
+            if (later.length) worker.postMessage({ type: "fonts", fonts: later });
+          });
+        }
+        return () => {
+          if (!alive) return;
+          alive = false;
+          unobserve2();
+          worker.postMessage({ type: "stop" });
+          worker.terminate();
+          URL.revokeObjectURL(url);
+        };
+      } catch {
+        worker?.terminate();
+        if (url) URL.revokeObjectURL(url);
+      }
+    }
+    const runner = createRunner(canvas2, strings, pace);
+    if (!runner) return () => {
+    };
+    const r = canvas2.getBoundingClientRect();
+    runner.resize(r.width, r.height, devicePixelRatio || 1);
+    const unobserve = observeSize(canvas2, (w2, h, dpr) => runner.resize(w2, h, dpr));
+    document.fonts?.ready.then(() => runner.remeasure());
+    return () => {
+      unobserve();
+      runner.stop();
+    };
   }
 
   // src/director.js
@@ -37682,13 +38629,19 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       g2.arc(sx, sy, r, 0, TAU3);
       g2.stroke();
     }
-    const RANGE_W = 120, SPLIT_W = 170, TABLE_W = 230, TABLE_ROW = 18;
+    const RANGE_W = 120, SPLIT_W = 170, SPLIT_HALF = 51, TABLE_W = 230, TABLE_ROW = 18;
+    function splitGeom(B2) {
+      const dead = B2.deaths.reduce((s2, d) => s2 + d[1], 0);
+      const sDead = `−${dead}`, sBorn = `+${B2.born}`;
+      const padL = width("micro", sDead) + 4, padR = width("micro", sBorn) + 4;
+      return { dead, sDead, sBorn, padL, half: SPLIT_HALF, w: padL + 2 * SPLIT_HALF + padR };
+    }
     function labelSize(L2) {
       const head = (L2.eye ? width("eye", L2.eye) : 0) + (L2.tag ? width("tag", L2.tag) + 10 + (L2.eye ? 8 : 0) : 0);
       const row = (L2.num ? width("num", L2.num) + 8 : 0) + (L2.main ? width("main", L2.main) : 0) + (L2.kind != null ? 14 : 0);
       const data = Math.max(0, ...(L2.data || []).map((d, i) => width("data", d) + (L2.dataKinds?.[i] != null ? 13 : 0)));
       const table = L2.table ? Math.max(TABLE_W, ...(L2.why || []).map((w22) => width("data", w22)), L2.why ? width("micro", whyHead()) : 0) : 0;
-      const w2 = Math.max(head, row, data, table, L2.range ? RANGE_W + 8 : 0, L2.split || L2.stack || L2.wave ? SPLIT_W : 0);
+      const w2 = Math.max(head, row, data, table, L2.range ? RANGE_W + 8 : 0, L2.split ? splitGeom(L2.split).w : 0, L2.stack || L2.wave ? SPLIT_W : 0);
       let h = 0;
       if (L2.eye || L2.tag) h += 13;
       if (L2.num || L2.main) h += (L2.num ? 24 : 15) + 4;
@@ -37790,7 +38743,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       if (L2.split) {
         yy += 12;
-        split(L2.split, dir > 0 ? x : x - SPLIT_W, yy, t - 0.25);
+        const sg = splitGeom(L2.split);
+        split(L2.split, dir > 0 ? x : x - sg.w, yy, t - 0.25, sg);
         yy += 12;
       }
       if (L2.stack) {
@@ -37841,10 +38795,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       text2("micro", sv, clamp9(f3(R3.v), x0 - 4 + wv / 2, x0 + bw + 4 - wv / 2), y - 7, rgba2(out ? HOT : INK4, 1), "center");
       g2.globalAlpha = a;
     }
-    function split(B2, x0, y, t) {
+    function split(B2, x0, y, t, sg = splitGeom(B2)) {
       if (t < 0 && !reduced) return;
-      const a = g2.globalAlpha, u = reduced ? 1 : ease3(t / 0.5), mid = x0 + SPLIT_W / 2, half2 = SPLIT_W / 2 - 34;
-      const dead = B2.deaths.reduce((s2, d) => s2 + d[1], 0), k2 = half2 / Math.max(1, B2.born, dead) * u;
+      const a = g2.globalAlpha, u = reduced ? 1 : ease3(t / 0.5), mid = x0 + sg.padL + sg.half, half2 = sg.half;
+      const k2 = half2 / Math.max(1, B2.born, sg.dead) * u;
       g2.globalAlpha = a * (reduced ? 1 : clamp9(t / 0.3, 0, 1));
       g2.fillStyle = rgba2(CYAN2, 0.75);
       g2.fillRect(mid + 1, y - 3, B2.born * k2, 6);
@@ -37857,8 +38811,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       });
       g2.fillStyle = rgba2(INK4, 0.9);
       g2.fillRect(mid - 0.5, y - 6, 1, 12);
-      text2("micro", `−${dead}`, mid - half2 - 4, y + 4, rgba2(HOT, 1), "right");
-      text2("micro", `+${B2.born}`, mid + half2 + 4, y + 4, rgba2(CYAN2, 1), "left");
+      text2("micro", sg.sDead, mid - half2 - 4, y + 4, rgba2(HOT, 1), "right");
+      text2("micro", sg.sBorn, mid + half2 + 4, y + 4, rgba2(CYAN2, 1), "left");
       g2.globalAlpha = a;
     }
     function wave(W22, x0, y, t) {
@@ -38339,9 +39293,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (d >= EDGE_BAND) return -EDGE_OUT + (d - EDGE_BAND) * (EDGE_BAND + EDGE_RAMP + EDGE_OUT) / EDGE_RAMP;
       return -EDGE_OUT - (EDGE_BAND - d);
     }
-    function edgeward(p2, mk) {
-      if (!mk) return p2;
-      let [x, y] = p2;
+    function edgeward([x, y], mk) {
       const mx = (mk.l + mk.r) / 2, my = (mk.t + mk.b) / 2;
       x = x < mx ? mk.l + edgeOut(x - mk.l) : mk.r - edgeOut(mk.r - x);
       y = y < my ? mk.t + edgeOut(y - mk.t) : mk.b - edgeOut(mk.b - y);
@@ -39992,9 +40944,9 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       });
     }
     /** Draw into a canvas of format fmt from now on (an HDR display's float canvas: Engine.prepareFormat). */
-    setFormat(fmt2) {
-      if (fmt2 === this.format) return;
-      this.format = fmt2;
+    setFormat(fmt3) {
+      if (fmt3 === this.format) return;
+      this.format = fmt3;
       this._makePipes();
     }
     _pipelines() {
@@ -40005,6 +40957,8 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } }
       ] });
+      this._pipeVer = 0;
+      this.pipes = null;
       this._makePipes();
       this.ubuf = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       this.atlas = d.createTexture({ size: [this.atlasSize, this.atlasSize], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
@@ -40012,7 +40966,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       this.bufs = { inst: null, tri: null, clip: null };
       this.bg = null;
     }
-    // the pipelines, which draw into the canvas's format
+    // the pipelines, which draw into the canvas's format (compiled asynchronously so CrGpuMain stays responsive)
     _makePipes() {
       const d = this.device, mod = this.mod;
       const layout = d.createPipelineLayout({ bindGroupLayouts: [this.bgl] });
@@ -40040,7 +40994,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         stencilReadMask: 255,
         stencilWriteMask: o.stencil ? 255 : 0
       });
-      const make = (label3, vs, fs, buf, o = {}) => d.createRenderPipeline({
+      const desc = (label3, vs, fs, buf, o = {}) => ({
         label: label3,
         layout,
         vertex: { module: mod, entryPoint: vs, buffers: [buf] },
@@ -40048,13 +41002,24 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
         primitive: { topology: "triangle-list" },
         depthStencil: ds(o)
       });
-      this.pipes = {
-        instPlain: make("noteInst", "vsInst", "fsInst", inst),
-        instStroke: make("noteStroke", "vsInst", "fsInst", inst, { depth: true }),
-        instCover: make("noteCover", "vsInst", "fsInst", inst, { stencil: { compare: "not-equal", passOp: "zero", failOp: "keep", depthFailOp: "keep" } }),
-        triPlain: make("noteTri", "vsTri", "fsTri", tri),
-        triFan: make("noteFan", "vsTri", "fsTri", tri, { noColor: true, stencil: { compare: "always", passOp: "invert", failOp: "keep", depthFailOp: "keep" } })
-      };
+      const defs = [
+        ["instPlain", desc("noteInst", "vsInst", "fsInst", inst)],
+        ["instStroke", desc("noteStroke", "vsInst", "fsInst", inst, { depth: true })],
+        ["instCover", desc("noteCover", "vsInst", "fsInst", inst, { stencil: { compare: "not-equal", passOp: "zero", failOp: "keep", depthFailOp: "keep" } })],
+        ["triPlain", desc("noteTri", "vsTri", "fsTri", tri)],
+        ["triFan", desc("noteFan", "vsTri", "fsTri", tri, { noColor: true, stencil: { compare: "always", passOp: "invert", failOp: "keep", depthFailOp: "keep" } })]
+      ];
+      const ver = ++this._pipeVer;
+      this.pipes = null;
+      if (typeof d.createRenderPipelineAsync === "function") {
+        this.ready = Promise.all(defs.map(([, dd]) => d.createRenderPipelineAsync(dd))).then((ps) => {
+          if (ver === this._pipeVer) this.pipes = Object.fromEntries(defs.map(([k2], i) => [k2, ps[i]]));
+        }).catch(() => {
+        });
+      } else {
+        this.pipes = Object.fromEntries(defs.map(([k2, dd]) => [k2, d.createRenderPipeline(dd)]));
+        this.ready = Promise.resolve();
+      }
     }
     _resetAtlas() {
       this.glyphs.clear();
@@ -40484,7 +41449,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
     // ------------------------------------------------------------------ the GPU's
     /** Draws the frame's recording over target (a GPUTextureView of w x h), in a pass of its own. */
     encode(enc, target2, w2, h) {
-      if (!this.cmds.length) return;
+      if (!this.cmds.length || !this.pipes) return;
       const d = this.device, U3 = GPUBufferUsage;
       if (!this.ds || this.ds.width !== w2 || this.ds.height !== h) {
         this.ds?.destroy();
@@ -43510,14 +44475,14 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
   function createFilm({ canvas: canvas2, source = null, overlay: overlay2 = null, caption = null, audio = () => null, title = () => "", name = () => "tidemote", desktop = null, onChange = () => {
   }, onSaved = null, onError = () => {
   } }) {
-    const fmt2 = filmFormat();
+    const fmt3 = filmFormat();
     const st2 = { state: "idle", rec: null, cv: null, ctx: null, capA: 0, t0: 0, tEnd: 0, bytes: 0, rate: [], sink: null, cap: Infinity, why: "" };
     const set = (s) => {
       st2.state = s;
       onChange(s);
     };
     function start2() {
-      if (!fmt2 || st2.state === "recording" || st2.state === "saving") return false;
+      if (!fmt3 || st2.state === "recording" || st2.state === "saving") return false;
       const [w2, h] = filmSize(...source ? source() : [canvas2.width, canvas2.height]);
       st2.cv = st2.cv || document.createElement("canvas");
       st2.cv.width = w2;
@@ -43533,7 +44498,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       if (snd) for (const k2 of snd.getAudioTracks()) stream.addTrack(k2);
       let rec;
       const ask = globalThis.__FILM_OPTS || {};
-      const mime = ask.mime && MediaRecorder.isTypeSupported(ask.mime) ? ask.mime : fmt2[0];
+      const mime = ask.mime && MediaRecorder.isTypeSupported(ask.mime) ? ask.mime : fmt3[0];
       st2.n = 0;
       try {
         rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: ask.bps || filmBitrate(w2, h), audioBitsPerSecond: 128e3, videoKeyFrameIntervalDuration: ask.kfi ?? 1e3 });
@@ -43546,7 +44511,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
           return false;
         }
       }
-      const type = rec.mimeType || fmt2[0];
+      const type = rec.mimeType || fmt3[0];
       const file = `${name()}.${/mp4/.test(type) ? "mp4" : "webm"}`;
       const fix = /webm/.test(type) ? createWebmFix() : null;
       st2.bytes = 0;
@@ -43724,7 +44689,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       st2.track?.requestFrame?.();
     }
     return {
-      supported: !!fmt2,
+      supported: !!fmt3,
       start: start2,
       stop,
       frame,
@@ -44172,13 +45137,13 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
   var HOLD3 = 300;
   var EDGE = 16;
   var CREEP = 220;
-  function createLadder({ chip, el: el3, choices, current, fmt: fmt2, pick: pick4, real }) {
+  function createLadder({ chip, el: el3, choices, current, fmt: fmt3, pick: pick4, real }) {
     let lastTap = 0, drawn = "", drag = null, wheel = 0, swallowed = 0;
     function render(marked = current()) {
       const list = choices(), key = `${marked}|${list}`;
       if (key === drawn) return;
       drawn = key;
-      el3.innerHTML = `<div class="sub-h"><span class="ladder-t">${tr("ladder.title", "Speed")}</span></div>` + [...list].reverse().map((v2) => `<button type="button" role="option" class="rung" data-v="${v2}" aria-selected="${v2 === marked}"><i aria-hidden="true"></i><b>${fmt2(v2)}</b></button>`).join("");
+      el3.innerHTML = `<div class="sub-h"><span class="ladder-t">${tr("ladder.title", "Speed")}</span></div>` + [...list].reverse().map((v2) => `<button type="button" role="option" class="rung" data-v="${v2}" aria-selected="${v2 === marked}"><i aria-hidden="true"></i><b>${fmt3(v2)}</b></button>`).join("");
     }
     function toggle(on2 = el3.hidden) {
       if (on2) {
@@ -48692,9 +49657,9 @@ Reason: ${h}`));
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "bbcd85cc56fa7076") return;
+      if (localStorage.getItem(key) === "9219b64b4c5fa535") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "bbcd85cc56fa7076");
+      if (res) localStorage.setItem(key, "9219b64b4c5fa535");
     } catch {
     }
   }
@@ -48768,7 +49733,7 @@ Reason: ${h}`));
       bar.style.width = `${Math.round(f3 * 50)}%`;
     };
     try {
-      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: true }), lostWhile]);
+      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual" }), lostWhile]);
     } catch (e) {
       const msg = String(e.message || e);
       if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -49039,6 +50004,15 @@ Reason: ${h}`));
       railBottom = $3("rail").getBoundingClientRect().bottom;
     }
     fit3();
+    try {
+      const enc = device.createCommandEncoder();
+      enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
+      device.queue.submit([enc.finish()]);
+    } catch {
+    }
+    const kickLate = () => eng.startLate();
+    setTimeout(kickLate, 50);
+    requestAnimationFrame(kickLate);
     addEventListener("resize", () => {
       fit3();
       if (lab) drawWorldChart();
@@ -51004,7 +51978,7 @@ Reason: ${h}`));
     async function readPortrait() {
       const j2 = portraitJob;
       portraitJob = null;
-      const half2 = j2.tex.format === "rgba16float", fmt2 = j2.tex.format;
+      const half2 = j2.tex.format === "rgba16float", fmt3 = j2.tex.format;
       const S = j2.size, row = S * (half2 ? 8 : 4), buf = device.createBuffer({ size: row * S, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const enc = device.createCommandEncoder();
       enc.copyTextureToBuffer({ texture: j2.tex }, { buffer: buf, bytesPerRow: row }, [S, S]);
@@ -51012,7 +51986,7 @@ Reason: ${h}`));
       try {
         await buf.mapAsync(GPUMapMode.READ);
         const data = half2 ? halfsToRGBA8(new Uint16Array(buf.getMappedRange())).buffer : buf.getMappedRange().slice(0);
-        j2.resolve({ data, w: S, h: S, bgra: fmt2.startsWith("bgra") });
+        j2.resolve({ data, w: S, h: S, bgra: fmt3.startsWith("bgra") });
         buf.unmap();
       } catch {
         j2.resolve(null);
@@ -55629,15 +56603,14 @@ Reason: ${h}`));
       const [W4, H4] = eng.grid, g2 = kind >= FIRST_LIFE ? genomeFor(kind) : null;
       const dts = clamp6((viewSimTime || eng.simTime) - s.t, -0.5, carryMax());
       let fx = 0, fy = 0;
-      if (g2 && s.spread?.length) {
-        for (const [dx, dy] of s.spread) {
+      if (g2) {
+        const at2 = s.spread?.length ? s.spread : [[0, 0]];
+        for (const [dx, dy] of at2) {
           const f3 = flowAt(s.x + dx, s.y + dy, eng.simTime, eng.waves);
-          fx += f3[0];
-          fy += f3[1];
+          fx += f3[0] / at2.length;
+          fy += f3[1] / at2.length;
         }
-        fx /= s.spread.length;
-        fy /= s.spread.length;
-      } else if (g2) [fx, fy] = flowAt(s.x, s.y, eng.simTime, eng.waves);
+      }
       const a = g2 ? g2.advect : 0;
       const x = s.x + (s.vx + fx * a) * dts, y = s.y + (s.vy + fy * a) * dts;
       if (raw) return [(x % W4 + W4) % W4, (y % H4 + H4) % H4];

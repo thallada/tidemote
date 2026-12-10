@@ -263,7 +263,7 @@ async function boot(tries = 4) {
   // the shaders' compile fills the first half of the loading bar (calibrate the rest)
   const bar = document.querySelector('.intro-rule i');
   const onProgress = (f) => { $('calib').textContent = tr('intro.compiling', 'Compiling shaders'); bar.style.width = `${Math.round(f * 50)}%`; };
-  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: true }), lostWhile]); }
+  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual' }), lostWhile]); }
   catch (e) {
     const msg = String(e.message || e);
     if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -540,6 +540,16 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     railBottom = $('rail').getBoundingClientRect().bottom;
   }
   fit();
+  // Prime the WebGPU canvas's SharedImage before the second wave of shader compilation starts: creating it
+  // while Dawn is compiling pipelines blocks CrGpuMain (and Viz SwapBuffers) for seconds on Chrome.
+  try {
+    const enc = device.createCommandEncoder();
+    enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
+    device.queue.submit([enc.finish()]);
+  } catch { /* device lost or canvas unready */ }
+  const kickLate = () => eng.startLate();
+  setTimeout(kickLate, 50);
+  requestAnimationFrame(kickLate);
   addEventListener('resize', () => { fit(); if (lab) drawWorldChart(); });
 
   // ------------------------------------------------------------ camera
