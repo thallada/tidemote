@@ -19,6 +19,8 @@
 //   --corners 0          without the annotations' corner brackets
 //   --shadow 0           the corner title bare as film.js draws it (by default here a soft dark backing and a shadow, so it
 //                        reads over bright scenes)
+//   --intro 60           the opening: so many seconds of film without annotations or caption, the camera panning from the
+//                        whole world down to mid zoom, then the annotations faded in and the auto camera given the view
 //   --plan choreo.json   choreographed interludes (tools/promo/choreo.mjs): each slot's track (TIMESHEETS.md) run at its
 //                        fixed film time: the speed on its cues, the annotations faded out and back, a speed badge
 //                        under the title, the camera taken and handed back; choreo.json (T0s and cues) and each change
@@ -30,7 +32,7 @@ import fs from 'node:fs';
 import { cliArgs, openOffline, ffmpeg, winPath, MEDIA, S } from './olab.mjs';
 import { loadPlan, pageChoreo } from './choreo.mjs';
 
-const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, qp: 16, mature: 0, plan: '', lead: 180, closew: 0, midw: 0, scale: 2, ...cliArgs() };
+const v = { out: MEDIA + '/hour1', n: 1048576, minutes: 60, warm: 6, seg: 5, crf: 16, hevc: 0, stills: '', preview: 0, corners: 1, shadow: 1, quality: 96, capture: 'screenshot', mbps: 160, qp: 16, mature: 0, plan: '', lead: 180, closew: 0, midw: 0, intro: 0, scale: 2, ...cliArgs() };
 const out = v.out, W = 1920, H = 1080;
 fs.mkdirSync(winPath(out + '/stills'), { recursive: true });
 const P = await openOffline({ ...v, out, ui: true, vw: W, vh: H, scale: +v.scale, notes: 1, mature: 0, world: { hour: true }, sndAll: true });
@@ -102,6 +104,8 @@ const WARM_UNTIL = 120;
 const speedFor = (sim) => (sim < WARM_UNTIL ? +v.warm : 1);
 let speed = speedFor(await P.simTime());
 await P.setSpeed(speed);
+// (the warm-up told to the choreography: "Seeding world" and its speed under the title while it lasts)
+await T((s) => { globalThis.__warmSpeed = s > 1 ? s : 0; }, speed);
 log(`world ${await T(() => globalThis.__tidemote.climate().name)}, n ${await T(() => globalThis.__tidemote.eng.count)}, sim ${(await P.simTime()).toFixed(1)} s`);
 
 const stills = String(v.stills || '').split(',').filter(Boolean).map((x) => S(+x));
@@ -284,7 +288,7 @@ if (v.capture === 'encode') {
 // --plan: the choreographed interludes, set up in the page (choreo.mjs); their times and cues kept beside the film
 if (v.plan) {
   const slots = loadPlan(winPath(v.plan), { minutes: +v.minutes, lead: +v.lead, warmFilm: WARM_UNTIL / +v.warm });
-  const info = await T(pageChoreo, { slots, closeW: +v.closew || null, midW: +v.midw || null });
+  const info = await T(pageChoreo, { slots, closeW: +v.closew || null, midW: +v.midw || null, intro: +v.intro });
   fs.writeFileSync(winPath(`${out}/choreo.json`), JSON.stringify({ slots: slots.map((s) => ({ name: s.name, T0: s.T0, total: s.sheet.total, cues: s.sheet.cues.map((c) => ({ bar: c.bar, speed: c.speed, zoom: c.zoom, annotations: c.annotations, tStart: c.tStart, tEnd: c.tEnd, film: +(s.T0 + c.tStart).toFixed(3) })) })) }, null, 1));
   log(`choreography: ${info.map((s) => `${s.name} (${s.kind}) at ${s.T0} s, ${s.total} s`).join('; ')}`);
 }
@@ -320,7 +324,7 @@ const writeChunks = async (got) => {
 for (let f = 0; f < total; f++) {
   let t = performance.now();
   const sim = await P.simTime();
-  if (speedFor(sim) !== speed) { speed = speedFor(sim); await P.setSpeed(speed); log(`speed ×${speed} at sim ${sim.toFixed(1)} s`); }
+  if (speedFor(sim) !== speed) { speed = speedFor(sim); await P.setSpeed(speed); await T((s) => { globalThis.__warmSpeed = s > 1 ? s : 0; }, speed); log(`speed ×${speed} at sim ${sim.toFixed(1)} s`); }
   t = lap('sim', t);
   if (codec) {
     const ev = await T((k) => window.__capArm(k), f);

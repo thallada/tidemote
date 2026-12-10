@@ -2121,7 +2121,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+165941eb30bc", environment: "production", line: 2119, debugId: "8976212f-4761-4cc0-a76a-33b5ce6bcd30" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+d612ed305bf6", environment: "production", line: 2119, debugId: "0ca0724e-e89a-4055-91bf-2b07126c9947" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -35916,12 +35916,15 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (this.spotlights.length > 4) this.spotlights.splice(this.spotlights.findIndex((x) => !x.why.signal), 1);
     }
     // now: asked for (the Auto button), so the first shot sets off at once; otherwise (taking over an
-    // idle view) the camera first wakes slowly where it was left
-    start(view, { now = false } = {}) {
+    // idle view) the camera first wakes slowly where it was left. after: the kind of shot the view was just in when a
+    // tool hands it over (tools/promo/choreo.mjs: wide after a timelapse over the whole world or a scripted pan), so
+    // the next shot goes on from it rather than rising straight back to the whole world
+    start(view, { now = false, after = null } = {}) {
       this.active = true;
       this.quick = now;
+      this.handed = !!after;
       this.cam = { x: view.x, y: view.y, lw: Math.log(view.w), vx: 0, vy: 0, vw: 0 };
-      this.history = [];
+      this.history = after ? [after] : [];
       this.planning = null;
       this.gen = (this.gen || 0) + 1;
       this.lastRig = null;
@@ -36152,7 +36155,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const sinceWide = this.history.length - 1 - this.history.lastIndexOf("wide");
       const last = this.history[this.history.length - 1];
       let type;
-      if (this.shot.type === "settle" && this.quick) type = r() < 0.5 ? "wide" : "scene";
+      if (this.shot.type === "settle" && this.handed) type = r() < 0.5 ? "follow" : "scene";
+      else if (this.shot.type === "settle" && this.quick) type = r() < 0.5 ? "wide" : "scene";
       else if (this.shot.type === "settle" && r() < 0.5) type = "wide";
       else if (spot && last !== "spotlight") type = "spotlight";
       else if (this.io.event?.() && (last !== "event" || r() < 0.4) && r() < 0.75) type = "event";

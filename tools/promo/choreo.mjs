@@ -4,7 +4,13 @@
 // the caption faded out at its clear cue and back at its restore cue, a small speed badge under the corner title, and
 // the camera taken from the auto camera and moved as the sheet asks (a timelapse: up to the whole world, held while the
 // speed ramps, down to a lively place on the landing; a slow-motion pan: a calm curving drift steered toward life,
-// zooming between mid and close in the sheet's glide windows), then handed back to the director at the restore cue.
+// zooming between mid and close in the sheet's glide windows), then handed back to the director at the restore cue,
+// where it is (a timelapse stays over the whole world through its landing: the director goes on from there, rather
+// than the camera diving to a lively place only for the next shot to rise again).
+// The opening (intro: seconds of film): no annotations or caption, the camera panning over the world from the whole
+// of it down to mid zoom, then the annotations faded in and the view handed to the director. The warm-up (the page's
+// first minutes run fast; hour.mjs sets globalThis.__warmSpeed while they last): "Seeding world" and its speed under
+// the title.
 // A plan: { "slots": [{ "name": "amber_suspension", "at": "12:00" }, ...] } ("m:ss" or seconds of film).
 import fs from 'node:fs';
 import { d2m } from '../../src/audio/conductor.js';
@@ -35,7 +41,7 @@ export function loadPlan(file, { minutes, lead = 180, warmFilm = 0, fade = 30 } 
  * fades and camera and returns what changed (for timeline.jsonl); window.__choreo holds the fades for the composer.
  * closeW / midW: the close and mid view widths in world units (null: from the view's widths).
  */
-export function pageChoreo({ slots, closeW = null, midW = null, fps = 60 }) {
+export function pageChoreo({ slots, closeW = null, midW = null, fps = 60, intro = 0 }) {
   const T = globalThis.__tidemote;
   const sm = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
   const wrapD = (d, W) => d - W * Math.round(d / W);
@@ -54,7 +60,14 @@ export function pageChoreo({ slots, closeW = null, midW = null, fps = 60 }) {
       c.to = /normal viewing|resume/.test(z) ? null : tok(arrow ? z.split('->')[1] : z);
       c.glide = arrow;
     }
+    // a timelapse's landing (1x, down from the whole world to a lively place) held over the whole world instead
+    if (sl.kind === 'timelapse') {
+      const lastFull = cs.findLastIndex((c) => c.to === 'full');
+      for (const c of cs.slice(lastFull + 1)) if (c.to && c.to !== 'full') { c.to = null; c.glide = false; }
+    }
   }
+  // the opening, as a slot of its own: a pan from the whole world to mid zoom, the annotations out until its end
+  const IN = intro > 0 ? { name: 'opening', kind: 'pan', T0: 0, clear: -1, restore: intro, intro, sheet: { total: intro, cues: [] } } : null;
   const S = window.__choreo = { alpha: 1, badge: [], slot: null, speed: 1, k: -1 };
   let cur = '', curAt = -1e9, prev = '', act = null;
   const pos = { x: 0, y: 0, w: 1, th: 0, om: 0 };
@@ -154,34 +167,38 @@ export function pageChoreo({ slots, closeW = null, midW = null, fps = 60 }) {
       sl.ph = [Math.random() * 6.28, Math.random() * 6.28];
     }
     S.wMax = io.wMax;
-    pos.w = widthAt(sl, t, io);
+    pos.w = sl.intro ? Math.exp(Math.log(io.wMax) + (Math.log(level('mid', io)) - Math.log(io.wMax)) * sm(t / sl.intro)) : widthAt(sl, t, io);
     if (sl.kind === 'timelapse') [pos.x, pos.y] = placeAt(sl, t, io); else panStep(sl, t, io, dt);
     return { x: pos.x, y: pos.y, w: pos.w };
   };
   window.__choreoStep = (k) => {
     S.k = k;
     const t = k / fps, ev = [];
-    const sl = slots.find((s) => t >= s.T0 && t < s.T0 + s.sheet.total) || null;
+    const sl = (IN && t < IN.intro ? IN : null) || slots.find((s) => t >= s.T0 && t < s.T0 + s.sheet.total) || null;
     const tt = sl ? t - sl.T0 : 0;
     // the camera: taken at the slot's start, handed back at its restore cue
     if (sl && !act && tt < sl.restore) { act = { sl }; globalThis.__camRig = rig; ev.push({ slot: sl.name, camera: 'taken', T0: sl.T0 }); }
     if (act && (!sl || sl !== act.sl || tt >= act.sl.restore)) {
       globalThis.__camRig = null;
-      T.director.start({ x: pos.x, y: pos.y, w: pos.w }, { now: true });
+      // the director takes the view where the rig left it, and its next shot goes on from there (not up to the whole world)
+      T.director.start({ x: pos.x, y: pos.y, w: pos.w }, { now: false, after: 'wide' });
       ev.push({ slot: act.sl.name, camera: 'handed back' }); act = null;
     }
     // the speed: the cue's, 1 outside the cues
-    const cue = sl ? sl.sheet.cues.find((c) => tt >= c.tStart && tt < c.tEnd) : null;
+    const cue = sl && !sl.intro ? sl.sheet.cues.find((c) => tt >= c.tStart && tt < c.tEnd) : null;
     const sp = cue ? cue.speed : 1;
-    if (sp !== S.speed) {
+    // (the warm-up's speed is hour.mjs's, not the opening's)
+    if (sp !== S.speed && !globalThis.__warmSpeed) {
       S.speed = sp; window.__speed = sp; T.setSpeed(sp);
       ev.push({ slot: sl?.name || S.slot, speed: sp, bar: cue?.bar ?? null, cueT: cue?.tStart ?? null });
     }
     S.slot = sl ? sl.name : null;
     // the annotations and the caption: out at the clear cue, back at the restore cue
-    S.alpha = !sl || tt < sl.clear ? 1 : tt < sl.restore ? 1 - sm((tt - sl.clear) / FADE) : sm((tt - sl.restore) / FADE);
-    // the badge: a cross-fade between the last speed's words and this one's
-    const lb = label(sp);
+    // (the opening: out from the first frame, then faded in as at a slot's restore)
+    S.alpha = sl?.intro ? 0 : IN && t < IN.intro + FADE ? sm((t - IN.intro) / FADE)
+      : !sl || tt < sl.clear ? 1 : tt < sl.restore ? 1 - sm((tt - sl.clear) / FADE) : sm((tt - sl.restore) / FADE);
+    // the badge: a cross-fade between the last speed's words and this one's (the warm-up: what it is for and its speed)
+    const lb = globalThis.__warmSpeed ? `Seeding world · ${label(globalThis.__warmSpeed)}` : label(sp);
     if (lb !== cur) { prev = cur; cur = lb; curAt = t; }
     const u = sm((t - curAt) / BADGE);
     S.badge = [[cur, u], [prev, 1 - u]].filter(([s, a]) => s && a > 0.004);

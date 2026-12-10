@@ -211,12 +211,15 @@ export class Director {
   }
 
   // now: asked for (the Auto button), so the first shot sets off at once; otherwise (taking over an
-  // idle view) the camera first wakes slowly where it was left
-  start(view, { now = false } = {}) {
+  // idle view) the camera first wakes slowly where it was left. after: the kind of shot the view was just in when a
+  // tool hands it over (tools/promo/choreo.mjs: wide after a timelapse over the whole world or a scripted pan), so
+  // the next shot goes on from it rather than rising straight back to the whole world
+  start(view, { now = false, after = null } = {}) {
     this.active = true;
     this.quick = now;
+    this.handed = !!after;
     this.cam = { x: view.x, y: view.y, lw: Math.log(view.w), vx: 0, vy: 0, vw: 0 };
-    this.history = [];
+    this.history = after ? [after] : [];
     this.planning = null;
     this.gen = (this.gen || 0) + 1;
     // first the camera wakes: the view it was left at, starting to drift
@@ -427,7 +430,8 @@ export class Director {
     const last = this.history[this.history.length - 1];
     let type;
     // asked for, the first shot is one that needs no pick, so the camera moves at once
-    if (this.shot.type === 'settle' && this.quick) type = r() < 0.5 ? 'wide' : 'scene';
+    if (this.shot.type === 'settle' && this.handed) type = r() < 0.5 ? 'follow' : 'scene';
+    else if (this.shot.type === 'settle' && this.quick) type = r() < 0.5 ? 'wide' : 'scene';
     else if (this.shot.type === 'settle' && r() < 0.5) type = 'wide';
     else if (spot && last !== 'spotlight') type = 'spotlight';
     // while the pool's events play out (a drought, a storm, duckweed), most shots go to them
