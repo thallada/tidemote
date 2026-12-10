@@ -12,9 +12,9 @@ import { eraTheme } from '../eras.js';
 
 export const STEP = 0.18; // one sixteenth: tidemote's soundtrack pulse
 // offscreen rain, as if heard from under the surface: a dark hiss (its level, center, width and gusts' depth), and
-// the drops beyond the view a bar holds in full rain (their level, low ring, impact click and reverb), about as loud
-// together as the patter it replaced but with softer peaks
-export const RAIN = { hiss: 0.0175, hissHz: 2000, hissRq: 2.5, gust: 0.2, drops: 6, drop: 0.025, dropHz: 1700, click: 0.03, wet: 0.9 };
+// the drops beyond the view a bar holds in full rain (their level, low ring, impact click and reverb); the drops about
+// as loud as the patter they replaced, the hiss well under them
+export const RAIN = { hiss: 0.007, hissHz: 2000, hissRq: 2.5, gust: 0.2, drops: 6, drop: 0.025, dropHz: 1700, click: 0.03, wet: 0.9 };
 // the layer of the viewer's mix (Engine.groups) that what each message schedules belongs to
 const MSG_LAYER = { listen: 'cells', slots: 'cells', hand: 'tools', reset: 'water', open: 'water' };
 
