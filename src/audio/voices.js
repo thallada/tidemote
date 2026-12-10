@@ -505,6 +505,37 @@ export class Rustle extends Voice {
   }
 }
 
+// ── \plink: a raindrop landing on the water (new for the storm; not in the SC score) ──
+// What a hydrophone hears of rain: the drop's impact, a click of bright noise a few milliseconds long, then the
+// small bubble it pinches off ringing a few kHz for a few tens of milliseconds, its pitch rising only a little
+// (a Minnaert bubble; bigger drops trap bigger bubbles, which ring lower). freq is the bubble's ring, chirp how
+// far it rises, click the impact's share; bubble 0 leaves the click alone (a drop that traps no bubble).
+export class Plink extends Voice {
+  constructor(eng, p) {
+    super(eng, p);
+    const dec = p.dec ?? 0.03, gap = p.gap ?? 0.003;
+    this.ce = new EnvGen({ levels: [0, 1, 0], times: [0.0004, p.clickDec ?? 0.004], curves: [0, -6] }, this.sr);
+    this.be = new EnvGen({ levels: [0, 0, 1, 0], times: [gap, 0.0008, dec], curves: [0, 0, -5] }, this.sr);
+    this.fe = new EnvGen({ levels: [0, 0, 1], times: [gap, dec], curves: [0, -3] }, this.sr);
+    this.wn = new WhiteNoise(this.rg); this.hp = new HPF(this.sr); this.o = new SinOsc(this.sr); this.pan = new Pan2(p.pan ?? 0);
+    this.life = lineBlocks(gap + dec + 0.03, this.kr);
+  }
+  render(B, S) {
+    const p = this.p, amp = p.amp ?? 0.05, freq = p.freq ?? 3500, chirp = p.chirp ?? 1.12;
+    const click = p.click ?? 0.5, bubble = p.bubble ?? 1;
+    const ce = S.get(), be = S.get(), fe = S.get(), n = S.get(), c = S.get(), sig = S.get();
+    this.ce.ar(ce); this.be.ar(be); this.fe.ar(fe); this.wn.ar(n);
+    this.hp.ar(n, p.clickHz ?? 2500, c);
+    for (let i = 0; i < BS; i++) fe[i] = freq * (1 + (chirp - 1) * fe[i]);
+    this.o.ai(fe, sig);
+    for (let i = 0; i < BS; i++) sig[i] = (sig[i] * be[i] * bubble + c[i] * ce[i] * click * 1.6) * amp;
+    const L = S.zero(), R = S.zero();
+    this.pan.addK(sig, this.curPan(), 1, L, R);
+    this.out(B, S, L, R, p.rev ?? 0.25, p.dly ?? 0);
+    if (this.age + 1 >= this.life) this.done = true;
+  }
+}
+
 // ── \air: a held band of moving air or water (the hand's stir, scalpel, rumble and rush; new, not in the SC score) ──
 // Pink noise through two resonant bands either side of the pan, their centers and levels wandering
 // with the gusts. Held as a node: set amp and the rest as it goes (they glide), free it when done.
@@ -1353,7 +1384,7 @@ export class Sub extends Voice {
 
 // ── the engine: voices → delay → reverb → master, block by block ─────────────
 const FADE_BLOCKS = 8; // a shed note fades out over 8 blocks (about 11 ms)
-const DEFS = { cplx: Cplx, swell: Swell, glass: Glass, breath: Breath, tine: Tine, pluck: PluckV, wood: Wood, bite: Bite, drop: Drop, tick: Tick, glint: Glint, rustle: Rustle, sea: Sea, drone: Drone, piano: Piano, strings: Strings, vibe: Vibe, swarm: Swarm, wave: Wave, air: Air, pop: Pop, chime: Chime, bell: Bell, halo: Halo, sub: Sub, wake: Wake, crumble: Crumble, undercurrent: Undercurrent };
+const DEFS = { cplx: Cplx, swell: Swell, glass: Glass, breath: Breath, tine: Tine, pluck: PluckV, wood: Wood, bite: Bite, drop: Drop, tick: Tick, glint: Glint, rustle: Rustle, plink: Plink, sea: Sea, drone: Drone, piano: Piano, strings: Strings, vibe: Vibe, swarm: Swarm, wave: Wave, air: Air, pop: Pop, chime: Chime, bell: Bell, halo: Halo, sub: Sub, wake: Wake, crumble: Crumble, undercurrent: Undercurrent };
 
 export class Engine {
   constructor(sr, { seed = 1, noiseOff = false, master = {} } = {}) {
