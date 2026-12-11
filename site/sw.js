@@ -8,7 +8,8 @@
 const CACHE = 'tidemote-2';
 const FONTS = 'tidemote-fonts-1';
 const PAGE = '/';
-const SHELL = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png'];
+const SHELL = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png',
+  '/favicon.ico', '/favicon.svg', '/favicon-48.png', '/favicon-96.png'];
 const NET_WAIT = 4000;
 const FONT_CSS = 'https://fonts.googleapis.com', FONT_FILES = 'https://fonts.gstatic.com';
 

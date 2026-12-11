@@ -344,10 +344,12 @@ with what was known then). It starts first thing in `main.js`, before any child 
   as slow again (`matterMain` 1.8 → 6.8 ms, `lifeMain` 6 → 7.7), whatever the climate: not yet traced.
 - The icon (2026-12-06, after the two waves of 2026-11-12): the Genome Dial, a darkfield cell in a
   hairline reticle whose 60 ticks are its genome as a radial barcode, two mutated in orange, in
-  `desktop/icon/icon.svg`, and `icon-small.svg` (20 heavier ticks) for 32 px and under, also the page's
-  favicon. `npm run icon` in `desktop/` renders `icon.png` (512, the window's on Linux), `icon.ico`
+  `desktop/icon/icon.svg`, and `icon-small.svg` (20 heavier ticks) for 32 px and under, also the site's
+  favicons. `npm run icon` in `desktop/` renders `icon.png` (512, the window's on Linux), `icon.ico`
   (16 to 256, the executable's and the window's on Windows), `icon.icns` (16 to 1024, the Mac bundle's)
-  and the web app's `site/icon-*.png` and `apple-touch-icon.png` (full-bleed) from them; all are
+  the web app's `site/icon-*.png` and `apple-touch-icon.png` (full-bleed), and the site's favicons at
+  its root (`favicon.svg`, `favicon-48.png`, `favicon-96.png`, `favicon.ico` of 16 to 48, all from
+  `icon-small.svg`; Google Search shows only a favicon it can fetch, a multiple of 48 px) from them; all are
   committed, so builds need no renderer. The packager
   embeds the `.ico`/`.icns` (`icon` in `scripts/package.mjs`), `main.js` hands the window its own.
   Steam's library and client art is still to make (Releasing on Steam below, with everything else
