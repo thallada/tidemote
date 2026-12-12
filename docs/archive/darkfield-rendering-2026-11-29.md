@@ -1,5 +1,7 @@
 # Darkfield Microscopy Rendering Study (2026-11-29)
 
+> **Archived.** A dated study (2026-11-29) of the rendering experiments behind the darkfield look, kept as a record. It does not describe the code as it is now: how cells are drawn today is in [docs/look.md](../look.md), Cells.
+
 This document records the neural rendering and physical darkfield optics exploration conducted across the Fable/Opus sessions (`neural`, `neural-train`, `neural-light`) and the `neural-gemini` progression (`v1`–`v11`), what failed or proved unnecessary, and the final unified native WGSL shader landed on `main`.
 
 ---

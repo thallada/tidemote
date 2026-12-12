@@ -115,7 +115,7 @@ takes 0.1 to 0.3 ms more (2 to 5 % of a GPU frame of about 6.1 ms), most at 150 
 ## Cells
 
 A resolved cell is drawn as darkfield shows a live one (`cellColor` in DRAW_WGSL, 2026-11; updated 2026-11-29 in
-[darkfield-rendering-2026-11-29.md](darkfield-rendering-2026-11-29.md) with high-NA bilayer membranes, two-layer
+[archive/darkfield-rendering-2026-11-29.md](archive/darkfield-rendering-2026-11-29.md) with high-NA bilayer membranes, two-layer
 parallax fluid cyclosis, 7 organic species interior architectures, world-unit Poisson micro-scatterers backed by a
 64×64 seamless noise+gradient texture, microscopic phagocytosis, and solid silt/husk occlusion over stone): only what
 scatters light.

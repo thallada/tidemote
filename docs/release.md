@@ -143,7 +143,7 @@ to its environment. Any step that fails is printed as a warning and the build ca
 build. On Cloudflare the deploy is recorded as the page is built, just before `wrangler deploy`, and on GitHub as
 the Linux job packages, before the stores have it.
 
-README, Error reports, says what a report holds and how the choice works.
+[error-reports.md](error-reports.md) says what a report holds and how the choice works.
 
 ## Signing (not yet)
 

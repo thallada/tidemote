@@ -1,5 +1,7 @@
 # Ecology balance study, 2026-10-01
 
+> **Archived.** Kept as a historical record of how the work was planned and measured, not as a description of the code now. See [docs/README.md](../README.md) for the current docs.
+
 **Status:** a dated study (2026-10-01), kept as a record. The regulators it describes (`blight`, `guildCap`, `turbid`, immigration) and several tunables it names no longer exist; for the ecology as built see docs/energy.md and docs/ecosystem.md, for today's tunables `DEFAULT_K`.
 
 A record of the first headless study of Tidemote's ecology, the decisions it drove, and what the next

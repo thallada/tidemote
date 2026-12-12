@@ -1,7 +1,7 @@
 node_modules/
 *.png
 !site/*.png
-!docs/mockups/*.png
+!docs/archive/mockups/*.png
 !desktop/icon/*.png
 *.log
 .DS_Store

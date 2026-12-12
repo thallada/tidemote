@@ -1,7 +1,7 @@
 # The hand
 
 How a viewer acts on the world: the bench's tools, riding a cell, the pipette, and the cabinet that carries species
-between worlds. The plan, its options and its reasons are in docs/interactivity-2026-10-27.md; this is what was
+between worlds. The plan, its options and its reasons are in docs/archive/interactivity-2026-10-27.md; this is what was
 built, and where it differs.
 
 **The rule.** The hand does nothing the world cannot do by itself. Every tool is a local cause (a lamp is more sun

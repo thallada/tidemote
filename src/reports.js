@@ -1,4 +1,4 @@
-// Error reports (README, Error reports): when something breaks (an uncaught error, a rejected promise, the error
+// Error reports (docs/error-reports.md): when something breaks (an uncaught error, a rejected promise, the error
 // screen, the GPU device lost or a GPU error nothing caught), a report goes to Sentry with the stack (read through the
 // bundle's source map, uploaded at release), the browser, the GPU and the world's settings, so it can be fixed. Only
 // errors: no usage, no sessions, nothing about the viewer. On by default, off with Settings → Performance → Error

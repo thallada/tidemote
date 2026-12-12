@@ -105,7 +105,7 @@ The first ten minutes, in the order the opening, the guide and the dock lead a v
 8. Settings: sound, look, performance; save the world.
 9. Back out of anything.
 
-There's no usage telemetry to rank these by (the page sends only error reports, README "Error reports"). The order follows how the page itself introduces them, and the check is the
+There's no usage telemetry to rank these by (the page sends only error reports, docs/error-reports.md). The order follows how the page itself introduces them, and the check is the
 first-time-player test in *How we'll know it works*. The tiers below follow it.
 
 | Tier | Where it goes | Actions |
@@ -372,6 +372,8 @@ Keyboard first, since there are none:
   - release-all on disconnect, blur and visibility
   - picking one of two pads (28de over the raw one)
   - a non-standard pad
+Planned and not yet written (`pad-check` and `pad-look` cover these paths in the browser for now):
+
 - **`test/mode.test.js`.** Sequences of events:
   - mouse moves after a button keep pad glyphs
   - a key flips to the keyboard

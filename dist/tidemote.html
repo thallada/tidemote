@@ -2123,7 +2123,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1ebac4d3be22", environment: "production", line: 2121, debugId: "b8b4ad8f-13f6-461d-855f-1800f591183e" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+ed31cfde1557", environment: "production", line: 2121, debugId: "59b47641-4254-4931-a7e3-8dd1908c726a" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -2685,7 +2685,7 @@ fn swaySlot2(id: u32, n: u32) -> u32 {
     refugeMax: 0.6,
     // ...up to this (a leaky refuge: hunters at reefs still make a living)
     // Heat: a field on the binning grid that life writes (its spent energy) and reads (each species'
-    // preferred temperature). Degrees are notional; see docs/thermal-energy-2026-10-07.md.
+    // preferred temperature). Degrees are notional; see docs/heat.md.
     heat: 1,
     // 0: no field, and temperature has no effect (nor any ice: a frost only darkens)
     // heatD and heatLoss set how far a hot spot spreads, sqrt(heatD / heatLoss) ≈ 2.8 cells: about a
@@ -49821,9 +49821,9 @@ Reason: ${h}`));
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "b0b22fe0cbc62b83") return;
+      if (localStorage.getItem(key) === "e03310065ec142e9") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "b0b22fe0cbc62b83");
+      if (res) localStorage.setItem(key, "e03310065ec142e9");
     } catch {
     }
   }

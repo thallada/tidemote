@@ -11,7 +11,7 @@ import { mark } from './src/i18n.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
-// Error reports (src/reports.js; README, Error reports) as the environment sets them: SENTRY_DSN the project they go
+// Error reports (src/reports.js; docs/error-reports.md) as the environment sets them: SENTRY_DSN the project they go
 // to (unset or empty: Tidemote's own, SENTRY_DSN_DEFAULT; `off`: none, the page has no client at all), SENTRY_RELEASE
 // names the release (else tidemote@VERSION+COMMIT, VERSION the desktop app's), SENTRY_ENVIRONMENT its environment
 // (else production, or preview on a Cloudflare preview branch). A browser's DSN is public by design: it only lets

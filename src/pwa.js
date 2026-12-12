@@ -1,4 +1,4 @@
-// The page as an installable web app on tidemote.com (site/manifest.webmanifest, site/sw.js; README, "Installing as
+// The page as an installable web app on tidemote.com (site/manifest.webmanifest, site/sw.js; docs/web.md, "Installing as
 // an app"): its service worker registered where the page is served over http(s) (never from a file or in the desktop
 // app), and the browser's offer to install kept for the menu's Install row. Chromium browsers offer it themselves
 // (beforeinstallprompt, held back from their own banner so it never covers the world as it opens); iPhones and iPads

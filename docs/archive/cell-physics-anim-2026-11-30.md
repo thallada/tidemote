@@ -1,5 +1,7 @@
 # Cell Physics, Fluid Flagella, Interaction Mechanics & Organic Jelly (`cell-physics-anim`)
 
+> **Archived.** A dated branch report (2026-11-30), kept as a record. It does not describe the code as it is now: cell animation as built is in [docs/animation.md](../animation.md), and how cells, bonds and jelly are drawn in [docs/look.md](../look.md).
+
 **Date:** 2026-11-30  
 **Branch:** `cell-physics-anim` (branched from `main` at `2245985`)  
 **Scope:** Strictly observational rendering & animation upgrades — zero changes to simulation/ecology kernels (`lifeMain`, `resolveCount`, `contactMain`).

@@ -280,7 +280,7 @@ Playwright's own launch attaches DevTools early and changes the cache's keys).
 
 ## Error reports
 
-The page reports its own errors to Sentry as on the web (README, Error reports); `errors.js` reports the rest from
+The page reports its own errors to Sentry as on the web (docs/error-reports.md); `errors.js` reports the rest from
 the main process with `@sentry/electron`'s main-process SDK (`dependencies` in `desktop/package.json`): uncaught
 exceptions and rejections there, and native crashes through Electron's `crashReporter` (a renderer, the GPU process
 or a utility process gone, each with its minidump; a crash of the main process is found and sent at the next launch,
@@ -322,13 +322,14 @@ with what was known then). It starts first thing in `main.js`, before any child 
 
 `electron . -- --k '{...}'` passes `DEFAULT_K` overrides as the page's `#k=` hash.
 
-## Status (2026-10-26)
+## Status (2026-10-26, updated 2026-12-12)
 
 - Windows x64: packaged with Electron 45.1.0 (Chrome 156) and run on the RTX 4070 Ti: WebGPU on
   NVIDIA, 3.35M particles by the page's own calibration, no console errors. The unpacked app is
   about 370 MB (the executable alone 236 MB); Steam compresses depots.
-- Linux and macOS: not yet built or run. Linux needs a test on a real Steam Deck (AMD, RADV), as a
-  native build rather than the Windows one under Proton. macOS needs signing and notarization.
+- Linux and macOS: built for every push to main by CI and launch-checked there on software GPUs
+  (docs/release.md, 2026-12). Not yet run on a real Steam Deck (AMD, RADV) as a native build; macOS
+  still needs signing and notarization.
 - Steam (steamworks.js 0.4.0), checked as Spacewar on Windows when the SDK still loaded in the main
   process: status (Cloud on), a save as files with its preview, read back and deleted, the achievement
   call refused for an id Spacewar lacks. Not yet run: a Workshop upload or download, an achievement Steam
@@ -376,12 +377,11 @@ still open on our side. Valve's own pages are the authority for their rules and 
    Workshop (ISteamUGC file transfer on), Stats & Achievements (the list in `src/achievements.js`,
    names, descriptions, an achieved and an unachieved icon for each), the depots (one per OS) and a
    launch option per OS pointing at the executable.
-4. **Builds through SteamPipe.** Install the Steamworks SDK's `steamcmd` and write
-   `app_build_APPID.vdf` and one `depot_build_DEPOTID.vdf` per OS (content root:
-   `desktop/out/Tidemote-win32-x64/`, and the Linux build's folder). Upload with
-   `steamcmd +login ... +run_app_build app_build_APPID.vdf +quit`; set the build live on a beta branch
-   first, then on the default branch from Steamworks. Neither the scripts nor a script that runs
-   them are in the repo yet.
+4. **Builds through SteamPipe.** Done in CI: `.github/workflows/desktop.yml` writes the build
+   scripts (`desktop/scripts/steam-build.mjs`) and uploads every OS's build with `steamcmd` to the
+   private `dev` branch for pushes to main and `staging` for tags, once the repository's Steam
+   variables and secrets exist (docs/release.md, Setting up Steam). Setting a build live on the
+   default branch stays a click in Steamworks.
 5. **What the app still lacks** (our work, before the build review):
    - Steam's library and client art (capsules, the library's hero and logo, the client's icon, for
      which `desktop/icon/icon.ico` can serve; Steamworks → Store Assets and Library Assets). The

@@ -1,5 +1,7 @@
 # Heat: thermal energy in the biosphere, proposals and a plan, 2026-10-07
 
+> **Archived.** Kept as a historical record of how the work was planned and measured, not as a description of the code now. See [docs/README.md](../README.md) for the current docs.
+
 **Status (checked against the code 2026-11-09).** A proposal followed by its build log. Sections 1-12 are
 the plan as written that day, not the code; sections 13-17 record what was built. In the code now (`heatMain`
 in `src/shaders.js`, the thermal tunables in `DEFAULT_K`, `thermalPerf` in `src/genome.js`): the field
