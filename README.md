@@ -30,14 +30,10 @@ itch.io is built from the same page ([docs/desktop.md](docs/desktop.md)).
 
 ## What you can do
 
-- **Watch.** Zoom from the whole pool down to a single cell's organelles, or let the auto camera film the world
-  with live notes on who is hunting whom.
-- **Investigate.** Click any cell for what it is doing and why, its body, species, song and genome. The Field Lab
-  holds the census, every species, their lineage, charts and a field guide, and a chronicler writes the world's
-  natural history as it happens.
-- **Take a hand.** A microscopist's bench of tools (a lamp, a heated stage, a cold probe, a needle, a pipette),
-  riding a cell and steering it, and species cards that carry a genome from one world into another.
-- **Keep it.** Save worlds, film the view, and share species as trading cards.
+- **Watch:** Zoom from the whole pool down to a single cell's organelles, or let the auto camera track the world with live notes on what's happening on the screen.
+- **Inspect:** Click any cell to peer into its mind and see what it is currently doing. See a breakdown of its complete genome which defines its body, song, and behavior. The Field Lab sidebar shows the census, species lineages, charts, a field guide, and a chronicler logs the world's natural history as it happens.
+- **Intervene:** Manipulate the pool with microscope tools (a lamp, heated stage, cold probe, needle, and pipette), ride and steer a cell directly, or save and bring genomes between worlds with species cards.
+- **Save and share:** Save worlds, record video, and share species cards.
 
 See [docs/playing.md](docs/playing.md) for the controls and everything on the page.
 
