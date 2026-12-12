@@ -2,7 +2,7 @@
 
 ![Cells of many species under a darkfield microscope](docs/media/hero.jpg)
 
-A sealed biosphere of up to millions of particles that live, eat, breed and die in your browser, simulated on the
+A sealed ecosystem of up to millions of particles that live, eat, breed and die in your browser, simulated on the
 GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the photosynthesizers, and others
 hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next
 generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments,

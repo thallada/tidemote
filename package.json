@@ -2,7 +2,7 @@
   "name": "tidemote",
   "private": true,
   "type": "module",
-  "description": "A sealed GPU biosphere: particle life, evolution and ecology on WebGPU",
+  "description": "A sealed GPU ecosystem: particle life, evolution and ecology on WebGPU",
   "license": "GPL-3.0-or-later",
   "author": "Tyler Hallada",
   "repository": {
