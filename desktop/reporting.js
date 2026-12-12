@@ -1,4 +1,4 @@
-// Error reports' pure half for the desktop shell (README, Error reports; errors.js runs them): the viewer's choice as
+// Error reports' pure half for the desktop shell (docs/error-reports.md; errors.js runs them): the viewer's choice as
 // the main process keeps it, which storefront this copy came from, which process a report is about, and what a
 // report may carry (no home folder, no page addresses' hash or query). Nothing here loads Electron, so the root's
 // tests (test/desktop-reporting.test.js) run it under plain Node.

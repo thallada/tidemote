@@ -1,6 +1,6 @@
 # Phototaxis (2026-10-23)
 
-The cheap half of docs/next-level-2026-10-20.md §4.3: a gene that lets a cell follow the light. The water column (an
+The cheap half of docs/archive/next-level-2026-10-20.md §4.3: a gene that lets a cell follow the light. The water column (an
 up and a down) is not part of this.
 
 ## The rule

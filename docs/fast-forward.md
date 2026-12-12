@@ -319,7 +319,7 @@ mechanism on matched forks over at least 16 worlds, switching seeds between hypo
 
 ### With heat
 
-Tested after heat (docs/thermal-energy-2026-10-07.md), on the pinned code, data in `runs/thermal-ff/`
+Tested after heat (docs/heat.md), on the pinned code, data in `runs/thermal-ff/`
 (local; summarized in `NOTES.md` there).
 
 - **Heat itself matches at 4 ticks.** Over 128 long runs, felt temperature, preferred temperatures, torpor,

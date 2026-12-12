@@ -1,4 +1,4 @@
-// Species cards (docs/next-level-2026-10-20.md §4.5): the unit of sharing. One species on one canvas, laid out
+// Species cards (docs/archive/next-level-2026-10-20.md §4.5): the unit of sharing. One species on one canvas, laid out
 // as a trading card: its portrait (its mini-card's, its cells drawn alone by the engine as a body in the water is,
 // src/studio.js), its sigil (its song drawn), its numbers, its body, diet and thermal niche as gauges, and the chronicler's
 // latest sentence about it. Saved as a PNG, with a clip of its song as

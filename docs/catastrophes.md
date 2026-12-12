@@ -1,6 +1,6 @@
 # The pool: geography and catastrophes (2026-10-22)
 
-docs/next-level-2026-10-20.md §4.4 as a shallow pool under a microscope. The world is a puddle seen through
+docs/archive/next-level-2026-10-20.md §4.4 as a shallow pool under a microscope. The world is a puddle seen through
 darkfield optics, so its catastrophes are a puddle's: it dries out and parts into pools, rain refills it, a storm
 rings and stirs its surface, duckweed drifts onto it and shades what lies beneath. Each is a local rule acting on cells
 (no census steers anything), rare, and announced.
@@ -198,46 +198,21 @@ wrap puts them and show no seam at the world's edges. Raindrop ripples bend the 
   a quilt or crosshatch), value-noise envelopes (their lattice shows as patches), a spectrum tied to the screen's
   pixels (other waves at every zoom, and fine detail that a microscope would show blown up), wave vectors rounded to
   the world while the wind veered (the whole pattern jumping every few seconds).
-- **Ice** (`iceLook`, `iceGrain`, `frazil`): ice and water bend light almost alike, so the ice is nearly invisible;
-  what shows is where it scatters. It is drawn over the ice the simulation freezes (`iceSeen`: the ice block
-  through the B-spline, its edge where half is frozen), as drawn: eased toward the simulation's each drawn frame over
-  0.6 s of real time (`ICE_SHOW_WGSL`, `ICE_EASE`, a block past what saves keep; the passes that draw ice run until it
-  has faded out). An edge wanders as its cells freeze and thaw in turn: slow at real time, but at fast speeds a frame
-  spans a second or more of it, and drawn as it stood the edge and its dendrites flickered in and out (on a cold
-  probe's patch, consecutive frames at ×64: 1.4-2.4 pixels in 1000 reversing brightness each frame, 0.00-0.04 eased;
-  `runs/ice/flicker2.mjs`, a one-off kept outside the repo). Each grain's stem axis is kept (`iceAxesMain`, after the
-  easing; `ICE_AXES`, past `ICE_SHOWN`, never saved) and turns only once the share's slope points `ICE_TURN` (a fifth
-  of a sixth) past the middle between its axis and the next; where the slope is flat a grain keeps what it had, where
-  no ice is drawn about it, and in a world just made or loaded, it takes the slope's at once. Chosen afresh each frame
-  (until 2026-11-26) the stems of a few grains along a holding frost's edge swung back and forth every frame or few:
-  the edge freezes and thaws cell by cell in turn, and even eased its slope at a grain's center wavered across that
-  middle (CPU replay: 51-57 swings back in 120 frames at the edge), and on a Mac a slope straight along a row or
-  column (x exactly 0, where full ice meets open water) came out of Metal's fast `atan2` half round in some frames,
-  so the axis is found by dot products with the six, not an angle (a frost held at 60 px a unit: about 1,300 ice
-  pixels changing a frame, none after).
-  Fixed in the world, so ice once formed stays put and the
-  front grows outward (a thaw draws it back the same way): a point is ice once that front has come within `lead` of
-  it, `lead` being how far ahead of the front the dendrites reach there; that reach grows with the ice (none where
-  the field 2.5 units into the ice is not yet frozen, so a patch just begun has none: at full from the start, every
-  spot the ice begins from showed a whole star at once), and the distance is measured by the field's slope floored
-  (`ICE_SLOPE`: where ice starts, and deep in it, the field is flat and the reach would open a ring at once). Grains
-  (`ICE_GS`, 1.5 units) sit on a jittered lattice that tiles the world; each grows
-  parallel stems along whichever of its six axes points most nearly the way the ice grows at its center (down the
-  frozen share, from the ice toward the water; where the share is flat, its own axis), each a
-  needle reaching its own length ahead (up to `ICE_LEAD`, a few stunted), widening behind its tip, with fine side
-  branches at sixty degrees of uneven lengths. Every grain of the 3 × 3 around a point offers its dendrites' lead,
-  less the farther it lies from the grain's center (`ICE_OWN`, `ICE_FALL`), and the farthest reach wins: grains
-  compete as real ones do, so a stem is never cut off (an earlier version drew the dendrites afresh each frame
-  relative to the moving front, from the grain each pixel lay in, and stems popped and were cut at grain borders
-  out in the water; another took the axis up the water's temperature, but ice and the water at its edge are held
-  at 0°, where that slope is each step's noise, and stems flickered from axis to axis). Lines finer than a pixel
-  spread to a pixel and dim, so the fern resolves as the view closes in. Behind the front the dendrites fade as the gaps freeze, into a mosaic of grains with smooth boundaries (a
-  warped Voronoi tiling, each grain scattering a little differently), bright seams with grooves where grains meet,
-  faint growth lines and strings of air bubbles drawn out along a grain's axis (`bubLook`, as the warm stage's);
-  deeper than any dendrite reaches only that is drawn. Ahead of a growing front, small stellar crystals (frazil: six uneven, branched arms around a hexagonal
-  plate) grow in the supercooled water (`iceGrowth`: while a frost freezes, or where the cold probe chills the water,
-  in near-freezing water only), and wherever the water is partly frozen short of the drawn edge (a share under half:
-  more and larger stars the more is ice), so freezing shows as crystals before it shows as a sheet. The cold probe's
+- **Ice** (`iceSeen`, `iceLook`, `iceOver`, `frazil`; rewritten 2026-12-07): ice and water bend light almost alike,
+  so the ice is nearly invisible; what shows is where it scatters. It is drawn over the ice the simulation freezes
+  (`iceSeen`: the ice block through a B-spline, its edge where half is frozen), as drawn: eased toward the
+  simulation's each drawn frame over 0.6 s of real time (`ICE_SHOW_WGSL`, `ICE_EASE` in `src/engine.js`, a block past
+  what saves keep), so at fast speeds the edge does not flicker as its cells freeze and thaw in turn. Each grain's
+  stem axis is kept from frame to frame (`iceAxesMain`, after the easing; `ICE_AXES`, never saved) and chosen by dot
+  products with the six hexagonal axes rather than an angle (Metal's fast `atan2` came out half a turn wrong in some
+  frames). The look is hexagonal ice: grains (`ICE_GRAIN`, 2 units, on a jittered lattice) grow feathery dendritic
+  fronds along their axis, reaching up to `ICE_LEAD` ahead of the front (measured by the field's slope floored at
+  `ICE_SLOPE`), with 60° secondary blades and, up close, tertiary leaflets. Behind the front the fronds widen and
+  bridge, enclosing brine pockets, and coalesce into a faceted polycrystalline sheet with fine bubbles and air tubules
+  trapped in it and a faint haze inside solid ice. In the supercooled water ahead of a growing front, and wherever the
+  water is near freezing (`iceGrowth`: a frost's freezing, or the cold probe's chill), sparse frazil stars and
+  platelets float (`frazil`), so freezing shows as crystals before it shows as a sheet. Lines finer than a pixel
+  soften cleanly (`iceRes`). The cold probe's
   ice is the same ice, drawn the same way. The main view draws it in a
   pass of its own, at half resolution where a phone's frame needs it (`fsIce`: docs/look.md, after The composite's
   fields).

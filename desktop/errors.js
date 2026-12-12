@@ -1,4 +1,4 @@
-// Error reports from the desktop shell itself (README, Error reports): the page reports its own errors
+// Error reports from the desktop shell itself (docs/error-reports.md): the page reports its own errors
 // (src/reports.js, @sentry/browser in the page), and this process reports what the page cannot: its own uncaught
 // exceptions and rejections, and native crashes (a renderer, the GPU process or another child gone, with the
 // minidump Electron's crashReporter wrote; a crash of this process is found and sent at the next launch). It is

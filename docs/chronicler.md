@@ -1,6 +1,6 @@
 # The chronicler, species cards and film (2026-10-23)
 
-docs/next-level-2026-10-20.md §4.5 built: natural history written from what the simulation keeps, a card per
+docs/archive/next-level-2026-10-20.md §4.5 built: natural history written from what the simulation keeps, a card per
 species to save and share, and a recording of the view. All of it is observational: nothing here changes what
 any cell does.
 

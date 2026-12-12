@@ -1,5 +1,7 @@
 # A hand in the world: interaction for Tidemote, 2026-10-27
 
+> **Archived.** Kept as a historical record of how the work was planned and measured, not as a description of the code now. See [docs/README.md](../README.md) for the current docs.
+
 **Status:** a dated brainstorm (2026-10-27); the bench, the ride, the pipette and the cabinet were built from it (2026-10-28), as docs/hand.md describes. The rest is options, not plans.
 
 A brainstorm in the spirit of docs/next-level-2026-10-20.md, on one question that document set aside as

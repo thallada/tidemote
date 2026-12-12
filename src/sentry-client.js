@@ -1,4 +1,4 @@
-// The error-report client (src/reports.js decides whether and when it runs; README, Error reports): Sentry's browser
+// The error-report client (src/reports.js decides whether and when it runs; docs/error-reports.md): Sentry's browser
 // SDK with only what errors need, no tracing, sessions or replay. build.mjs bundles it minified on its own, and a
 // build without SENTRY_DSN leaves it out altogether (createClient null).
 import {

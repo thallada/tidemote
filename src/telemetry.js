@@ -1,4 +1,4 @@
-// Error reports' pure half (README, Error reports): the viewer's choice, kept in storage of its own, and what a report
+// Error reports' pure half (docs/error-reports.md): the viewer's choice, kept in storage of its own, and what a report
 // may carry, its page addresses bare (a #c= card or #k= tunables in the hash, a query) and its stack frames moved
 // from the page's inline script onto the bundle its source map was made for. src/reports.js runs the client.
 

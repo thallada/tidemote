@@ -1,5 +1,7 @@
 # Balancing Tidemote without regulators: strategy, 2026-10-01
 
+> **Archived.** Kept as a historical record of how the work was planned and measured, not as a description of the code now. See [docs/README.md](../README.md) for the current docs.
+
 **Status:** a dated strategy note (2026-10-01), kept as a record. The census-driven regulators it set aside are gone, its gate is `npm run gate` (docs/headless-gpu.md), and the tunables and values it names are that day's; many were removed since (`DEFAULT_K` in `src/shaders.js` has today's).
 
 Follows `ecology-study-2026-10-01.md`. Written after moving the headless runs onto a GPU (RTX 4070 Ti,

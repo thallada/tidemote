@@ -339,7 +339,7 @@ export const DEFAULT_K = {
   refuge: 0.12,     // chance per nearby grain of stone that an attack made from among stone misses...
   refugeMax: 0.6,   // ...up to this (a leaky refuge: hunters at reefs still make a living)
   // Heat: a field on the binning grid that life writes (its spent energy) and reads (each species'
-  // preferred temperature). Degrees are notional; see docs/thermal-energy-2026-10-07.md.
+  // preferred temperature). Degrees are notional; see docs/heat.md.
   heat: 1,          // 0: no field, and temperature has no effect (nor any ice: a frost only darkens)
   // heatD and heatLoss set how far a hot spot spreads, sqrt(heatD / heatLoss) ≈ 2.8 cells: about a
   // colony's own neighborhood, so warm patches stay distinct rather than blurring into one haze
