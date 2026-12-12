@@ -8,19 +8,47 @@ own GitHub runners, checks each build launches, and ships it:
 | push to `main` | `0.1.0-dev.N`, artifacts kept 14 days | live on the private `dev` branch | — | — |
 | tag `v1.2.3` | `1.2.3`, kept 90 days | live on the private `staging` branch | `windows`, `mac`, `linux` channels | draft release with the three archives |
 | tag `v1.2.3-beta.1` | `1.2.3-beta.1` | `staging` | — (no pre-releases) | draft pre-release |
+| version bump on `main` (`release.yml`) | as for tag `v1.2.3`, then the draft is published | as for the tag | as for the tag | published release |
 | Run workflow (Actions tab) | as for its ref | the branch typed in, or the usual one | — | — |
 
 Each run's **Artifacts** (at the foot of its page in the Actions tab, for anyone signed in to GitHub) are
 the three archives themselves: `Tidemote-VERSION-windows-x64.zip`, `-mac-universal.zip` and
 `-linux-x64.tar.gz`, each one folder holding the app.
 
-A release, then: `git tag v1.2.3 && git push origin v1.2.3`, try the build on Steam's `staging` branch,
+A release, then: bump the version (next section), or by hand `git tag v1.2.3 && git push origin v1.2.3`
+(which leaves the GitHub release a draft); try the build on Steam's `staging` branch,
 then in Steamworks → SteamPipe → Builds set that BuildID live on `default`. Valve does not let a build
 script set `default` live, so going public on Steam is always that click. To roll back, set an earlier
 BuildID live; Steam keeps them all.
 
 The version comes from the tag (main's builds count up from `desktop/package.json`'s); it is the app's
 version (`app.getVersion()`, the user agent), the Steam build's description, and itch's `--userversion`.
+
+## Releasing by a version bump
+
+`.github/workflows/release.yml` makes an official release whenever a push to `main` raises the version
+in `desktop/package.json` (the app's version; the root `package.json` has none):
+
+```sh
+cd desktop && npm version 0.2.0 --no-git-tag-version   # package.json and package-lock.json together
+git commit -am "Tidemote 0.2.0" && git push
+```
+
+It then tags the pushed commit `v0.2.0`, runs Desktop at that tag (a dispatch: a tag made with the
+workflow's own token starts no workflow), waits for it, and publishes the draft GitHub release Desktop made
+(Latest; `0.2.0-beta.1` is published as a pre-release and stays off itch.io). The same commit's ordinary
+`main` build runs alongside, as for any commit. Its summary links the builds, the release, and says
+whether itch.io and Steam got it.
+
+It releases nothing when the version did not change (a dependency edit to the file), when it went down
+(below the newest stable `v*` tag), or when that version's release is already published. If the builds
+fail, the tag stays: fix it on `main` without bumping, then Actions → Release → Run workflow, which
+releases the version on `main` as it stands, replacing the failed try's draft (the tag still points at the
+bumped commit; move it with `git push origin :refs/tags/v0.2.0` first to release the fix). Run workflow is
+also how to release the version already there (a first `0.1.0`).
+
+Steam needs nothing more here: once its variables exist (Setting up Steam), the same Desktop run at the
+tag uploads to `staging`, and going live on `default` stays the click in Steamworks.
 
 ## Why every commit builds
 
@@ -101,9 +129,15 @@ will not start from Steam, add `--no-sandbox` to the Linux launch option's argum
 
 ## Setting up itch.io
 
-1. Create the project (Kind: Downloadable), then an API key at itch.io → Settings → API keys.
-2. GitHub: an environment `itch` limited to tags `v*`, with the secret `BUTLER_API_KEY`; the repository
-   variable `ITCH_GAME` set to `user/project` (from the project's URL).
+1. Create the project at itch.io → Dashboard → Create new project (Kind of project: Downloadable). It
+   can stay a draft (Visibility: Draft) while butler pushes to it; players see it once it is public.
+2. An API key for butler: itch.io → Settings → API keys (https://itch.io/user/settings/api-keys) →
+   Generate new API key. (`butler login` on your own machine also makes one, for pushing by hand.)
+3. GitHub → Settings → Environments → New environment `itch`; Deployment branches and tags: Selected,
+   add the tag rule `v*`; add the environment secret `BUTLER_API_KEY` (step 2).
+4. GitHub → Settings → Secrets and variables → Actions → Variables: the repository variable `ITCH_GAME`,
+   `user/project` from the project's URL (`https://user.itch.io/project`). The itch.io job runs once it
+   exists.
 
 The job installs butler from itch's own distribution (broth) and pushes each OS's folder to a channel
 (`windows`, `mac`, `linux`; itch tags a channel's platform from its name). butler uploads only the

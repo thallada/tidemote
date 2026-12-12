@@ -1,0 +1,146 @@
+# An official desktop release whenever a push to main raises the version in desktop/package.json
+# (docs/release.md, Releasing by a version bump):
+#   1. tag the pushed commit v<version> (unless the tag is there already)
+#   2. run Desktop (desktop.yml) at that tag, as a tag push would: the three builds and their launch checks,
+#      itch.io's channels (a stable version only), Steam's staging branch (once Steam is set up), a draft
+#      GitHub release with the archives
+#   3. once that run succeeds, publish the draft (Latest, or a pre-release for 1.2.3-beta.1)
+# desktop.yml itself is unchanged and still builds every commit to main. A tag made with the workflow's own
+# token starts no workflow, so step 2 dispatches desktop.yml at the tag instead (a dispatch is the exception
+# GitHub allows), and the tag's run happens once.
+# Run it by hand (Actions → Release → Run workflow) to release the version on main as it stands: for a
+# first release of 0.1.0, or to retry one whose builds failed (a draft left from that try is replaced).
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [desktop/package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.v.outputs.release }}
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: desktop/package.json
+          sparse-checkout-cone-mode: false
+      - id: v
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          ver() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).version)'; }
+          version=$(ver < desktop/package.json)
+          tag="v$version"
+          skip() { echo "::notice::No release: $1"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::desktop/package.json's version $version is not semver"; exit 1; }
+
+          # a push releases only when it changed the version (a dependency change to the file does not)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            [[ "$BEFORE" =~ ^0+$ ]] && skip "a new branch, nothing to compare with"
+            git fetch -q --depth=1 origin "$BEFORE" || skip "the previous commit $BEFORE is not reachable"
+            old=$(git show "$BEFORE:desktop/package.json" | ver) || old=''
+            [ "$old" = "$version" ] && skip "the version is still $version"
+            # never backwards: the core must be above every stable release tag's
+            top=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/v||' | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -1)
+            core=${version%%-*}
+            if [ -n "$top" ] && [ "$core" != "$top" ] && [ "$(printf '%s\n%s\n' "$core" "$top" | sort -V | tail -1)" = "$top" ]; then
+              skip "$version is below the latest release $top"
+            fi
+          fi
+
+          # already out: a published release for the tag
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) && [ "$draft" = false ]; then
+            skip "$tag is already published"
+          fi
+          {
+            echo "release=true"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "prerelease=$([[ "$version" == *-* ]] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Releasing Tidemote $version ($([ -n "$old" ] && echo "from $old" || echo "by hand"))" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: bump
+    if: >-
+      needs.bump.outputs.release == 'true' && github.repository == 'thallada/tidemote' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # the builds' launch checks run on software GPUs and take a while; this job waits for them
+    timeout-minutes: 180
+    permissions:
+      contents: write # the tag and the release
+      actions: write # dispatching desktop.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.bump.outputs.tag }}
+    steps:
+      - name: Tag the commit
+        run: |
+          if sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null); then
+            echo "$TAG already exists (at $sha); releasing that"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+            echo "Tagged $GITHUB_SHA as $TAG"
+          fi
+          # a draft from an earlier, failed try: desktop.yml makes it again with this try's archives
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+            echo "Removed the earlier draft of $TAG"
+          fi
+
+      - name: Build and ship (Desktop at the tag)
+        run: |
+          # return_run_details: the dispatch answers with the run it started (GitHub, 2026-02)
+          api="repos/$GITHUB_REPOSITORY/actions/workflows/desktop.yml/dispatches"
+          run=$(gh api -X POST "$api" -f ref="$TAG" -F return_run_details=true --jq '.workflow_run_id // .id // empty') ||
+            { run=''; gh api -X POST "$api" -f ref="$TAG"; }
+          if [ -z "$run" ]; then
+            # older answer (204, no body): find the dispatched run at the tag
+            for _ in $(seq 30); do
+              sleep 10
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop.yml/runs?event=workflow_dispatch&branch=$TAG&per_page=1" --jq '.workflow_runs[0].id // empty')
+              [ -n "$run" ] && break
+            done
+          fi
+          [ -n "$run" ] || { echo "::error::could not find Desktop's run at $TAG"; exit 1; }
+          url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+          echo "- Builds: [Desktop at $TAG]($url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Waiting on $url"
+          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60 > /dev/null || {
+            echo "::error::Desktop's run at $TAG failed ($url). Fix it and run Release again from the Actions tab."
+            exit 1
+          }
+
+      - name: Publish the GitHub release
+        run: |
+          if [ "${{ needs.bump.outputs.prerelease }}" = true ]; then latest=false; else latest=true; fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=$latest
+          echo "- GitHub: [release $TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
+
+      # itch.io and Steam are jobs of desktop.yml's run, so a release never reaches the stores without its
+      # builds passing their checks. Each is skipped until its repository variable exists (docs/release.md:
+      # ITCH_GAME for itch.io, STEAM_APP_ID for Steam); this line says which went out.
+      - name: Stores
+        run: |
+          itch="${{ vars.ITCH_GAME != '' && 'pushed (windows, mac, linux channels)' || 'skipped: ITCH_GAME is not set' }}"
+          steam="${{ vars.STEAM_APP_ID != '' && 'uploaded to the staging branch (set it live on default in Steamworks)' || 'skipped: Steam is not set up yet (STEAM_APP_ID)' }}"
+          [ "${{ needs.bump.outputs.prerelease }}" = true ] && itch="skipped: pre-releases stay off itch.io"
+          echo "- itch.io: $itch" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Steam: $steam" >> "$GITHUB_STEP_SUMMARY"
