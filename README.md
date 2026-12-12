@@ -31,6 +31,7 @@ itch.io is built from the same page ([docs/desktop.md](docs/desktop.md)).
 ## What you can do
 
 - **Watch:** Zoom from the whole pool down to a single cell's organelles, or let the auto camera track the world with live notes on what's happening on the screen.
+- **Listen:** A procedural ambient soundtrack follows whatever is in view, with each cell singing its species' song layered over a symphony of births, deaths, and other events in the pool.
 - **Inspect:** Click any cell to peer into its mind and see what it is currently doing. See a breakdown of its complete genome which defines its body, song, and behavior. The Field Lab sidebar shows the census, species lineages, charts, a field guide, and a chronicler logs the world's natural history as it happens.
 - **Intervene:** Manipulate the pool with microscope tools (a lamp, heated stage, cold probe, needle, and pipette), ride and steer a cell directly, or save and bring genomes between worlds with species cards.
 - **Weather Catastrophes:** Over time, the world experiences random special events that test the resilience of every species in the pool: storms, frost, droughts, and shadowing duckweed.
