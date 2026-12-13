@@ -1144,6 +1144,14 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const LAST_ID = 'w-last';
   // last: kept as the last session, in its one place
   async function saveWorld(name, { last = false } = {}) {
+    const { meta, bytes } = await worldFile(name, { last });
+    // in the desktop app, a picture of the view for the Workshop
+    const preview = desk ? await takeView().then((px) => px && encodeBytes(px, 'image/jpeg', 0.88)).catch(() => null) : null;
+    await worldStore.put({ ...meta, bytes: bytes.byteLength }, bytes, preview || undefined);
+    savedSim = meta.simTime;
+  }
+  // this world as a save's file bytes, and its meta (a save, and a feedback report's attachment)
+  async function worldFile(name, { last = false } = {}) {
     // the page's record and the GPU's copy are taken together, before anything awaits
     const { lastCensus, genera, ...keepLife } = life;
     // a genus none of whose species is still in the registry no longer needs its founder's genome
@@ -1158,10 +1166,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       simTime: eng.simTime, count: eng.count, thriving: life.thriving, cols: top.slice(0, 4).map((s) => s.genome.col), touched: hand.touched };
     const st = await eng.readState();
     const bytes = await encodeWorld({ meta, cpu: st.cpu, ...compactState(st), page });
-    // in the desktop app, a picture of the view for the Workshop
-    const preview = desk ? await takeView().then((px) => px && encodeBytes(px, 'image/jpeg', 0.88)).catch(() => null) : null;
-    await worldStore.put({ ...meta, bytes: bytes.byteLength }, bytes, preview || undefined);
-    savedSim = meta.simTime;
+    return { meta, bytes };
   }
   // a world as file bytes, read and checked before the one running is touched
   async function openWorld(bytes) {
@@ -3501,9 +3506,20 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     // Send feedback (src/reports.js sendFeedback; docs/error-reports.md, Feedback): its kind, the words, an address for a
     // reply if the viewer wants one, and a performance profile if asked (three seconds measured as Send is pressed)
-    let fbKind = 'bug', fbText = '', fbEmail = '', fbProfile = false, fbBusy = '', fbError = '';
+    let fbKind = 'bug', fbText = '', fbEmail = '', fbBusy = '', fbError = '';
+    // what goes with the words, each off until chosen: a profile, a picture of the view, a screenshot of the window
+    // (the desktop app), this world
+    const fbWith = { profile: false, view: false, window: false, world: false };
     const FB_MAX = 4000;
-    const fbCanProfile = () => hasTS && state.phase === 'running';
+    // Sentry drops a report over 20 MB as sent (its envelope; a save is gzipped already): what goes with it stays under
+    // this, and a world whose save would not fit (about 8.5 bytes a particle) is not offered
+    const FB_BYTES = 18 * 1048576, FB_WORLD_MAX = 2.2e6;
+    const fbCan = {
+      profile: () => hasTS && state.phase === 'running',
+      view: () => state.phase === 'running',
+      window: () => !!desk?.capture,
+      world: () => state.phase === 'running',
+    };
     function feedback_() {
       const off = fbBusy ? ' disabled' : '';
       // i18n: the menu's Send feedback: the kinds of report
@@ -3512,15 +3528,44 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const msgL = tr('feedback.message', 'Message'), mailL = tr('feedback.email', 'Email (optional)');
       // i18n: the menu's Send feedback: what the message box asks for, by the kind of report chosen
       const ph = tr('feedback.message.ph', '{kind, select, bug {What happened, and what did you expect?} performance {What feels slow, and when?} idea {What would you like to see?} other {What would you like to tell the developer?}}', { kind: fbKind });
-      const sendL = fbBusy === 'profile' ? tr('feedback.profiling', 'Profiling') : fbBusy === 'send' ? tr('feedback.sending', 'Sending') : tr('feedback.send', 'Send');
+      // i18n: the menu's Send feedback's button, as what goes with the words is made and as it is sent
+      const sendL = { profile: tr('feedback.profiling', 'Profiling'), capture: tr('feedback.capturing', 'Capturing'), save: tr('feedback.saving', 'Saving'), send: tr('feedback.sending', 'Sending') }[fbBusy] || tr('feedback.send', 'Send');
       return group('feedback', '', choice('fb-kind', tr('feedback.kind', 'Type'), '', kinds, fbKind, '')
         + `<label class="fb-field"><span class="lbl">${msgL}</span><textarea id="fb-text" rows="6" maxlength="${FB_MAX}" spellcheck="true" placeholder="${esc(ph)}"${off}>${esc(fbText)}</textarea></label>`
         + `<label class="fb-field"><span class="lbl">${mailL}</span><input type="text" id="fb-email" inputmode="email" autocomplete="email" maxlength="200" spellcheck="false" placeholder="${esc(tr('feedback.email.ph', 'Only if you would like a reply'))}" value="${esc(fbEmail)}"${off}></label>`
-        + (fbCanProfile() ? choice('fb-profile', tr('feedback.profile', 'Include a performance profile'), '', [[1, tr('settings.on', 'On'), !!fbBusy], [0, tr('settings.off', 'Off'), !!fbBusy]], fbProfile ? 1 : 0, 'fbprofile') : '')
+        + withRow('profile', tr('feedback.profile', 'Include a performance profile'), 'fbprofile')
+        + withRow('view', tr('feedback.view', 'Include a picture of the view'), 'fbview')
+        + withRow('window', tr('feedback.window', 'Include a screenshot of the window'), 'fbwindow')
+        // (a world too large to send whole: said, not offered)
+        + (eng.count > FB_WORLD_MAX ? `<div class="opt"><span class="lbl">${term('fbworld', tr('feedback.world', 'Include this world'))}</span><span class="note">${tr('feedback.world-large', 'Too large to send')}</span></div>` : withRow('world', tr('feedback.world', 'Include this world'), 'fbworld'))
         // i18n: the menu's Send feedback: what a report carries and where it goes
-        + `<p class="gm-note">${tr('feedback.note', 'Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced. Never your saved worlds.')}</p>`
+        + `<p class="gm-note">${tr('feedback.note', 'Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced.')}</p>`
         + (fbError ? `<p class="gm-note fb-error" role="alert">${esc(fbError)}</p>` : '')
         + `<div class="gm-acts"><button type="button" class="btn hot-btn" data-o="fb-send" data-v="0"${fbBusy || !fbText.trim() ? ' disabled' : ''}>${sendL}</button></div>`);
+    }
+    // an On/Off row for what may go with the words (fbWith), where this device can give it
+    function withRow(k, title, tip) {
+      if (!fbCan[k]()) return '';
+      return choice(`fb-${k}`, title, '', [[1, tr('settings.on', 'On'), !!fbBusy], [0, tr('settings.off', 'Off'), !!fbBusy]], fbWith[k] ? 1 : 0, tip);
+    }
+    // The view as drawn, the next frame the world's canvas is given (only the world: panels are the page's, over it), as a
+    // JPEG; null where no frame comes within two seconds (a hidden page)
+    function viewPicture() {
+      return new Promise((res) => {
+        const t = setTimeout(() => res(null), 2000);
+        frameTaps.push((cv) => { clearTimeout(t); res(createImageBitmap(cv).catch(() => null)); });
+      }).then((bmp) => bmp && encodeBytes(bmp, 'image/jpeg', 0.85));
+    }
+    // The desktop app's whole window as it was before the menu opened over it: the menu and any flash hidden while the
+    // shell takes it (two frames to let them go), then shown again
+    async function windowShot() {
+      const hide = [el, $('flash')], was = hide.map((e) => e.style.visibility);
+      for (const e of hide) e.style.visibility = 'hidden';
+      try {
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const b = await desk.capture();
+        return b ? new Uint8Array(b.buffer ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b) : null;
+      } finally { hide.forEach((e, i) => { e.style.visibility = was[i]; }); }
     }
     // what a report says of this device beside what error reports say (the GPU, the world: reports.js)
     function deviceNow() {
@@ -3533,26 +3578,47 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const message = fbText.trim();
       if (fbBusy || !message) return;
       fbError = '';
-      const files = [];
-      if (fbProfile && fbCanProfile()) {
-        fbBusy = 'profile'; render();
-        try { files.push({ filename: 'profile.json', data: JSON.stringify(await measureProfile(), null, 1), contentType: 'application/json' }); }
-        catch (e) { console.warn('[tidemote] profile for feedback:', e); }
+      const files = [], left = [];
+      // each as chosen and can be had, in the order least disturbed by the others (the window before anything moves,
+      // the profile last: three seconds of frames); one that fails is left out and said in the report
+      const take = async (k, busy, fn) => {
+        if (!fbWith[k] || !fbCan[k]()) return;
+        fbBusy = busy; render();
+        try { const f = await fn(); if (f) files.push(f); else left.push(k); }
+        catch (e) { console.warn(`[tidemote] ${k} for feedback:`, e); left.push(k); }
+      };
+      await take('window', 'capture', async () => { const b = await windowShot(); return b && { filename: 'window.jpg', data: b, contentType: 'image/jpeg' }; });
+      await take('view', 'capture', async () => { const b = await viewPicture(); return b && { filename: 'view.jpg', data: b, contentType: 'image/jpeg' }; });
+      await take('world', 'save', async () => {
+        if (eng.count > FB_WORLD_MAX) return null;
+        // i18n: the name of a world sent with feedback, as a save: the era's name ({era}) and the world's age ({age}, a duration)
+        const { bytes } = await worldFile(tr('feedback.world-name', 'Feedback · {era} · {age}', { era: eraName(climate.name), age: fmtDur(eng.simTime) }));
+        return { filename: 'world.tidemote', data: new Uint8Array(bytes), contentType: 'application/gzip' };
+      });
+      await take('profile', 'profile', async () => ({ filename: 'profile.json', data: JSON.stringify(await measureProfile(), null, 1), contentType: 'application/json' }));
+      // (over Sentry's limit, the world goes first, then the pictures: the report and the rest still go)
+      const size = () => files.reduce((a, f) => a + (f.data.length ?? f.data.byteLength), 0);
+      for (const name of ['world.tidemote', 'window.jpg', 'view.jpg']) {
+        if (size() <= FB_BYTES) break;
+        const i = files.findIndex((f) => f.filename === name);
+        if (i >= 0) { files.splice(i, 1); left.push(`${name}: over the size limit`); } // i18n-ignore (a report's own words)
       }
       fbBusy = 'send'; render();
       let r;
-      try { r = await sendFeedback({ kind: fbKind, message: message.slice(0, FB_MAX), email: fbEmail.trim().slice(0, 200), files, more: { device: deviceNow() } }); }
+      const attached = { files: files.map((f) => `${f.filename} ${f.data.length ?? f.data.byteLength}`), ...(left.length ? { left } : {}) };
+      try { r = await sendFeedback({ kind: fbKind, message: message.slice(0, FB_MAX), email: fbEmail.trim().slice(0, 200), files, more: { device: deviceNow(), attached } }); }
       catch (e) { r = { ok: false, status: String(e?.message || e) }; }
       fbBusy = '';
       if (r.ok) {
-        fbText = ''; fbProfile = false;
+        fbText = ''; for (const k in fbWith) fbWith[k] = false;
         flash(tr('flash.feedback-sent', 'Feedback sent. Thank you!'));
         if (!el.hidden && page === 'feedback') show('root', 'feedback'); else render();
         return;
       }
-      // i18n: the menu's Send feedback, when it could not be sent: too many from this page, or anything else ({status} what went wrong)
+      // i18n: the menu's Send feedback, when it could not be sent: too many from this page, or anything else ({status} what went
+      // wrong: network when the request never reached Sentry, as an ad blocker does ({blocked} yes), else Sentry's HTTP status)
       fbError = r.status === 'limit' ? tr('feedback.limit', 'You have sent several reports already. Reload the page to send more.')
-        : tr('feedback.failed', 'Could not send your feedback ({status}). Check your connection and try again.', { status: String(r.status) });
+        : tr('feedback.failed', 'Could not send your feedback ({status}). {blocked, select, yes {Check your connection and try again. Try disabling ad blockers or privacy extensions as some may block requests to Sentry.} other {Please try again later.}}', { status: String(r.status), blocked: r.status === 'network' ? 'yes' : 'no' });
       render();
     }
     // the saves list's foot: where they are kept, and a file opened
@@ -3744,7 +3810,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (id === 'new-go' || id === 'new-first') { begin(id === 'new-first'); return; }
       if (id === 'ev-start') { if (!climate.event) climate.force(v); close(); return; }
       if (id === 'fb-kind') { fbKind = v; render(); return; }
-      if (id === 'fb-profile') { fbProfile = !!+v; render(); return; }
+      if (/^fb-(profile|view|window|world)$/.test(id)) { fbWith[id.slice(3)] = !!+v; render(); return; }
       if (id === 'fb-send') { sendFb(); return; }
       if (id.startsWith('ev-')) { state.events[id.slice(3)] = !!+v; applyEvents(); persist(); render(); return; }
       if (id === 'guide') { close(); lab.open('guide'); }
@@ -3802,7 +3868,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // the tuner's knobs: each one's level, Auto or fixed, and what it has learned of its cost on this device
       tune: Object.fromEntries(Object.entries(tune).map(([id, k]) => [id, { level: k.level, auto: tuneAuto(id), cost: k.cost == null ? null : +k.cost.toFixed(3),
         ...(k.rel ? { rel: k.rel.map((r) => (r == null ? null : +r.toFixed(3))) } : {}), ...(k.ratio ? { ratio: +k.ratio.toFixed(3) } : {}) }])),
-      cssPPU: +cssPPU().toFixed(1), speed: state.speed, boot: bootTimes, fps: +perf.fps.toFixed(1), aim: Math.round(1000 / frameTarget()), why: perf.why, adapt: perf.log, audio: sound.load,
+      cssPPU: +cssPPU().toFixed(1), speed: state.speed, paused: !!state.paused, boot: bootTimes, fps: +perf.fps.toFixed(1), aim: Math.round(1000 / frameTarget()), why: perf.why, adapt: perf.log, audio: sound.load,
       world, frameMs: per(gpu), passes: Object.fromEntries(Object.entries(passes).sort((x, y) => y[1] - x[1]).map(([k, x]) => [k, per(x)])), step };
   }
   // full screen from the rail, where it can be had (canFullscreen; flipFullscreen), the button following it

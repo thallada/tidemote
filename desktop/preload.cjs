@@ -27,5 +27,7 @@ contextBridge.exposeInMainWorld('tidemoteDesktop', {
   reports: { set: call('reports:set'), info: call('reports:info') },
   // a film written as it is made, into Videos/Tidemote (src/film.js): open(name) -> { id, free }, then
   // write(id, bytes) in order, patch(id, at, bytes), close(id) -> its path
+  // the window as shown, a JPEG's bytes (the menu's Send feedback: a screenshot with the report)
+  capture: call('window:capture'),
   film: { open: call('film:open'), write: call('film:write'), patch: call('film:patch'), close: call('film:close'), abort: call('film:abort') },
 });

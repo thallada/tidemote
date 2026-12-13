@@ -2132,7 +2132,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+e5e2cc035f95", environment: "production", line: 2130, debugId: "43cc3fc0-c2db-476f-a4a8-b5e2208a3f23" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+0045dfb58c0b", environment: "production", line: 2130, debugId: "a23d8b4d-f9c6-4162-b899-c1b3ce5471d5" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -29136,6 +29136,9 @@ ${e.message}` : String(e?.message || e));
     saves: tr("gloss.saves", "{app, select,desktop {A save records the whole world: every particle, each species with its name and lineage, the chronicle, the history, and the climate’s eras. Saves are files on this computer, and are synced to Steam Cloud when connected. Download saves to open them on another device.}other {A save records the whole world: every particle, each species with its name and lineage, the chronicle, the history, and the climate’s eras. Saves live in this browser’s storage, which clearing site data erases; download saves to keep them safe or to open them on another device.}}", { app: globalThis.tidemoteDesktop ? "desktop" : "web" }),
     profile: tr("gloss.profile", "Times three seconds of frames on the GPU and one simulation step, and copies the result with this device’s details. This is a shareable report on how the simulation runs on this device."),
     fbprofile: tr("gloss.fbprofile", "When you press Send, times three seconds of frames on the GPU and one simulation step, and attaches the result to your report. It shows the developer how the simulation runs on this device, which helps most with performance reports."),
+    fbview: tr("gloss.fbview", "Attaches a picture of the world as it is drawn now, without the panels over it, so the developer can see what you see."),
+    fbwindow: tr("gloss.fbwindow", "Attaches a screenshot of the whole window as it was before the menu opened, panels and all."),
+    fbworld: tr("gloss.fbworld", "Saves this world when you press Send and attaches the save, so the developer can open it and see what happened. A large world can take several megabytes to send. Worlds of more than about two million particles are too large to send."),
     reports: tr("gloss.reports", "When something goes wrong (such as a code error or GPU failure), Tidemote sends an automatic crash report to the developer via Sentry. Reports include the error details, browser, graphics card, and world size and settings — never your saved worlds, species cards, or personal information. Nothing is sent during normal use. Error reports are on by default and can be turned off in Settings → Performance or on the opening screen."),
     worldfps: tr("gloss.worldfps", "How many times a second the world itself is redrawn. Normally this equals the target frame rate. At Max, the maximum simulation speed, it is redrawn about 30 times a second so more GPU time can be reserved for simulation steps. The camera, the loupe, and the UI panels always keep the full frame rate."),
     adapting: tr("gloss.adapting", "The simulation automatically lowers render quality if it is unable to maintain a smooth frame rate. The reason listed here explains why: frames running late, the GPU staying busy for nearly the whole frame, thermal or system pressure (when reported by the browser), or browser frame throttling (where only the target frame rate is lowered). If frames skip while the GPU has headroom to spare, another app is likely causing it, so Tidemote reports that without lowering quality. With Target fps set to Auto, it drops to 30 fps first, then eases optional effects and render scale, and only drops below 30 fps as a last resort. Quality is gradually restored when conditions improve, returning to 60 fps last."),
@@ -50915,6 +50918,12 @@ Reason: ${f2}`));
     const unsaved = () => state.phase === "running" && !introUp() && (savedSim == null ? eng.simTime > 1 : Math.abs(eng.simTime - savedSim) > 1);
     const LAST_ID = "w-last";
     async function saveWorld(name, { last: last2 = false } = {}) {
+      const { meta, bytes } = await worldFile(name, { last: last2 });
+      const preview = desk2 ? await takeView().then((px) => px && encodeBytes(px, "image/jpeg", 0.88)).catch(() => null) : null;
+      await worldStore.put({ ...meta, bytes: bytes.byteLength }, bytes, preview || void 0);
+      savedSim = meta.simTime;
+    }
+    async function worldFile(name, { last: last2 = false } = {}) {
       const { lastCensus, genera, ...keepLife } = life;
       const listed = new Set([...life.reg.values()].map((s) => s.genus));
       keepLife.genera = new Map([...genera].map(([k2, g2]) => [k2, listed.has(k2) ? g2 : { ...g2, founder: null }]));
@@ -50935,9 +50944,7 @@ Reason: ${f2}`));
       };
       const st2 = await eng.readState();
       const bytes = await encodeWorld({ meta, cpu: st2.cpu, ...compactState(st2), page });
-      const preview = desk2 ? await takeView().then((px) => px && encodeBytes(px, "image/jpeg", 0.88)).catch(() => null) : null;
-      await worldStore.put({ ...meta, bytes: bytes.byteLength }, bytes, preview || void 0);
-      savedSim = meta.simTime;
+      return { meta, bytes };
     }
     async function openWorld(bytes) {
       const w2 = await decodeWorld(bytes);
@@ -53450,16 +53457,49 @@ Reason: ${f2}`));
       function install_() {
         return group("install", "", `<div class="about"><p>${tr("gamemenu.install-how", "Tap Share <share></share>, then Add to Home Screen. You can then open Tidemote full screen from its icon, even offline.", { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p><p>${tr("gamemenu.install-saves", "The installed app stores its saved worlds separately from this browser. To transfer a world, download it from Save and load, then open the file in the app.")}</p></div>`);
       }
-      let fbKind = "bug", fbText = "", fbEmail = "", fbProfile = false, fbBusy = "", fbError = "";
+      let fbKind = "bug", fbText = "", fbEmail = "", fbBusy = "", fbError = "";
+      const fbWith = { profile: false, view: false, window: false, world: false };
       const FB_MAX = 4e3;
-      const fbCanProfile = () => hasTS && state.phase === "running";
+      const FB_BYTES = 18 * 1048576, FB_WORLD_MAX = 22e5;
+      const fbCan = {
+        profile: () => hasTS && state.phase === "running",
+        view: () => state.phase === "running",
+        window: () => !!desk2?.capture,
+        world: () => state.phase === "running"
+      };
       function feedback_() {
         const off = fbBusy ? " disabled" : "";
         const kinds = [["bug", tr("feedback.kind.bug", "Bug")], ["performance", tr("feedback.kind.performance", "Performance")], ["idea", tr("feedback.kind.idea", "Idea")], ["other", tr("feedback.kind.other", "Other")]].map(([v, l]) => [v, l, !!fbBusy]);
         const msgL = tr("feedback.message", "Message"), mailL = tr("feedback.email", "Email (optional)");
         const ph = tr("feedback.message.ph", "{kind, select, bug {What happened, and what did you expect?} performance {What feels slow, and when?} idea {What would you like to see?} other {What would you like to tell the developer?}}", { kind: fbKind });
-        const sendL = fbBusy === "profile" ? tr("feedback.profiling", "Profiling") : fbBusy === "send" ? tr("feedback.sending", "Sending") : tr("feedback.send", "Send");
-        return group("feedback", "", choice("fb-kind", tr("feedback.kind", "Type"), "", kinds, fbKind, "") + `<label class="fb-field"><span class="lbl">${msgL}</span><textarea id="fb-text" rows="6" maxlength="${FB_MAX}" spellcheck="true" placeholder="${esc2(ph)}"${off}>${esc2(fbText)}</textarea></label><label class="fb-field"><span class="lbl">${mailL}</span><input type="text" id="fb-email" inputmode="email" autocomplete="email" maxlength="200" spellcheck="false" placeholder="${esc2(tr("feedback.email.ph", "Only if you would like a reply"))}" value="${esc2(fbEmail)}"${off}></label>` + (fbCanProfile() ? choice("fb-profile", tr("feedback.profile", "Include a performance profile"), "", [[1, tr("settings.on", "On"), !!fbBusy], [0, tr("settings.off", "Off"), !!fbBusy]], fbProfile ? 1 : 0, "fbprofile") : "") + `<p class="gm-note">${tr("feedback.note", "Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced. Never your saved worlds.")}</p>` + (fbError ? `<p class="gm-note fb-error" role="alert">${esc2(fbError)}</p>` : "") + `<div class="gm-acts"><button type="button" class="btn hot-btn" data-o="fb-send" data-v="0"${fbBusy || !fbText.trim() ? " disabled" : ""}>${sendL}</button></div>`);
+        const sendL = { profile: tr("feedback.profiling", "Profiling"), capture: tr("feedback.capturing", "Capturing"), save: tr("feedback.saving", "Saving"), send: tr("feedback.sending", "Sending") }[fbBusy] || tr("feedback.send", "Send");
+        return group("feedback", "", choice("fb-kind", tr("feedback.kind", "Type"), "", kinds, fbKind, "") + `<label class="fb-field"><span class="lbl">${msgL}</span><textarea id="fb-text" rows="6" maxlength="${FB_MAX}" spellcheck="true" placeholder="${esc2(ph)}"${off}>${esc2(fbText)}</textarea></label><label class="fb-field"><span class="lbl">${mailL}</span><input type="text" id="fb-email" inputmode="email" autocomplete="email" maxlength="200" spellcheck="false" placeholder="${esc2(tr("feedback.email.ph", "Only if you would like a reply"))}" value="${esc2(fbEmail)}"${off}></label>` + withRow("profile", tr("feedback.profile", "Include a performance profile"), "fbprofile") + withRow("view", tr("feedback.view", "Include a picture of the view"), "fbview") + withRow("window", tr("feedback.window", "Include a screenshot of the window"), "fbwindow") + (eng.count > FB_WORLD_MAX ? `<div class="opt"><span class="lbl">${term("fbworld", tr("feedback.world", "Include this world"))}</span><span class="note">${tr("feedback.world-large", "Too large to send")}</span></div>` : withRow("world", tr("feedback.world", "Include this world"), "fbworld")) + `<p class="gm-note">${tr("feedback.note", "Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced.")}</p>` + (fbError ? `<p class="gm-note fb-error" role="alert">${esc2(fbError)}</p>` : "") + `<div class="gm-acts"><button type="button" class="btn hot-btn" data-o="fb-send" data-v="0"${fbBusy || !fbText.trim() ? " disabled" : ""}>${sendL}</button></div>`);
+      }
+      function withRow(k2, title, tip) {
+        if (!fbCan[k2]()) return "";
+        return choice(`fb-${k2}`, title, "", [[1, tr("settings.on", "On"), !!fbBusy], [0, tr("settings.off", "Off"), !!fbBusy]], fbWith[k2] ? 1 : 0, tip);
+      }
+      function viewPicture() {
+        return new Promise((res) => {
+          const t = setTimeout(() => res(null), 2e3);
+          frameTaps.push((cv) => {
+            clearTimeout(t);
+            res(createImageBitmap(cv).catch(() => null));
+          });
+        }).then((bmp) => bmp && encodeBytes(bmp, "image/jpeg", 0.85));
+      }
+      async function windowShot() {
+        const hide = [el3, $3("flash")], was = hide.map((e) => e.style.visibility);
+        for (const e of hide) e.style.visibility = "hidden";
+        try {
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const b2 = await desk2.capture();
+          return b2 ? new Uint8Array(b2.buffer ? b2.buffer.slice(b2.byteOffset, b2.byteOffset + b2.byteLength) : b2) : null;
+        } finally {
+          hide.forEach((e, i) => {
+            e.style.visibility = was[i];
+          });
+        }
       }
       function deviceNow() {
         const nav2 = navigator;
@@ -53482,34 +53522,62 @@ Reason: ${f2}`));
         const message = fbText.trim();
         if (fbBusy || !message) return;
         fbError = "";
-        const files2 = [];
-        if (fbProfile && fbCanProfile()) {
-          fbBusy = "profile";
+        const files2 = [], left = [];
+        const take = async (k2, busy, fn2) => {
+          if (!fbWith[k2] || !fbCan[k2]()) return;
+          fbBusy = busy;
           render();
           try {
-            files2.push({ filename: "profile.json", data: JSON.stringify(await measureProfile(), null, 1), contentType: "application/json" });
+            const f2 = await fn2();
+            if (f2) files2.push(f2);
+            else left.push(k2);
           } catch (e) {
-            console.warn("[tidemote] profile for feedback:", e);
+            console.warn(`[tidemote] ${k2} for feedback:`, e);
+            left.push(k2);
+          }
+        };
+        await take("window", "capture", async () => {
+          const b2 = await windowShot();
+          return b2 && { filename: "window.jpg", data: b2, contentType: "image/jpeg" };
+        });
+        await take("view", "capture", async () => {
+          const b2 = await viewPicture();
+          return b2 && { filename: "view.jpg", data: b2, contentType: "image/jpeg" };
+        });
+        await take("world", "save", async () => {
+          if (eng.count > FB_WORLD_MAX) return null;
+          const { bytes } = await worldFile(tr("feedback.world-name", "Feedback · {era} · {age}", { era: eraName(climate.name), age: fmtDur(eng.simTime) }));
+          return { filename: "world.tidemote", data: new Uint8Array(bytes), contentType: "application/gzip" };
+        });
+        await take("profile", "profile", async () => ({ filename: "profile.json", data: JSON.stringify(await measureProfile(), null, 1), contentType: "application/json" }));
+        const size = () => files2.reduce((a, f2) => a + (f2.data.length ?? f2.data.byteLength), 0);
+        for (const name of ["world.tidemote", "window.jpg", "view.jpg"]) {
+          if (size() <= FB_BYTES) break;
+          const i = files2.findIndex((f2) => f2.filename === name);
+          if (i >= 0) {
+            files2.splice(i, 1);
+            left.push(`${name}: over the size limit`);
           }
         }
         fbBusy = "send";
         render();
         let r;
+        const attached = { files: files2.map((f2) => `${f2.filename} ${f2.data.length ?? f2.data.byteLength}`), ...left.length ? { left } : {} };
         try {
-          r = await sendFeedback({ kind: fbKind, message: message.slice(0, FB_MAX), email: fbEmail.trim().slice(0, 200), files: files2, more: { device: deviceNow() } });
+          r = await sendFeedback({ kind: fbKind, message: message.slice(0, FB_MAX), email: fbEmail.trim().slice(0, 200), files: files2, more: { device: deviceNow(), attached } });
         } catch (e) {
           r = { ok: false, status: String(e?.message || e) };
         }
         fbBusy = "";
         if (r.ok) {
           fbText = "";
-          fbProfile = false;
+          for (const k2 in fbWith) fbWith[k2] = false;
           flash(tr("flash.feedback-sent", "Feedback sent. Thank you!"));
           if (!el3.hidden && page === "feedback") show("root", "feedback");
           else render();
           return;
         }
-        fbError = r.status === "limit" ? tr("feedback.limit", "You have sent several reports already. Reload the page to send more.") : tr("feedback.failed", "Could not send your feedback ({status}). Check your connection and try again.", { status: String(r.status) });
+        fbError = r.status === "limit" ? tr("feedback.limit", "You have sent several reports already. Reload the page to send more.") : tr("feedback.failed", "Could not send your feedback ({status}). {blocked, select, yes {Check your connection and try again. Try disabling ad blockers or privacy extensions as some may block requests to Sentry.} other {Please try again later.}}", { status: String(r.status), blocked: r.status === "network" ? "yes" : "no" });
         render();
       }
       function worldsFoot() {
@@ -53744,8 +53812,8 @@ Reason: ${f2}`));
           render();
           return;
         }
-        if (id === "fb-profile") {
-          fbProfile = !!+v;
+        if (/^fb-(profile|view|window|world)$/.test(id)) {
+          fbWith[id.slice(3)] = !!+v;
           render();
           return;
         }
@@ -53851,6 +53919,7 @@ Reason: ${f2}`));
         }])),
         cssPPU: +cssPPU().toFixed(1),
         speed: state.speed,
+        paused: !!state.paused,
         boot: bootTimes,
         fps: +perf.fps.toFixed(1),
         aim: Math.round(1e3 / frameTarget()),

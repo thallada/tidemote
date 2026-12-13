@@ -1,6 +1,6 @@
 // Drives the menu's Send feedback on the built page (src/main.js gameMenu feedback_, src/reports.js sendFeedback;
 // docs/error-reports.md, Feedback): the row opens the page, Send waits for words, a kind and the words go into the
-// report with the device, the GPU and the world, a profile is attached when asked, and the page goes back to the menu.
+// report with the device, the GPU and the world, a profile, a picture of the view and the world are attached when asked, and the page goes back to the menu.
 // An automated browser sends nothing: the report is kept as globalThis.__tidemoteFeedback, which this reads.
 //   npm run build && tools/gpu-node.sh tools/feedback-check.mjs [--out DIR for screenshots]
 //   (on Linux without a display: TIDEMOTE_VK=1 tools/capped.sh node tools/feedback-check.mjs; without a GPU, --chromium)
@@ -30,6 +30,8 @@ check('Send follows the words', !(await q('[data-o="fb-send"]').isDisabled()));
 await q('#fb-email').fill('someone@example.com');
 const canProfile = await q('[data-o="fb-profile"]').count() > 0;
 if (canProfile) await q('[data-o="fb-profile"][data-v="1"]').click();
+await q('[data-o="fb-view"][data-v="1"]').click();
+await q('[data-o="fb-world"][data-v="1"]').click();
 await shot('feedback-laptop');
 await q('[data-o="fb-send"]').click();
 await page.waitForFunction(() => globalThis.__tidemoteFeedback, null, { polling: 200, timeout: 20000 }).catch(() => {});
@@ -44,6 +46,10 @@ if (r) {
   check('no address with a hash or query', !/[?#]/.test(r.params.url), r.params.url);
   if (canProfile) check('the profile attached', r.attachments.some((a) => a.filename === 'profile.json' && a.bytes > 100), JSON.stringify(r.attachments));
   else console.log('     (no timestamp queries here: no profile to attach)');
+  check('the view attached', r.attachments.some((a) => a.filename === 'view.jpg' && a.bytes > 1000), JSON.stringify(r.attachments));
+  check('the world attached', r.attachments.some((a) => a.filename === 'world.tidemote' && a.bytes > 1000), JSON.stringify(r.attachments));
+  check('what was attached is said', (r.contexts.attached?.files || []).length === r.attachments.length && !r.contexts.attached.left, JSON.stringify(r.contexts.attached));
+
 }
 await page.waitForFunction(() => document.getElementById('gmenu').dataset.page === 'root', null, { timeout: 5000 }).catch(() => {});
 check('back on the menu, on its row', await T(() => document.getElementById('gmenu').dataset.page === 'root' && document.activeElement?.dataset.g === 'feedback'));
