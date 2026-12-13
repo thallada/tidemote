@@ -56,6 +56,7 @@ import { createRose } from './rose.js';
 import { storeLinks } from './stores.js';
 import { createPwa, openedAt, appleTouch } from './pwa.js';
 import { canReport, reporting, setReporting, startReports, describeGpu, describeWorld, crumb, reportFailure, reportGpuError, canFeedback, sendFeedback } from './reports.js';
+import { scrubText } from './telemetry.js';
 
 const $ = (id) => document.getElementById(id);
 // error reports, unless turned off (src/reports.js): from the first moment, so the GPU's start is covered too
@@ -159,7 +160,7 @@ gpuNote(throttles);
 // without WebGPU is no error to report.
 const RELOAD = { label: tr('err.reload', 'Reload the page'), run: () => location.reload() };
 function fail(title, detail, actions = [], report = null) {
-  if (report) reportFailure(report.id, detail, report.error, report.extra);
+  const eventId = report ? reportFailure(report.id, detail, report.error, report.extra) : null;
   $('nogpu-title').textContent = title;
   $('nogpu-detail').textContent = detail;
   const act = $('nogpu-act');
@@ -168,7 +169,9 @@ function fail(title, detail, actions = [], report = null) {
     b.type = 'button'; b.textContent = label; b.onclick = () => run(b);
     return b;
   }));
-  act.hidden = !actions.length;
+  // (a failure, not a browser that cannot run it: the viewer may say what they were doing, sent with the error)
+  if (report && canFeedback) act.append(crashFeedback(title, detail, report, eventId));
+  act.hidden = !act.childElementCount;
   $('nogpu').classList.toggle('stopped', actions.length > 0);
   $('nogpu').hidden = false;
   if (actions.length) { act.firstChild.focus(); return; }
@@ -177,6 +180,56 @@ function fail(title, detail, actions = [], report = null) {
   stopLoader();
   $('spec').hidden = true;
   $('lab').hidden = true;
+}
+
+// Feedback from the error screen (src/reports.js sendFeedback, kind crash): a button that opens a box for what the
+// viewer was doing, an address for a reply if they want one, and Send. The report carries the failure (its message's
+// id, the words shown, the error and its stack as the page has it, before the source map) and names the error report's
+// event where one was sent, so Sentry shows the two together. Nothing else of the world: it may be what broke.
+function crashFeedback(title, detail, report, eventId) {
+  const wrap = document.createElement('div');
+  wrap.className = 'crash-fb';
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.textContent = tr('feedback.crash.open', 'Send feedback');
+  const form = document.createElement('div');
+  form.className = 'crash-fb-form';
+  form.hidden = true;
+  // i18n: the error screen's feedback: its message box, its placeholder, the optional email, its placeholder, and Send
+  form.innerHTML = `<label class="fb-field"><span class="lbl">${tr('feedback.crash.message', 'What were you doing when this happened?')}</span><textarea id="crash-fb-text" rows="4" maxlength="4000" spellcheck="true" placeholder="${esc(tr('feedback.crash.message.ph', 'For example: I had just loaded a saved world and zoomed in.'))}"></textarea></label>`
+    + `<label class="fb-field"><span class="lbl">${tr('feedback.email', 'Email (optional)')}</span><input type="text" id="crash-fb-email" inputmode="email" autocomplete="email" maxlength="200" spellcheck="false" placeholder="${esc(tr('feedback.email.ph', 'Only if you would like a reply'))}"></label>`
+    // i18n: the error screen's feedback: what a report carries; {app}: desktop in the desktop app, other in a browser
+    + `<p class="crash-fb-note">${tr('feedback.crash.note', '{app, select, desktop {Sent privately to the developer via Sentry with this error, your system, and graphics card.} other {Sent privately to the developer via Sentry with this error, your browser, and graphics card.}}', { app: globalThis.tidemoteDesktop ? 'desktop' : 'web' })}</p>`
+    + `<p class="crash-fb-status" role="status"></p><div class="crash-fb-acts"><button type="button" class="crash-fb-send" disabled>${tr('feedback.send', 'Send')}</button></div>`;
+  const text = form.querySelector('textarea'), email = form.querySelector('input'), send = form.querySelector('.crash-fb-send'), status = form.querySelector('.crash-fb-status');
+  open.onclick = () => { open.hidden = true; form.hidden = false; text.focus(); };
+  text.addEventListener('input', () => { send.disabled = !text.value.trim(); });
+  send.onclick = async () => {
+    const message = text.value.trim();
+    if (!message) return;
+    send.disabled = text.disabled = email.disabled = true;
+    send.textContent = tr('feedback.sending', 'Sending');
+    const e = report.error;
+    const failure = { id: report.id, title, detail: scrubText(String(detail ?? '')).slice(0, 2000), event: eventId || undefined,
+      name: e?.name, message: e?.message != null ? scrubText(String(e.message)).slice(0, 2000) : (e != null && !(e instanceof Error) ? scrubText(String(e)).slice(0, 2000) : undefined) };
+    const stack = e?.stack ? scrubText(String(e.stack)) : '';
+    // (the stack whole as a file: a context's strings are cut short)
+    const files = stack ? [{ filename: 'error.txt', data: `${failure.name || 'Error'}: ${failure.message || ''}\n${stack}`, contentType: 'text/plain' }] : []; // i18n-ignore (the report's file, in English)
+    let r;
+    try { r = await sendFeedback({ kind: 'crash', message, email: email.value.trim(), files, more: { failure: { ...failure, stack: stack.slice(0, 4000) || undefined } }, eventId }); }
+    catch (err) { r = { ok: false, status: String(err?.message || err) }; }
+    if (r.ok) {
+      // i18n: the error screen's feedback, once sent
+      status.textContent = tr('feedback.crash.sent', 'Feedback sent. Thank you!');
+      form.querySelector('.crash-fb-acts').hidden = true;
+      return;
+    }
+    status.textContent = tr('feedback.failed', 'Could not send your feedback ({status}). {blocked, select, web {Check your connection and try again. Try disabling ad blockers or privacy extensions as some may block requests to Sentry.} desktop {Check your connection and try again. A firewall or network filter may be blocking requests to Sentry.} other {Please try again later.}}', { status: String(r.status), blocked: r.status !== 'network' ? 'no' : globalThis.tidemoteDesktop ? 'desktop' : 'web' });
+    send.textContent = tr('feedback.send', 'Send');
+    send.disabled = text.disabled = email.disabled = false;
+  };
+  wrap.append(open, form);
+  return wrap;
 }
 
 // A reload can begin before the GPU has let go of the last page's world (Android's browsers especially): the new

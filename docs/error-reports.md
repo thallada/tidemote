@@ -17,6 +17,8 @@ The menu's **Send feedback** (shown wherever the build can report) sends what th
 
 It is sent by a client of its own (`sendFeedback` in `src/sentry-client.js`: no integrations, closed once Sentry answers) so it never starts error reporting, and the page says whether Sentry took it (a 2xx) or why not. One page sends five at most. Sentry's own spam filter and rate limits apply to the inbox; a report worth tracking can be turned into a GitHub issue from Sentry (its GitHub integration). An automated browser sends nothing: the report is kept as `globalThis.__tidemoteFeedback`, which `tools/feedback-check.mjs` drives and reads.
 
+The error screen (`fail` in `src/main.js`, wherever it reports a failure) offers **Send feedback** too (`crashFeedback`): a box for what the viewer was doing and an optional email, sent as kind `crash` with a `failure` context (the message's id, the words shown, the error's name, message and stack as the page has it, before the source map; addresses cut as in error reports) and the stack whole as `error.txt`. Where the failure's error report was sent, the feedback names its event (`associatedEventId`, `reportFailure` returns it), so Sentry shows the two together. Nothing of the world goes with it, since the world may be what broke.
+
 Nothing here posts to GitHub directly: creating an issue needs a token with write access, which any page or app shipped to visitors would give away, and issues are public.
 
 Every build sends them to Tidemote's Sentry project (org `hallada`, project `tidemote`, US region): its DSN is the default in `build.mjs` (`SENTRY_DSN_DEFAULT`; a browser's DSN is public by design, it only lets events in). `npm run build` (and `build:site`, `desktop/scripts/stage.mjs`) reads:
