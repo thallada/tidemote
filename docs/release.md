@@ -5,7 +5,7 @@ own GitHub runners, checks each build launches, and ships it:
 
 | Trigger | Builds | Steam | itch.io | GitHub |
 | --- | --- | --- | --- | --- |
-| push to `main` | `0.1.0-dev.N`, artifacts kept 14 days | live on the private `dev` branch | — | — |
+| push to `main` | `1.0.0-dev.N`, artifacts kept 14 days | live on the private `dev` branch | — | — |
 | tag `v1.2.3` | `1.2.3`, kept 90 days | live on the private `staging` branch | `windows`, `mac`, `linux` channels | draft release with the three archives |
 | tag `v1.2.3-beta.1` | `1.2.3-beta.1` | `staging` | — (no pre-releases) | draft pre-release |
 | version bump on `main` (`release.yml`) | as for tag `v1.2.3`, then the draft is published | as for the tag | as for the tag | published release |
@@ -45,7 +45,7 @@ It releases nothing when the version did not change (a dependency edit to the fi
 fail, the tag stays: fix it on `main` without bumping, then Actions → Release → Run workflow, which
 releases the version on `main` as it stands, replacing the failed try's draft (the tag still points at the
 bumped commit; move it with `git push origin :refs/tags/v0.2.0` first to release the fix). Run workflow is
-also how to release the version already there (a first `0.1.0`).
+also how to release the version already there (a version raised before this workflow existed).
 
 Steam needs nothing more here: once its variables exist (Setting up Steam), the same Desktop run at the
 tag uploads to `staging`, and going live on `default` stays the click in Steamworks.
