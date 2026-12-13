@@ -7,6 +7,11 @@
 /** The address the page opened at, before anything rewrote it (a card's #c= is cut off once read). */
 export const openedAt = location.href;
 
+/** Whether the page runs inside another page's frame (itch.io's player). */
+function framed() {
+  try { return window.self !== window.top; } catch { return true; }
+}
+
 /** Whether the page runs as an installed app (from its icon), not in a browser's tab. */
 function installed() {
   return matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
@@ -26,7 +31,9 @@ addEventListener('appinstalled', () => { offer = null; changed(); done(); });
 
 /** onChange() is called whenever what can() answers may have changed; onInstalled() once the browser has installed it. */
 export function createPwa({ onChange = () => {}, onInstalled = () => {} } = {}) {
-  const served = !globalThis.tidemoteDesktop && /^https?:$/.test(location.protocol) && globalThis.isSecureContext;
+  // (not inside another site's frame, as itch.io plays the page: it cannot be installed from there, and that site
+  // serves no sw.js or manifest)
+  const served = !globalThis.tidemoteDesktop && /^https?:$/.test(location.protocol) && globalThis.isSecureContext && !framed();
   changed = onChange; done = onInstalled;
   if (served && 'serviceWorker' in navigator) {
     // after the page has loaded, so its first fetches and the shaders' compile come first

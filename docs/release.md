@@ -6,7 +6,7 @@ own GitHub runners, checks each build launches, and ships it:
 | Trigger | Builds | Steam | itch.io | GitHub |
 | --- | --- | --- | --- | --- |
 | push to `main` | `1.0.0-dev.N`, artifacts kept 14 days | live on the private `dev` branch | — | — |
-| tag `v1.2.3` | `1.2.3`, kept 90 days | live on the private `staging` branch | `windows`, `mac`, `linux` channels | draft release with the three archives |
+| tag `v1.2.3` | `1.2.3`, kept 90 days | live on the private `staging` branch | `windows`, `mac`, `linux` channels and the page as `html` | draft release with the three archives |
 | tag `v1.2.3-beta.1` | `1.2.3-beta.1` | `staging` | — (no pre-releases) | draft pre-release |
 | version bump on `main` (`release.yml`) | as for tag `v1.2.3`, then the draft is published | as for the tag | as for the tag | published release |
 | Run workflow (Actions tab) | as for its ref | the branch typed in, or the usual one | — | — |
@@ -129,8 +129,9 @@ will not start from Steam, add `--no-sandbox` to the Linux launch option's argum
 
 ## Setting up itch.io
 
-1. Create the project at itch.io → Dashboard → Create new project (Kind of project: Downloadable). It
-   can stay a draft (Visibility: Draft) while butler pushes to it; players see it once it is public.
+1. Create the project at itch.io → Dashboard → Create new project. Kind of project: **HTML** (the game
+   played in the page; the desktop builds are still offered as downloads beside it). It can stay a draft
+   (Visibility: Draft) while butler pushes to it; players see it once it is public.
 2. An API key for butler: itch.io → Settings → API keys (https://itch.io/user/settings/api-keys) →
    Generate new API key. (`butler login` on your own machine also makes one, for pushing by hand.)
 3. GitHub → Settings → Environments → New environment `itch`; Deployment branches and tags: Selected,
@@ -139,8 +140,22 @@ will not start from Steam, add `--no-sandbox` to the Linux launch option's argum
    `user/project` from the project's URL (`https://user.itch.io/project`). The itch.io job runs once it
    exists.
 
+5. After the first release has pushed: Edit game → Uploads, on the `html` upload tick **This file will
+   be played in the browser** (butler cannot set it; it stays set for later pushes). Then Embed options:
+   Embed in page with a viewport size (1280 × 720 suits the page), and tick Mobile friendly and
+   Fullscreen button; leave Click to play on, so the GPU only starts for someone who asked.
+6. Sentry → Project → Settings → Security & Privacy → Allowed Domains: add `*.itch.zone` (unless it is
+   `*`), the domain itch serves browser games from; the page's reports from there carry the
+   environment `itch`.
+
 The job installs butler from itch's own distribution (broth) and pushes each OS's folder to a channel
-(`windows`, `mac`, `linux`; itch tags a channel's platform from its name). butler uploads only the
+(`windows`, `mac`, `linux`; itch tags a channel's platform from its name), then the page: `npm run
+build`'s `dist/tidemote.html` as `index.html`, alone in the `html` channel (one self-contained file, so
+nothing relative to resolve). itch plays it in a cross-origin iframe on `*.itch.zone`: WebGPU works there
+as on tidemote.com (no cross-origin isolation needed), the page keeps no service worker or install offer
+in a frame (`src/pwa.js`), its intro does not link to itch.io (`src/stores.js`), and its saves live in
+that frame's own storage, apart from tidemote.com's (a browser that partitions third-party storage keeps
+them per embedding site; move a world as a downloaded file). butler uploads only the
 difference from the channel's last build (wharf), and the itch app patches installs the same way;
 browser downloads get the whole archive itch makes. `butler status user/project` lists each channel's
 build and version.
