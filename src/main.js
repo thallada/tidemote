@@ -319,6 +319,10 @@ async function boot(tries = 4) {
       maxStorageBufferBindingSize: Math.min(lim.maxStorageBufferBindingSize, 2 ** 31 - 4),
       maxBufferSize: Math.min(lim.maxBufferSize, 2 ** 31 - 4),
       maxStorageBuffersPerShaderStage: Math.min(lim.maxStorageBuffersPerShaderStage, 10),
+      // (the vertex and fragment stages' own counts, where the browser has them: Safari keeps them at the default 8
+      // unless asked, and vsPoint reads 10, "Generated pipeline layout is not valid"; Chrome follows the limit above)
+      ...Object.fromEntries(['maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage'].filter((k) => lim[k] !== undefined)
+        .map((k) => [k, Math.min(lim[k], lim.maxStorageBuffersPerShaderStage, 10)])),
     },
   });
   bootTimes.device = Math.round(performance.now());
