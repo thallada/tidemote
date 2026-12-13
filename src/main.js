@@ -196,6 +196,33 @@ function fail(title, detail, actions = [], report = null) {
   $('lab').hidden = true;
 }
 
+// The films on the screen above (page.html's .watch): each a still and a link to YouTube that a click turns into
+// YouTube's player in its place (youtube-nocookie, so nothing of YouTube loads before then; the still is a lazy image of
+// a hidden screen, fetched only once it shows). The desktop app's page is no web origin YouTube's player accepts
+// (app://), so there the link opens the film in the system browser as any link does (desktop/main.js).
+for (const a of document.querySelectorAll('#nogpu .watch-film[data-yt]')) {
+  a.addEventListener('click', (e) => {
+    if (globalThis.tidemoteDesktop || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    const film = document.createElement('div');
+    film.className = 'watch-film playing';
+    const frame = document.createElement('iframe');
+    frame.src = `https://www.youtube-nocookie.com/embed/${a.dataset.yt}?autoplay=1&rel=0&playsinline=1`;
+    frame.title = a.querySelector('.watch-cap').textContent;
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.className = 'watch-frame';
+    const cap = document.createElement('a');
+    cap.className = 'watch-cap sp';
+    cap.href = a.href; cap.target = '_blank'; cap.rel = 'noopener';
+    cap.textContent = frame.title;
+    film.append(frame, cap);
+    a.replaceWith(film);
+    frame.focus();
+  });
+}
+
 // The error screen's detail, capped: a browser's compile error can be the whole shader source (Safari's is tens of
 // kilobytes of Metal), so past a few lines it shows the first of them and a toggle for the rest.
 const DETAIL_LINES = 8, DETAIL_CHARS = 600;

@@ -1579,6 +1579,17 @@ button.f-row:disabled { cursor: default; opacity: .55; }
 .nogpu p.crash-fb-note, .nogpu p.crash-fb-status { font-size: 12.5px; color: var(--ink-3); }
 .nogpu p.crash-fb-status:empty { display: none; }
 .crash-fb-acts { display: flex; justify-content: flex-end; }
+.nogpu .watch { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.watch-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s3); }
+.watch-film { display: flex; flex-direction: column; gap: var(--s1); color: var(--ink-2); font-size: 13px; text-decoration: none; }
+.watch-frame { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #000; }
+.watch-frame img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .85; transition: opacity .15s; }
+.watch-frame i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(0, 0, 0, .55); border: 1px solid rgba(255, 255, 255, .5); }
+.watch-frame i::after { content: ''; position: absolute; left: 21px; top: 16px; border-style: solid; border-width: 10px 0 10px 16px; border-color: transparent transparent transparent #fff; }
+a.watch-film:hover .watch-frame img, a.watch-film:focus-visible .watch-frame img { opacity: 1; }
+a.watch-film:hover .watch-frame, a.watch-film:focus-visible .watch-frame { border-color: var(--cyan); }
+a.watch-film:hover, a.watch-film:focus-visible { color: var(--ink); outline: none; }
+.watch-film.playing a.watch-cap { align-self: flex-start; font-weight: 400; color: var(--ink-2); }
 .nogpu .about { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .nogpu h2 { margin: 0; font-size: 15px; font-weight: 400; letter-spacing: .06em; color: var(--ink); }
 .nogpu ul { margin: 0; padding-left: 1.2em; color: var(--ink-2); font-size: 14px; display: flex; flex-direction: column; gap: var(--s1); }
@@ -2149,6 +2160,14 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
     <p data-i18n="nogpu.detail" id="nogpu-detail">Tidemote simulates its world on your graphics card through WebGPU. JavaScript is required. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.</p>
     <button type="button" class="nogpu-more" id="nogpu-more" aria-controls="nogpu-detail" aria-expanded="false" hidden></button>
     <div class="nogpu-act" id="nogpu-act" hidden></div>
+    <!-- films of Tidemote running, for a browser that cannot run it: each a still and a link that src/main.js (watchFilms) turns into YouTube's player when clicked -->
+    <section class="watch" aria-labelledby="watch-h">
+      <h2 data-i18n="nogpu.watch.heading" id="watch-h">Watch it run</h2>
+      <div class="watch-row">
+        <a class="watch-film" href="https://youtu.be/plQ21heZye0" target="_blank" rel="noopener" data-yt="plQ21heZye0"><span class="watch-frame"><img src="https://i.ytimg.com/vi/plQ21heZye0/maxresdefault.jpg" alt="" width="1280" height="720" loading="lazy" decoding="async"><i aria-hidden="true"></i></span><span data-i18n="nogpu.watch.trailer" class="watch-cap">The trailer</span></a>
+        <a class="watch-film" href="https://youtu.be/4n1aUnTQKTs" target="_blank" rel="noopener" data-yt="4n1aUnTQKTs"><span class="watch-frame"><img src="https://i.ytimg.com/vi/4n1aUnTQKTs/maxresdefault.jpg" alt="" width="1280" height="720" loading="lazy" decoding="async"><i aria-hidden="true"></i></span><span data-i18n="nogpu.watch.hour" class="watch-cap">One world evolving for an hour, in 4K</span></a>
+      </div>
+    </section>
     <section class="about" aria-labelledby="about-h">
       <h2 data-i18n="nogpu.about.heading" id="about-h">Artificial life, evolving on your GPU</h2>
       <p data-i18n="nogpu.about.p1">Tidemote is a sealed ecosystem of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view. Leave the simulation running and it keeps changing for hours.</p>
@@ -2171,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.1+c7ec55f8fcc2", environment: "production", line: 2169, debugId: "39d6d310-ec35-4ad0-be52-4c3aa7836bec" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.2+c17bf083b84d", environment: "production", line: 2188, debugId: "40b71fc4-0381-4d76-932c-f74a36b49091" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -50028,6 +50047,30 @@ Reason: ${f2}`));
     stopLoader();
     $3("spec").hidden = true;
     $3("lab").hidden = true;
+  }
+  for (const a of document.querySelectorAll("#nogpu .watch-film[data-yt]")) {
+    a.addEventListener("click", (e) => {
+      if (globalThis.tidemoteDesktop || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      const film = document.createElement("div");
+      film.className = "watch-film playing";
+      const frame = document.createElement("iframe");
+      frame.src = `https://www.youtube-nocookie.com/embed/${a.dataset.yt}?autoplay=1&rel=0&playsinline=1`;
+      frame.title = a.querySelector(".watch-cap").textContent;
+      frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      frame.allowFullscreen = true;
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      frame.className = "watch-frame";
+      const cap2 = document.createElement("a");
+      cap2.className = "watch-cap sp";
+      cap2.href = a.href;
+      cap2.target = "_blank";
+      cap2.rel = "noopener";
+      cap2.textContent = frame.title;
+      film.append(frame, cap2);
+      a.replaceWith(film);
+      frame.focus();
+    });
   }
   var DETAIL_LINES = 8;
   var DETAIL_CHARS = 600;

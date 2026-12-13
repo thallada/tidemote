@@ -21,6 +21,8 @@ The error screen shows a long detail capped to its first lines, with a toggle fo
 
 The error screen (`fail` in `src/main.js`, wherever it reports a failure) offers **Send feedback** too (`crashFeedback`): a box for what the viewer was doing and an optional email, sent as kind `crash` with a `failure` context (the message's id, the words shown, the error's name, message and stack as the page has it, before the source map; addresses cut as in error reports) and the stack whole as `error.txt`. Where the failure's error report was sent, the feedback names its event (`associatedEventId`, `reportFailure` returns it), so Sentry shows the two together. Nothing of the world goes with it, since the world may be what broke.
 
+Every error screen, and the page for a browser without WebGPU, shows two films of Tidemote running (**Watch it run**, `.watch` in `src/page.html`): the trailer and an hour of one world, on YouTube. Each is a still and a link until clicked, when `src/main.js` puts YouTube's player (youtube-nocookie) in its place, so nothing of YouTube loads before then; the desktop app (an `app://` page YouTube's player refuses) opens the link in the system browser instead.
+
 Nothing here posts to GitHub directly: creating an issue needs a token with write access, which any page or app shipped to visitors would give away, and issues are public.
 
 Every build sends them to Tidemote's Sentry project (org `hallada`, project `tidemote`, US region): its DSN is the default in `build.mjs` (`SENTRY_DSN_DEFAULT`; a browser's DSN is public by design, it only lets events in). `npm run build` (and `build:site`, `desktop/scripts/stage.mjs`) reads:
