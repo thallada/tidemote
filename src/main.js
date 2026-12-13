@@ -1052,16 +1052,20 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // up to AUTO_60, so the count never jumps where the two meet. Phones always for 30, with a fifth
     // in hand: their GPU is shared with the screen, and is measured here cool, before it throttles.
     armCut();
+    // (when each stage ended, ms from the start: perf.calib.at, to see where a slow start goes)
+    const c0 = performance.now(), at = {}, mark = (k) => { at[k] = Math.round(performance.now() - c0); };
     const target60 = !hasTS ? 9 : 10, target30 = 2 * target60 * (throttles ? 0.8 : 1);
     const pick = (n60, n30) => (throttles ? n30 : Math.max(n60, Math.min(n30, AUTO_60)));
     const clampN = (x) => clamp(Math.round(x / 4096) * 4096, Math.min(MIN_PARTICLES, maxN), maxN);
     let n = await allocDown(Math.min(isCoarse ? 131072 : 262144, maxN));
     seedWorld(n);
     state.busy = false;
+    mark('alloc1');
     // i18n: the intro's loading line, while the GPU is timed on a world of {n} particles
     calStep(tr('intro.measuring', 'Measuring the GPU · {n, plural, other {# particles}}', { n }), 0.6);
     let t = await measure();
     if (calibCut) return n;
+    mark('measure1');
     // No frame came back while measuring: where the second wave's compiling holds the GPU's queue (Firefox, whose
     // pipelines compile in the GPU process ahead of the frames; 2026-12 it read as 1000 ms and sized an RTX 4070 Ti's
     // world at the fewest particles), the compiler is waited out and the GPU measured again. Still nothing: an
@@ -1072,20 +1076,22 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (calibCut) return n;
       t = await measure();
       if (calibCut) return n;
+      mark('remeasure');
     }
     if (t == null) {
       const final = await allocDown(clampN(throttles ? 32768 : 131072));
       seedWorld(final);
       state.busy = false;
-      perf.calib = { size: [canvas.width, canvas.height], n1: n, t1: null, next: final };
+      perf.calib = { size: [canvas.width, canvas.height], n1: n, t1: null, next: final, at };
       calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n: final }), 1);
       return final;
     }
-    const log = perf.calib = { size: [canvas.width, canvas.height], n1: n, t1: t }; // (what Auto measured, for tools)
+    const log = perf.calib = { size: [canvas.width, canvas.height], n1: n, t1: t, at }; // (what Auto measured, for tools)
     // the frame as the world will cost once life fills it: what was measured, and the living cells' passes for the
     // share still to come (livingMs, per founder)
     const founders = (m) => Math.max(1, m * K.foundLife);
     const ms1 = log.ms1 = await livingMs();
+    mark('living1');
     let perCell = ms1 / founders(n);
     // A GPU with room for more is measured again nearer its count. Too few founders to fill a large GPU take about
     // as long as one cell's work (an RTX 4070 Ti, 262k particles: 35 ns a founder against 5 in a grown world, which
@@ -1096,11 +1102,14 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const m = await allocDown(room);
       seedWorld(m);
       state.busy = false;
+      mark('alloc2');
       calStep(tr('intro.measuring', 'Measuring the GPU · {n, plural, other {# particles}}', { n: m }), 0.8);
       const t2 = await measure();
       if (calibCut) return m;
+      mark('measure2');
       if (t2 == null) { Object.assign(log, { n2: m, t2, next: m }); calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n: m }), 1); measuredN = m; persist(); return m; }
       const ms2 = await livingMs();
+      mark('living2');
       Object.assign(log, { n2: m, t2, ms2 });
       const slope = (ms2 - ms1) / (founders(m) - founders(n)), each = ms2 / founders(m);
       perCell = slope > 0 ? Math.min(slope, each) : each;
@@ -1115,6 +1124,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const final = next === n ? n : await allocDown(next);
     seedWorld(final);
     state.busy = false;
+    mark('final');
     calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n: final }), 1);
     measuredN = final;
     persist();

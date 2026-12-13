@@ -3339,7 +3339,8 @@ class Engine {
     s.jelly ??= { on: false, bg: null };
     s.jelly.on = false;
     if (!this.settings.links || u[20] !== 1 || v[6] < JELLY_FROM || !this.pJellyField || !this.pJellyFluid || !this.main.jelly) return;
-    // (an eighth from close up, where a kernel spans hundreds of pixels and the field is smooth over many texels)
+    // (an eighth from close up, where a kernel spans hundreds of pixels and the field is smooth over many texels; vsJellyTile
+    // works the size out the same way)
     const step = v[6] >= 400 ? 8 : 4, w = Math.ceil(v[4] / step), h = Math.ceil(v[5] / step);
     let j = this.jelly[k];
     const viewBuf = [b.view, b.viewL, b.viewS][k];

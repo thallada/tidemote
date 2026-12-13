@@ -2144,7 +2144,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+763b017626d0", environment: "production", line: 2142, debugId: "d23c9b6e-8ded-472c-a5ab-714614536576" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+8c9c94e290b4", environment: "production", line: 2142, debugId: "ca4415ab-3f5a-4a48-b94a-e570ad2fbe6b" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -12416,7 +12416,10 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
 // full view's rim would have drawn is drawn once.
 @vertex fn vsJellyTile(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {
   let cols = view.jellyCols;
-  let dims = textureDimensions(jellyField);
+  // the field's size as Engine._jellyField makes it (a step of 4 pixels, 8 from close up), not textureDimensions: a
+  // texture the vertex stage only measures and the fragment stage samples is two kinds of binding to wgpu's derived
+  // layout, and Firefox refused the pipeline (2026-12)
+  let dims = vec2u(ceil(view.res / select(4.0, 8.0, view.ppu >= 400.0)));
   let rows = (dims.y + JELLY_TILE - 1u) / JELLY_TILE;
   let t = vec2u(ii % cols, ii / cols);
   var hit = false;
@@ -50001,9 +50004,9 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "27c36657857f0594") return;
+      if (localStorage.getItem(key) === "5dc662f1c99cefa3") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "27c36657857f0594");
+      if (res) localStorage.setItem(key, "5dc662f1c99cefa3");
     } catch {
     }
   }
@@ -50857,42 +50860,51 @@ ${stack2}`, contentType: "text/plain" }] : [];
         return n3;
       }
       armCut();
+      const c0 = performance.now(), at2 = {}, mark2 = (k2) => {
+        at2[k2] = Math.round(performance.now() - c0);
+      };
       const target60 = !hasTS ? 9 : 10, target30 = 2 * target60 * (throttles ? 0.8 : 1);
       const pick4 = (n602, n302) => throttles ? n302 : Math.max(n602, Math.min(n302, AUTO_60));
       const clampN = (x2) => clamp6(Math.round(x2 / 4096) * 4096, Math.min(MIN_PARTICLES, maxN), maxN);
       let n2 = await allocDown(Math.min(isCoarse ? 131072 : 262144, maxN));
       seedWorld(n2);
       state.busy = false;
+      mark2("alloc1");
       calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: n2 }), 0.6);
       let t = await measure2();
       if (calibCut) return n2;
+      mark2("measure1");
       if (t == null) {
         calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: n2 }), 0.7);
         await Promise.race([eng.startLate(), sleep(6e4), cut2]);
         if (calibCut) return n2;
         t = await measure2();
         if (calibCut) return n2;
+        mark2("remeasure");
       }
       if (t == null) {
         const final2 = await allocDown(clampN(throttles ? 32768 : 131072));
         seedWorld(final2);
         state.busy = false;
-        perf.calib = { size: [canvas.width, canvas.height], n1: n2, t1: null, next: final2 };
+        perf.calib = { size: [canvas.width, canvas.height], n1: n2, t1: null, next: final2, at: at2 };
         calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: final2 }), 1);
         return final2;
       }
-      const log = perf.calib = { size: [canvas.width, canvas.height], n1: n2, t1: t };
+      const log = perf.calib = { size: [canvas.width, canvas.height], n1: n2, t1: t, at: at2 };
       const founders = (m) => Math.max(1, m * K3.foundLife);
       const ms1 = log.ms1 = await livingMs();
+      mark2("living1");
       let perCell = ms1 / founders(n2);
       const room = pick4(clampN(n2 * target60 / t), clampN(n2 * target30 / t));
       if (room > n2 * 1.2) {
         const m = await allocDown(room);
         seedWorld(m);
         state.busy = false;
+        mark2("alloc2");
         calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: m }), 0.8);
         const t2 = await measure2();
         if (calibCut) return m;
+        mark2("measure2");
         if (t2 == null) {
           Object.assign(log, { n2: m, t2, next: m });
           calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: m }), 1);
@@ -50901,6 +50913,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
           return m;
         }
         const ms2 = await livingMs();
+        mark2("living2");
         Object.assign(log, { n2: m, t2, ms2 });
         const slope = (ms2 - ms1) / (founders(m) - founders(n2)), each = ms2 / founders(m);
         perCell = slope > 0 ? Math.min(slope, each) : each;
@@ -50915,6 +50928,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const final = next === n2 ? n2 : await allocDown(next);
       seedWorld(final);
       state.busy = false;
+      mark2("final");
       calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: final }), 1);
       measuredN = final;
       persist();
