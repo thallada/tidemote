@@ -11,6 +11,8 @@ const W = 1280, H = 720;
 const TRACK = ['#spec', '#spec-tabs', '#spec-body', '#spec-acts', '#viewer', '.mv-dial', '.mv-drives', '.mv', '#hud', '#rail', '#dock', '#feed', '#__ptr'];
 const P = await openOffline({ ...v, ui: true, vw: W, vh: H, scale: +(v.scale ?? 6), hevc: true, track: TRACK, notes: 0 });
 const { page, T, setSpeed, wait, spots, esc } = P;
+// (--lab: the Field Lab open on its census for the whole take, the body framed in the water between it and the inspector)
+const openCensus = async () => { await P.lab(true); const b = await (await page.$('#lab [data-tab="census"]'))?.boundingBox(); if (b) await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.move(W * 0.6, H * 0.1); await wait(1); };
 const log = (...a) => console.log(`[${v.out.split('/').pop()}]`, ...a);
 
 await setSpeed(1); await wait(3);
@@ -72,7 +74,8 @@ for (const key of ['bodies', 'dense', 'diverse', 'total', 'bodies']) {
   }
   if (!best) { log(`${key}: no still body`); continue; }
   // framed left of centre (the inspector takes the right), measured again, the click aimed ahead
-  await aim(page, [best.x + 0.12 * W / z, best.y], z); await wait(0.8);
+  if (v.lab) await openCensus();
+  await aim(page, [best.x + (v.lab ? 0 : 0.12) * W / z, best.y + (v.lab ? 0.12 * H / z : 0)], z); await wait(0.8);
   const again = await measure(1.5), sx = new Set(best.ids);
   const tgt = again.map((o) => ({ o, k: o.ids.filter((id) => sx.has(id)).length })).sort((a, b) => b.k - a.k)[0]?.o;
   if (!tgt) { log(`${key}: lost the body`); continue; }
@@ -80,22 +83,40 @@ for (const key of ['bodies', 'dense', 'diverse', 'total', 'bodies']) {
   const t0 = await simNow(), cell = tgt.ids[0];
   log(`take ${made} (${key}): ${tgt.n} cells, span ${(tgt.span * z).toFixed(0)} px, ${(Math.hypot(tgt.vx, tgt.vy) * z).toFixed(1)} px/s`);
   await page.mouse.move(...park);
-  let aimAt = null;
+  let aimAt = null, loupeAt = null;
+  // the loupe's spot: the in-view cell farthest from the body (left two thirds of the screen, clear of the bars), so
+  // the lens sits over life and not over the picked body
+  // (the cells read before the take: inside it the clock is frozen, and a read of the GPU waits forever)
+  const cs0 = v.loupe ? await P.cellsInView() : [];
+  const loupeSpot = (b) => {
+    const cs = cs0, ok = cs.filter((c) => (v.lab ? c.x > W * 0.33 && c.x < W * 0.67 : c.x > W * 0.08 && c.x < W * 0.62) && c.y > H * 0.2 && c.y < H * 0.82);
+    const far = ok.filter((c) => Math.hypot(c.x - b[0], c.y - b[1]) > Math.max(v.lab ? 150 : 170, tgt.span * z * 0.6 + (v.lab ? 100 : 120)));
+    if (!far.length) return v.lab ? [W * 0.5, H * 0.74] : [W * 0.16, H * 0.7];
+    // the densest of those: the one with most neighbours within the lens
+    let best = far[0], bn = -1;
+    for (const c of far) { const n = ok.filter((d) => Math.hypot(d.x - c.x, d.y - c.y) < 90).length; if (n > bn) { bn = n; best = c; } }
+    return [best.x, best.y];
+  };
   const meta = { cat: 'ui', speed: 1, what: 'pick a body', zoom: z, cells: tgt.n, spanPx: Math.round(tgt.span * z), pxPerS: +(Math.hypot(tgt.vx, tgt.vy) * z).toFixed(1) };
   const go = timeline([
     // where the body will be at the click, from its velocity (the click lands on frame 80)
     [18, async () => { const dt = (await simNow()) - t0 + 62 / 60; aimAt = [tgt.sx + tgt.vx * z * dt, tgt.sy + tgt.vy * z * dt]; }],
     ...Array.from({ length: 60 }, (_, i) => [20 + i, () => { const e = ease((i + 1) / 60); return page.mouse.move(park[0] + (aimAt[0] - park[0]) * e, park[1] + (aimAt[1] - park[1]) * e); }]),
     [80, () => page.mouse.click(...aimAt)],
-    // then out of the way, below the body
-    ...Array.from({ length: 50 }, (_, i) => [200 + i, () => { const e = ease((i + 1) / 50); return page.mouse.move(aimAt[0] + (W * 0.3 - aimAt[0]) * e, aimAt[1] + (H * 0.86 - aimAt[1]) * e); }]),
+    // then out of the way, below the body; or (--loupe) the loupe taken up and carried to a busy patch away from the
+    // body and the inspector, held there for the rest of the take
+    ...(v.loupe ? [
+      [150, async () => { await T(() => globalThis.__tidemote.hand.set('loupe')); loupeAt = loupeSpot(aimAt); }],
+      ...Array.from({ length: 70 }, (_, i) => [160 + i, () => { const e = ease((i + 1) / 70); return page.mouse.move(aimAt[0] + (loupeAt[0] - aimAt[0]) * e, aimAt[1] + (loupeAt[1] - aimAt[1]) * e); }]),
+    ] : Array.from({ length: 50 }, (_, i) => [200 + i, () => { const e = ease((i + 1) / 50); return page.mouse.move(aimAt[0] + (W * 0.3 - aimAt[0]) * e, aimAt[1] + (H * 0.86 - aimAt[1]) * e); }])),
   ]);
-  await P.shot(`ui_pick_body_${made}_z${z}`, S(secs), { pre: 30, meta, each: go });
+  await P.shot(`ui_pick_body${v.lab ? '_lab' : ''}${v.loupe ? '_loupe' : ''}_${made}_z${z}`, S(secs), { pre: 30, meta, each: go });
   // how it went: the body's place now (in frame?) and whether the inspector opened
   const end = await bodies(), still = end.list.map((o) => ({ o, k: o.ids.filter((id) => sx.has(id)).length })).sort((a, b) => b.k - a.k)[0];
   const open = await page.evaluate(() => { const r = document.querySelector('#spec-tabs')?.getBoundingClientRect(); return !!r && r.width > 0 && r.x < innerWidth && r.right > 0; });
   log(`  end: ${still && still.k ? `body at ${still.o.sx.toFixed(0)},${still.o.sy.toFixed(0)} px` : 'body not found in view'}, inspector ${open ? 'open' : '?'} (cell ${cell})`);
   made++;
+  if (v.loupe) await T(() => globalThis.__tidemote.hand.set('none'));
   await esc(); await wait(1);
 }
 await P.close();

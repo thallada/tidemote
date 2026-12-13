@@ -102,8 +102,14 @@ export async function openOffline({ html = 'dist/tidemote.html', notes = 0, k = 
       const p = document.createElement('div'); p.id = '__ptr';
       p.innerHTML = '<svg viewBox="0 0 26 26" width="26" height="26"><path d="M3 2 L3 21 L8.2 16.3 L11.6 24 L15 22.5 L11.7 15 L19 15 Z" fill="#f4fbfa" stroke="#06090b" stroke-width="1.4" stroke-linejoin="round"/></svg>';
       document.body.append(p);
-      addEventListener('pointermove', (e) => { p.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)`; }, true);
+      // shown only where the game shows its own: none over the water while an instrument or the loupe is in hand
+      let at = null;
+      const hidden = () => { const el = at && document.elementFromPoint(at[0], at[1]); return !!el && getComputedStyle(el).cursor === 'none'; };
+      const sync = () => { p.style.visibility = hidden() ? 'hidden' : 'visible'; requestAnimationFrame(sync); };
+      requestAnimationFrame(sync);
+      addEventListener('pointermove', (e) => { at = [e.clientX, e.clientY]; p.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)`; }, true);
       addEventListener('pointerdown', (e) => {
+        at = [e.clientX, e.clientY]; if (hidden()) return;
         const r = document.createElement('div'); r.className = '__ring'; r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px'; document.body.append(r);
         r.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 520, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => r.remove();
       }, true);

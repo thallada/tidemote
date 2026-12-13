@@ -182,6 +182,26 @@ if (parts.includes('bench')) {
   await shot('ui_bench', f + 80, { pre: 12, meta: { what: 'bench' }, each: timeline(acts) });
   await esc();
 }
+// detail stills of each panel, for cropped store shots: the drawn pointer hidden throughout, each view held still
+// (the Field Lab's tabs, every inspector tab, the settings' three sections)
+if (parts.includes('panels')) {
+  await page.addStyleTag({ content: '#__ptr{display:none!important}' });
+  const hold = (name, what) => shot(name, S(3), { pre: 20, meta: { what } });
+  const tapRest = async (sel) => { const ok = await tapSel(sel); await page.mouse.move(...park); await wait(1.5); return ok; };
+  await lab(false); await esc(); await bestView(80, ['diverse', 'dense']); await page.mouse.move(...park);
+  await lab(true); await wait(2);
+  for (const id of ['census', 'charts', 'species', 'lineage', 'cabinet', 'log', 'guide']) if (await tapRest(`#lab [data-tab="${id}"]`)) await hold(`ui_panel_lab_${id}`, `lab ${id}`);
+  await lab(false);
+  if (await pickCell()) {
+    await page.mouse.move(...park); await wait(1);
+    const ids = await page.$$eval('#spec-tabs [data-tab]', (a) => a.map((t) => t.dataset.tab));
+    for (const id of ids) if (await tapRest(`#spec-tabs [data-tab="${id}"]`)) await hold(`ui_panel_spec_${id}`, `inspector ${id}`);
+  }
+  await esc(2); await bestView(120, ['diverse', 'dense']); await page.mouse.move(...park);
+  await page.evaluate(() => document.getElementById('sys')?.click()); await wait(1.5);
+  for (const id of ['display', 'audio', 'performance']) if (await tapRest(`#set-tabs [data-tab="${id}"]`)) await hold(`ui_panel_settings_${id}`, `settings ${id}`);
+  await esc(2);
+}
 // a tool held in the water: the pointer moves there, presses, holds while moving along `pts`, lets go
 const handShot = async (name, id, z, key, pts, frames, { down = 30, up = frames - 30, setup = null, what = id } = {}) => {
   await esc(); await lab(false); await bestView(z, key);
@@ -193,7 +213,7 @@ const handShot = async (name, id, z, key, pts, frames, { down = 30, up = frames 
 if (parts.includes('lamp')) await handShot('hand_lamp', 'lamp', 90, ['dense', 'diverse'], [[W * 0.42, H * 0.5], [W * 0.5, H * 0.46], [W * 0.58, H * 0.52]], S(8), { what: 'lamp' });
 if (parts.includes('shade')) await handShot('hand_shade', 'shade', 90, ['dense', 'diverse'], [[W * 0.42, H * 0.5], [W * 0.5, H * 0.46], [W * 0.58, H * 0.52]], S(8), { what: 'shade' });
 if (parts.includes('warm')) await handShot('hand_warm', 'warm', 200, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.52, H * 0.5]], S(12), { down: 20, up: S(11.5), what: 'warm stage to a boil' });
-if (parts.includes('cold')) await handShot('hand_cold', 'cold', 140, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.5, H * 0.52]], S(12), { down: 20, up: S(11.5), what: 'cold probe to ice' });
+if (parts.includes('cold')) await handShot('hand_cold', 'cold', 140, ['dense', 'bodies'], [[W * 0.5, H * 0.5], [W * 0.5, H * 0.52]], S(+(v.coldsec ?? 12)), { down: 20, up: S(+(v.coldsec ?? 12) - 0.5), what: 'cold probe to ice' });
 // the needle comes down from the lower right (INSTRUMENTS.needle.dir, 0.86, 0.51): strokes go up and left along it,
 // point first (lower right to upper left, about 0.6 px up for each px left)
 if (parts.includes('needle')) await handShot('hand_needle', 'needle', 420, ['bodies', 'dense'], [[W * 0.74, H * 0.77], [W * 0.5, H * 0.5], [W * 0.26, H * 0.24]], S(7), { down: 40, up: S(6), what: 'needle cut' });
