@@ -20,20 +20,38 @@ export const sliderToPeak = (t) => +(PEAK.min * (PEAK.max / PEAK.min) ** (Math.m
 export const clampPeak = (p) => Math.min(PEAK.max, Math.max(PEAK.min, Number(p) || PEAK.def));
 
 /**
- * What this browser and screen can show: toneMapping (the canvas takes `toneMapping: { mode: 'extended' }`, Chrome 129
- * on: probed by configuring a canvas and reading its configuration back), hdrScreen (the screen shows more than SDR:
- * `(dynamic-range: high)`), p3Screen (a wide gamut: `(color-gamut: p3)`; every WebGPU canvas takes `display-p3`). The
+ * What this browser and screen can show: toneMapping and p3Canvas (what a canvas takes: canvasCaps), hdrScreen (the
+ * screen shows more than SDR: `(dynamic-range: high)`), p3Screen (a wide gamut: `(color-gamut: p3)`). The
  * screen's answers change as a window moves or the system's HDR is switched: onChange is told.
  */
 export function displayCaps(device, onChange) {
   const hdrQ = matchMedia('(dynamic-range: high)'), p3Q = matchMedia('(color-gamut: p3)'); // i18n-ignore (media queries)
-  const ctx = document.createElement('canvas').getContext('webgpu');
-  ctx.configure({ device, format: 'rgba16float', toneMapping: { mode: 'extended' } });
-  const caps = { toneMapping: ctx.getConfiguration?.()?.toneMapping?.mode === 'extended', hdrScreen: hdrQ.matches, p3Screen: p3Q.matches };
-  ctx.unconfigure();
+  const caps = { ...canvasCaps(device), hdrScreen: hdrQ.matches, p3Screen: p3Q.matches };
   hdrQ.addEventListener('change', (e) => { caps.hdrScreen = e.matches; onChange(caps); });
   p3Q.addEventListener('change', (e) => { caps.p3Screen = e.matches; onChange(caps); });
   return caps;
+}
+
+/**
+ * What a WebGPU canvas takes here, each probed by configuring a canvas of its own: toneMapping (a float canvas with
+ * `toneMapping: { mode: 'extended' }`, read back), p3Canvas (`colorSpace: 'display-p3'`). A browser may refuse either
+ * outright (Firefox throws on an rgba16float canvas, bug 1834395): refused is false, and the view stays SDR in the
+ * 8-bit format the browser prefers. Any validation error the probes raise is kept from the console and error reports.
+ */
+export function canvasCaps(device) {
+  const ctx = document.createElement('canvas').getContext('webgpu');
+  const tries = (cfg, check) => {
+    device.pushErrorScope('validation');
+    let ok = false;
+    try { ctx.configure({ device, ...cfg }); ok = check(); } catch { ok = false; }
+    try { ctx.unconfigure(); } catch { /* (never configured) */ }
+    device.popErrorScope().then((e) => { if (e) console.info('[tidemote] canvas probe refused:', e.message); }, () => {});
+    return ok;
+  };
+  return {
+    toneMapping: tries({ format: 'rgba16float', toneMapping: { mode: 'extended' } }, () => ctx.getConfiguration?.()?.toneMapping?.mode === 'extended'),
+    p3Canvas: tries({ format: navigator.gpu.getPreferredCanvasFormat(), colorSpace: 'display-p3' }, () => true),
+  };
 }
 
 /**
@@ -48,7 +66,7 @@ export function displayPlan({ hdr = true, peak = PEAK.def, wide = WIDE_DEF } = {
   const hdrOn = !!(hdr && caps.toneMapping && caps.hdrScreen);
   const amount = WIDE[wide] ?? 0;
   // (on an HDR screen the system composites in a gamut wider than sRGB, whatever it says of its primaries)
-  const p3 = !!(amount > 0 && (caps.p3Screen || hdrOn));
+  const p3 = !!(amount > 0 && caps.p3Canvas !== false && (caps.p3Screen || hdrOn));
   return {
     hdr: hdrOn, p3,
     format: hdrOn || format === 'rgba16float' ? 'rgba16float' : preferred,
