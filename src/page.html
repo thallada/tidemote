@@ -348,6 +348,8 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
     <div class="intro-rule" aria-hidden="true"><i></i></div>
     <p data-i18n="intro.tagline">A living world of evolving cells.</p>
     <div data-i18n="intro.calib" class="calib" id="calib" role="status">Starting the GPU</div>
+    <!-- where shaders compile one at a time (Firefox) and loading runs long: that it is quicker elsewhere (main.js, slowNote) -->
+    <p data-i18n="intro.slow-firefox" class="intro-slow" id="intro-slow" hidden>Firefox compiles Tidemote's shaders one at a time, so its first start takes a minute or more. In Chrome or Edge it starts in seconds.</p>
     <button data-i18n="intro.begin" type="button" class="begin" id="begin">Begin</button>
     <!-- for those who know Tidemote: the new world's particle count, or a saved world in its place (main.js, the menu) -->
     <div class="menu" id="menu" hidden>
@@ -359,6 +361,10 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
       <div class="menu-panel" id="menu-panel" hidden></div>
       <input type="file" id="menu-file" accept=".tidemote,application/gzip" hidden>
     </div>
+    <!-- what Tidemote is, for a visitor waiting on it: the no-WebGPU page's summary, copied in at load (main.js) -->
+    <details class="intro-about" id="intro-about">
+      <summary data-i18n="intro.about">What is this?</summary>
+    </details>
   </div>
   <!-- the desktop app's stores, and on a GPU short of a large world (a phone, or Auto's measure) what it gives up (main.js, stores.js) -->
   <div class="intro-note" id="intro-note" hidden>

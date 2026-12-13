@@ -155,6 +155,17 @@ gpuNote(throttles);
   // (its hint opens on hover or a tap: a click hands focus back too)
   $('intro-reports-info').addEventListener('click', (e) => e.currentTarget.blur());
 }
+// What is this? on the opening screen: the no-WebGPU page's summary, copied (its ids dropped)
+{
+  const about = document.querySelector('#nogpu .about').cloneNode(true);
+  about.removeAttribute('aria-labelledby');
+  about.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+  $('intro-about').append(about);
+}
+// Where shaders compile one at a time (Firefox, serialCompile), a start still loading after SLOW_NOTE ms says that
+// Chrome or Edge is quicker (Chrome is ready in about 30 s on an RTX 4070 Ti, Firefox in about 75)
+const SLOW_NOTE = 20000;
+if (serialCompile) setTimeout(() => { if (!$('intro').classList.contains('ready') && $('nogpu').hidden) $('intro-slow').hidden = false; }, SLOW_NOTE);
 
 // The screen for a world that cannot go on: why, then what can be done. With actions (buttons, each
 // { label, run(button) }) it covers the page and leaves it as it was, for a way back; without, it is a
@@ -979,7 +990,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 
   const calText = $('calib');
   const calBar = document.querySelector('.intro-rule i');
-  const calStep = (text, frac) => { calText.textContent = text; calBar.style.width = `${Math.round(frac * 100)}%`; };
+  // The loading bar: the first wave's compile its first half (onProgress), the GPU's measure (calStep's frac) to three
+  // quarters, the shaders Begin waits for (awaitLate) the rest; full when Begin shows, and from then on
+  let barFull = false;
+  const setBar = (f) => { calBar.style.width = `${Math.round((barFull ? 1 : f) * 100)}%`; };
+  const calStep = (text, frac) => { calText.textContent = text; setBar(0.5 + 0.25 * frac); };
   const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
   // The second wave of shaders (Engine._compileLate: the loupe, the close-up, fast speeds) compiles on while the GPU is
   // measured. Begin waits for those of it a world's first moments need (late.need: cells' insides and bridges, jelly,
@@ -991,7 +1006,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // goes, or a saved world or count chosen meanwhile writes its own line; then the line it replaced comes back.
   async function awaitLate() {
     const L = eng.late;
-    if (!L) return;
+    if (!L) { barFull = true; setBar(1); return; }
     const t0 = performance.now(), text = calText.textContent;
     (async () => {
       let mine = null;
@@ -1005,7 +1020,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (where pipelines compile one at a time, each one still to come holds the world's frames for seconds: there the
     // intro waits for the whole wave, its line counting them, up to three minutes)
     const done = serialCompile ? () => L.done >= L.total : lateReady;
-    while (!done() && performance.now() - t0 < (serialCompile ? 180000 : LATE_WAIT)) await sleep(100);
+    const share = serialCompile ? () => L.done / Math.max(1, L.total) : () => (L.need ? L.needDone / L.need : 1);
+    while (!done() && performance.now() - t0 < (serialCompile ? 180000 : LATE_WAIT)) { setBar(0.75 + 0.25 * share()); await sleep(100); }
+    barFull = true;
+    setBar(1);
   }
   function maxParticles() {
     const lim = device.limits;
@@ -5485,10 +5503,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const hide = () => (state.phase === 'running' ? hideIntro() : setTimeout(hide, 150));
       hide();
     }
-    // (the menu, the note under it, whose store links open and leave the world waiting, the full screen button, and the
-    // error-report choice with its i)
+    // (the menu, the note under it, whose store links open and leave the world waiting, the full screen button, the
+    // error-report choice with its i, and What is this?)
     const note = $('intro-note');
-    const inMenu = (t) => t instanceof Node && (el.contains(t) || note.contains(t) || $('intro-fs').contains(t) || $('intro-reports').contains(t));
+    const inMenu = (t) => t instanceof Node && (el.contains(t) || note.contains(t) || $('intro-fs').contains(t) || $('intro-reports').contains(t) || $('intro-about').contains(t));
     const MODS = new Set(['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'ContextMenu']); // i18n-ignore (key names)
     // A click anywhere but the menu begins (a click outside an open panel closes it first); so does a key,
     // but those a menu control uses (Enter, Space, arrows), Escape (closes the panel) and Tab. While the
@@ -7488,6 +7506,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     await awaitLate();
     state.paused = was;
     bootTimes.ready = Math.round(performance.now());
+    $('intro-slow').hidden = true;
     $('intro').classList.add('ready');
     menu.ready();
   }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e }));
