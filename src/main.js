@@ -772,7 +772,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         if (calibWait?.res !== res) return; // (a later measure's wait is not this one's to end)
         const w = calibWait;
         calibWait = null;
-        w.res(perf.samples.length ? median(perf.samples) : 1000);
+        // (no frame timed at all: null, not a slow GPU; calibrate)
+        w.res(perf.samples.length ? median(perf.samples) : null);
       }, 4500);
     });
   }
@@ -1061,6 +1062,25 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     calStep(tr('intro.measuring', 'Measuring the GPU · {n, plural, other {# particles}}', { n }), 0.6);
     let t = await measure();
     if (calibCut) return n;
+    // No frame came back while measuring: where the second wave's compiling holds the GPU's queue (Firefox, whose
+    // pipelines compile in the GPU process ahead of the frames; 2026-12 it read as 1000 ms and sized an RTX 4070 Ti's
+    // world at the fewest particles), the compiler is waited out and the GPU measured again. Still nothing: an
+    // ordinary count, not the fewest, and the tuner adapts from there.
+    if (t == null) {
+      calStep(tr('intro.measuring', 'Measuring the GPU · {n, plural, other {# particles}}', { n }), 0.7);
+      await Promise.race([eng.startLate(), sleep(60000), cut]);
+      if (calibCut) return n;
+      t = await measure();
+      if (calibCut) return n;
+    }
+    if (t == null) {
+      const final = await allocDown(clampN(throttles ? 32768 : 131072));
+      seedWorld(final);
+      state.busy = false;
+      perf.calib = { size: [canvas.width, canvas.height], n1: n, t1: null, next: final };
+      calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n: final }), 1);
+      return final;
+    }
     const log = perf.calib = { size: [canvas.width, canvas.height], n1: n, t1: t }; // (what Auto measured, for tools)
     // the frame as the world will cost once life fills it: what was measured, and the living cells' passes for the
     // share still to come (livingMs, per founder)
@@ -1079,6 +1099,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       calStep(tr('intro.measuring', 'Measuring the GPU · {n, plural, other {# particles}}', { n: m }), 0.8);
       const t2 = await measure();
       if (calibCut) return m;
+      if (t2 == null) { Object.assign(log, { n2: m, t2, next: m }); calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n: m }), 1); measuredN = m; persist(); return m; }
       const ms2 = await livingMs();
       Object.assign(log, { n2: m, t2, ms2 });
       const slope = (ms2 - ms1) / (founders(m) - founders(n)), each = ms2 / founders(m);
