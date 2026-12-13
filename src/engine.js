@@ -74,8 +74,9 @@ export const MAX_STEPS = 512;
 // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
 // late: return before the pipelines a new world can do without (LATE) are ready; until then coarse
 // steps are taken as fine ones and the watched cell's mind waits (the page; headless runs wait for all)
-// lean: false leaves lifeMain's lean kernels out of the page's second wave (the full ones run in their place): where
-// pipelines compile one at a time (Firefox), each is seconds of the GPU's queue held for a small saving a step
+// lean: false leaves lifeMain's lean kernels and the lean composite's ice and bubble forms out of the page's second
+// wave (the full ones run in their place): where pipelines compile one at a time (Firefox), each is seconds of the
+// GPU's queue held for a small saving a frame
 export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true } = {}) {
   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
@@ -751,7 +752,8 @@ class Engine {
     this.compParts = [{ ICE: 1 }, { HOT: 1 }].map((c) => ({ p: [null, null], bg: [null, null], part: c,
       desc: [compDesc({ LEAN: 1, ...c }), compDesc({ LEAN: 1, MICRO_SUSPENSION: 0, ...c })] }));
     const partSet = (q, i) => (p) => { if (!this._compHot) { q.p[i] = p; q.bg[i] = null; } };
-    if (late) for (const q of this.compParts) q.desc.forEach((desc, i) => this._later.push({ desc, compute: false, set: partSet(q, i) }));
+    // (left out with the lean kernels, createEngine's lean: the full composite draws in their place)
+    if (late && this._leanKernels !== false) for (const q of this.compParts) q.desc.forEach((desc, i) => this._later.push({ desc, compute: false, set: partSet(q, i) }));
     this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q) => q.desc.map((desc, i) =>
       d.createRenderPipelineAsync(desc).then(partSet(q, i))))).then(() => this._rebindLate()).catch(() => {});
     // the composite's smooth fields, drawn before it each frame (fsField: three targets at 1 / FIELD_STEP of the view
