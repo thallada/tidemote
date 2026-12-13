@@ -1547,8 +1547,18 @@ button.f-row:disabled { cursor: default; opacity: .55; }
 .nogpu.stopped .about { display: none; }
 .nogpu-act { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s2); }
 .nogpu-act button { padding: 8px 16px; min-height: 36px; font-size: 13px; }
-.nogpu-act button:first-child { color: var(--ink); border-color: var(--cyan); }
+.nogpu-act > button:first-child { color: var(--ink); border-color: var(--cyan); }
 .nogpu-act button:disabled { cursor: default; opacity: .7; }
+/* the error screen's feedback (main.js crashFeedback): a button, then a box for what happened under the actions */
+.crash-fb { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--s2); }
+.crash-fb > button { align-self: flex-start; }
+.crash-fb-form { display: flex; flex-direction: column; gap: var(--s1); }
+.crash-fb-form textarea { font: 400 13px/1.45 var(--sans); color: var(--ink); background: rgba(127, 214, 223, 0.05); border: 1px solid var(--line); border-radius: 0;
+  padding: 8px 10px; width: 100%; min-height: 84px; resize: vertical; user-select: text; -webkit-user-select: text; }
+.crash-fb-form :is(textarea, input)::placeholder { color: var(--ink-3); }
+.nogpu p.crash-fb-note, .nogpu p.crash-fb-status { font-size: 12.5px; color: var(--ink-3); }
+.nogpu p.crash-fb-status:empty { display: none; }
+.crash-fb-acts { display: flex; justify-content: flex-end; }
 .nogpu .about { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .nogpu h2 { margin: 0; font-size: 15px; font-weight: 400; letter-spacing: .06em; color: var(--ink); }
 .nogpu ul { margin: 0; padding-left: 1.2em; color: var(--ink-2); font-size: 14px; display: flex; flex-direction: column; gap: var(--s1); }
@@ -2134,7 +2144,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+f19cd51eb80c", environment: "production", line: 2132, debugId: "ee8bd874-0b38-4ccd-aa10-ffbdf8269f27" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+cf09845ea6cd", environment: "production", line: 2142, debugId: "57faf926-4f84-4f13-8490-d8d6658972cb" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -49710,14 +49720,15 @@ Reason: ${f2}`));
     api?.crumb({ category, message, data, level: "info" });
   }
   function reportFailure(id, detail, error, extra = {}) {
-    if (!api || deviceGone) return;
+    if (!api || deviceGone) return null;
     if (id === "err.device-lost") deviceGone = true;
     const tags = { failure: id }, more = { detail, ...extra };
     try {
       const e = error instanceof Error ? reportable(error) : reportable(String(detail).split("\n")[0], id);
-      api.capture(e, { level: "error", tags, extra: more, fingerprint: failFingerprint(id, error instanceof Error ? error.message || detail : detail) });
+      return api.capture(e, { level: "error", tags, extra: more, fingerprint: failFingerprint(id, error instanceof Error ? error.message || detail : detail) });
     } catch {
     }
+    return null;
   }
   function reportGpuError(error) {
     if (!api) return;
@@ -49732,7 +49743,7 @@ Reason: ${f2}`));
   var MAX_FEEDBACK = 5;
   var fed = 0;
   var canFeedback = !!(CFG && Mf);
-  async function sendFeedback({ kind, message, email = "", files = [], more = {} }) {
+  async function sendFeedback({ kind, message, email = "", files = [], more = {}, eventId = null }) {
     if (!canFeedback) return { ok: false, status: "unavailable" };
     if (fed >= MAX_FEEDBACK) return { ok: false, status: "limit" };
     const page = bareUrl(location.href);
@@ -49758,7 +49769,7 @@ Reason: ${f2}`));
       ...dist ? { store: dist } : {},
       ...gpu ? { "gpu.vendor": gpu.vendor_name || "unknown", "gpu.architecture": gpu.architecture || "unknown" } : {}
     };
-    const params = { message: `[${kind}] ${message}`, email: email || void 0, url: page, source: "menu" };
+    const params = { message: `[${kind}] ${message}`, email: email || void 0, url: page, source: kind === "crash" ? "error-screen" : "menu", associatedEventId: eventId || void 0 };
     const attachments = files.map((f2) => ({ filename: f2.filename, data: f2.data, contentType: f2.contentType || "application/json" }));
     if (automated()) {
       globalThis.__tidemoteFeedback = { params, tags, contexts, attachments: attachments.map((a) => ({ filename: a.filename, bytes: a.data.length })) };
@@ -49880,7 +49891,7 @@ Reason: ${f2}`));
   }
   var RELOAD = { label: tr("err.reload", "Reload the page"), run: () => location.reload() };
   function fail(title, detail, actions = [], report = null) {
-    if (report) reportFailure(report.id, detail, report.error, report.extra);
+    const eventId = report ? reportFailure(report.id, detail, report.error, report.extra) : null;
     $3("nogpu-title").textContent = title;
     $3("nogpu-detail").textContent = detail;
     const act = $3("nogpu-act");
@@ -49891,7 +49902,8 @@ Reason: ${f2}`));
       b2.onclick = () => run2(b2);
       return b2;
     }));
-    act.hidden = !actions.length;
+    if (report && canFeedback) act.append(crashFeedback(title, detail, report, eventId));
+    act.hidden = !act.childElementCount;
     $3("nogpu").classList.toggle("stopped", actions.length > 0);
     $3("nogpu").hidden = false;
     if (actions.length) {
@@ -49903,6 +49915,60 @@ Reason: ${f2}`));
     stopLoader();
     $3("spec").hidden = true;
     $3("lab").hidden = true;
+  }
+  function crashFeedback(title, detail, report, eventId) {
+    const wrap2 = document.createElement("div");
+    wrap2.className = "crash-fb";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = tr("feedback.crash.open", "Send feedback");
+    const form = document.createElement("div");
+    form.className = "crash-fb-form";
+    form.hidden = true;
+    form.innerHTML = `<label class="fb-field"><span class="lbl">${tr("feedback.crash.message", "What were you doing when this happened?")}</span><textarea id="crash-fb-text" rows="4" maxlength="4000" spellcheck="true" placeholder="${esc2(tr("feedback.crash.message.ph", "For example: I had just loaded a saved world and zoomed in."))}"></textarea></label><label class="fb-field"><span class="lbl">${tr("feedback.email", "Email (optional)")}</span><input type="text" id="crash-fb-email" inputmode="email" autocomplete="email" maxlength="200" spellcheck="false" placeholder="${esc2(tr("feedback.email.ph", "Only if you would like a reply"))}"></label><p class="crash-fb-note">${tr("feedback.crash.note", "{app, select, desktop {Sent privately to the developer via Sentry with this error, your system, and graphics card.} other {Sent privately to the developer via Sentry with this error, your browser, and graphics card.}}", { app: globalThis.tidemoteDesktop ? "desktop" : "web" })}</p><p class="crash-fb-status" role="status"></p><div class="crash-fb-acts"><button type="button" class="crash-fb-send" disabled>${tr("feedback.send", "Send")}</button></div>`;
+    const text2 = form.querySelector("textarea"), email = form.querySelector("input"), send = form.querySelector(".crash-fb-send"), status = form.querySelector(".crash-fb-status");
+    open.onclick = () => {
+      open.hidden = true;
+      form.hidden = false;
+      text2.focus();
+    };
+    text2.addEventListener("input", () => {
+      send.disabled = !text2.value.trim();
+    });
+    send.onclick = async () => {
+      const message = text2.value.trim();
+      if (!message) return;
+      send.disabled = text2.disabled = email.disabled = true;
+      send.textContent = tr("feedback.sending", "Sending");
+      const e = report.error;
+      const failure = {
+        id: report.id,
+        title,
+        detail: scrubText(String(detail ?? "")).slice(0, 2e3),
+        event: eventId || void 0,
+        name: e?.name,
+        message: e?.message != null ? scrubText(String(e.message)).slice(0, 2e3) : e != null && !(e instanceof Error) ? scrubText(String(e)).slice(0, 2e3) : void 0
+      };
+      const stack2 = e?.stack ? scrubText(String(e.stack)) : "";
+      const files = stack2 ? [{ filename: "error.txt", data: `${failure.name || "Error"}: ${failure.message || ""}
+${stack2}`, contentType: "text/plain" }] : [];
+      let r;
+      try {
+        r = await sendFeedback({ kind: "crash", message, email: email.value.trim(), files, more: { failure: { ...failure, stack: stack2.slice(0, 4e3) || void 0 } }, eventId });
+      } catch (err) {
+        r = { ok: false, status: String(err?.message || err) };
+      }
+      if (r.ok) {
+        status.textContent = tr("feedback.crash.sent", "Feedback sent. Thank you!");
+        form.querySelector(".crash-fb-acts").hidden = true;
+        return;
+      }
+      status.textContent = tr("feedback.failed", "Could not send your feedback ({status}). {blocked, select, web {Check your connection and try again. Try disabling ad blockers or privacy extensions as some may block requests to Sentry.} desktop {Check your connection and try again. A firewall or network filter may be blocking requests to Sentry.} other {Please try again later.}}", { status: String(r.status), blocked: r.status !== "network" ? "no" : globalThis.tidemoteDesktop ? "desktop" : "web" });
+      send.textContent = tr("feedback.send", "Send");
+      send.disabled = text2.disabled = email.disabled = false;
+    };
+    wrap2.append(open, form);
+    return wrap2;
   }
   var bootTimes = {};
   async function freshShaders() {

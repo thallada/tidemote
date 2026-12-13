@@ -92,16 +92,18 @@ export function crumb(category, message, data) {
   api?.crumb({ category, message, data, level: 'info' });
 }
 /** The error screen (main.js fail): what failed (id: its message's id), the words shown (detail, maybe the
- *  browser's own), and the error behind it where there was one. */
+ *  browser's own), and the error behind it where there was one. Returns the report's event id (null: none sent). */
 export function reportFailure(id, detail, error, extra = {}) {
-  if (!api || deviceGone) return;
+  if (!api || deviceGone) return null;
   if (id === 'err.device-lost') deviceGone = true;
   const tags = { failure: id }, more = { detail, ...extra };
   try {
     // (a failure without an error is captured as one named by its id, so the issue reads `err.device-lost: ...`)
     const e = error instanceof Error ? reportable(error) : reportable(String(detail).split('\n')[0], id);
-    api.capture(e, { level: 'error', tags, extra: more, fingerprint: failFingerprint(id, error instanceof Error ? (error.message || detail) : detail) });
+    // (its event's id: feedback on the failure names it, so Sentry shows them together)
+    return api.capture(e, { level: 'error', tags, extra: more, fingerprint: failFingerprint(id, error instanceof Error ? (error.message || detail) : detail) });
   } catch { /* never let a report break the page */ }
+  return null;
 }
 /** A GPU error nothing caught (the device's uncapturederror: validation, out of memory, internal), once a message. */
 export function reportGpuError(error) {
@@ -119,10 +121,11 @@ const MAX_FEEDBACK = 5;
 let fed = 0;
 /** Whether this build can send feedback (and so shows the menu's row). */
 export const canFeedback = !!(CFG && sendFeedbackNow);
-/** Sends feedback: kind (bug, performance, idea, other), message, email (optional, for a reply), files
- *  ([{ filename, data, contentType }]), more (contexts to add: { name: {...} }). Resolves to { ok, id, status }.
+/** Sends feedback: kind (bug, performance, idea, other; crash from the error screen), message, email (optional, for a reply), files
+ *  ([{ filename, data, contentType }]), more (contexts to add: { name: {...} }), eventId (an error report's, to link
+ *  them). Resolves to { ok, id, status }.
  *  In an automated browser nothing is sent: the report is kept as globalThis.__tidemoteFeedback for a check to read. */
-export async function sendFeedback({ kind, message, email = '', files = [], more = {} }) {
+export async function sendFeedback({ kind, message, email = '', files = [], more = {}, eventId = null }) {
   if (!canFeedback) return { ok: false, status: 'unavailable' };
   if (fed >= MAX_FEEDBACK) return { ok: false, status: 'limit' };
   const page = bareUrl(location.href);
@@ -138,7 +141,8 @@ export async function sendFeedback({ kind, message, email = '', files = [], more
   const tags = { 'feedback.kind': kind, app: desk ? 'desktop' : 'web', locale: LOCALE, reports: reporting() ? 'on' : 'off',
     ...(dist ? { store: dist } : {}), ...(gpu ? { 'gpu.vendor': gpu.vendor_name || 'unknown', 'gpu.architecture': gpu.architecture || 'unknown' } : {}) };
   // (Sentry's feedback list shows the message alone: its kind leads it)
-  const params = { message: `[${kind}] ${message}`, email: email || undefined, url: page, source: 'menu' };
+  // (feedback on a failure names its error report's event: Sentry links the two)
+  const params = { message: `[${kind}] ${message}`, email: email || undefined, url: page, source: kind === 'crash' ? 'error-screen' : 'menu', associatedEventId: eventId || undefined };
   const attachments = files.map((f) => ({ filename: f.filename, data: f.data, contentType: f.contentType || 'application/json' }));
   if (automated()) {
     globalThis.__tidemoteFeedback = { params, tags, contexts, attachments: attachments.map((a) => ({ filename: a.filename, bytes: a.data.length })) };

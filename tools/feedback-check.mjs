@@ -79,4 +79,25 @@ const send = await T(() => {
 });
 check('Send shows without scrolling at a phone\'s size', send.inPanel && send.onTop, JSON.stringify(send));
 await shot('feedback-phone');
+
+// a frame that throws: the error screen offers feedback, which carries the error and its stack and names the error
+// report's event (none here: an automated browser starts no error reports)
+await page.setViewportSize({ width: 1366, height: 768 });
+await page.keyboard.press('Escape');
+await T(() => { const e = __tidemote.eng, f = e.frame; e.frame = function () { e.frame = f; throw new Error('feedback-check: a frame broken on purpose'); }; });
+await page.waitForSelector('#nogpu:not([hidden])', { timeout: 10000 });
+const open = page.locator('#nogpu .crash-fb > button');
+check('the error screen offers feedback', await open.isVisible());
+await open.click();
+check('its box focused', await T(() => document.activeElement?.id === 'crash-fb-text'));
+await page.keyboard.type('I was zooming in.');
+await shot('crash-feedback');
+await T(() => { delete globalThis.__tidemoteFeedback; });
+await page.locator('#nogpu .crash-fb-send').click();
+await page.waitForFunction(() => globalThis.__tidemoteFeedback, null, { polling: 200, timeout: 10000 }).catch(() => {});
+const c = await T(() => globalThis.__tidemoteFeedback);
+check('a crash report is made', c?.params.message === '[crash] I was zooming in.' && c.tags['feedback.kind'] === 'crash', JSON.stringify(c?.params));
+check('it carries the failure', c?.contexts.failure?.id === 'err.stopped' && /broken on purpose/.test(c.contexts.failure.message) && /feedbackcheck|feedback-check|frame/.test(c.contexts.failure.stack || ''), JSON.stringify(c?.contexts.failure)?.slice(0, 300));
+check('the stack attached', c?.attachments.some((a) => a.filename === 'error.txt' && a.bytes > 50), JSON.stringify(c?.attachments));
+check('it says it was sent', /Thank you/.test(await page.textContent('#nogpu .crash-fb-status')));
 await done();
