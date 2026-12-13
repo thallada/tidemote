@@ -47,6 +47,8 @@ Plans, brainstorms and studies whose content is no longer current are in [archiv
 - [performance.md](performance.md): how the page keeps its frame rate, and how to measure it on desktops, Macs and
   phones.
 - [fast-forward.md](fast-forward.md): coarse steps that keep the ecology at fast speeds.
+- [m1-zoomed-perf-2026-12-13.md](m1-zoomed-perf-2026-12-13.md): open study and handoff: the M1 below 60 fps zoomed
+  in, a regression in drawing cells from 2026-11-29, measured and bisected, and the fixes proposed.
 
 ## Working on it
 

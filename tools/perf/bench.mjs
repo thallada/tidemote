@@ -65,6 +65,7 @@ const { values: v } = parseArgs({ options: {
   width: { type: 'string', default: '2560' }, height: { type: 'string', default: '1440' },
   chrome: { type: 'string' }, // (else Windows Chrome, or macOS's: tools/lib/browser.mjs)
   dist: { type: 'string', default: 'dist' }, electron: { type: 'string' }, quantized: { type: 'boolean' }, keep: { type: 'boolean' }, linux: { type: 'boolean' }, android: { type: 'boolean' }, dpr: { type: 'string', default: '1' },
+  uncapped: { type: 'boolean' }, labels: { type: 'boolean' },
 } });
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const plan = JSON.parse(fs.readFileSync(v.plan, 'utf8'));
@@ -115,7 +116,12 @@ const W = +v.width, H = +v.height;
 const userDir = fs.mkdtempSync(path.join(process.env.TEMP || process.env.TMPDIR || '/tmp', 'tidemote-perf-'));
 const args = [`--window-size=${W},${H}`, '--window-position=0,0', ...(v.quantized ? [] : ['--enable-webgpu-developer-features']), '--autoplay-policy=no-user-gesture-required',
   // (silent: a run's soundtrack still plays through the audio thread, unheard)
-  '--mute-audio', ...UNTHROTTLED, '--no-first-run', '--no-default-browser-check',
+  '--mute-audio', ...UNTHROTTLED,
+  // --uncapped: no vsync and no frame-rate limit, so the GPU never idles and an Apple GPU's clock holds steady (compare
+  // builds this way, with fps 0 and adapt 'off')
+  ...(v.uncapped ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
+  // --labels: WebGPU's labels on Metal's encoders, for Instruments (xctrace's Metal System Trace)
+  ...(v.labels ? ['--enable-dawn-features=use_user_defined_labels_in_backend'] : []), '--no-first-run', '--no-default-browser-check',
   // --dpr 2 on a shown Chrome: device pixels per CSS pixel as a Retina screen's (the window's size is then in CSS pixels)
   ...(+v.dpr !== 1 && !v.linux && !v.android && !v.electron ? [`--force-device-scale-factor=${v.dpr}`] : [])];
 let ctx = null, desk = null;
