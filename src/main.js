@@ -318,8 +318,12 @@ async function freshShaders() {
   try {
     if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || typeof __TIDEMOTE_SHADERS__ === 'undefined') return;
     if (localStorage.getItem(key) === __TIDEMOTE_SHADERS__) return;
-    const res = await Promise.race([fetch('fresh-shaders.txt', { cache: 'no-store' }), new Promise((r) => setTimeout(r, 2000))]);
-    if (res) localStorage.setItem(key, __TIDEMOTE_SHADERS__); // asked (a server without the file: nothing to clear)
+    // (the answer comes once the browser has cleared its cache, which on a phone takes seconds (8 s on a Pixel 11 Pro):
+    // the shaders' version is kept whenever it comes, so the next visit does not clear again, while boot waits 2 s at most)
+    const asked = fetch('fresh-shaders.txt', { cache: 'no-store' })
+      .then(() => { try { localStorage.setItem(key, __TIDEMOTE_SHADERS__); } catch { /* storage unavailable */ } }) // asked (a server without the file: nothing to clear)
+      .catch(() => {});
+    await Promise.race([asked, new Promise((r) => setTimeout(r, 2000))]);
   } catch { /* storage or network unavailable: compile as usual */ }
 }
 async function boot(tries = 4) {
