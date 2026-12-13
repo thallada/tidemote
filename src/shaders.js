@@ -10015,7 +10015,10 @@ fn jellyNearest(x: vec2f, u: vec2f, v: vec2f) -> vec2f {
 // full view's rim would have drawn is drawn once.
 @vertex fn vsJellyTile(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {
   let cols = view.jellyCols;
-  let dims = textureDimensions(jellyField);
+  // the field's size as Engine._jellyField makes it (a step of 4 pixels, 8 from close up), not textureDimensions: a
+  // texture the vertex stage only measures and the fragment stage samples is two kinds of binding to wgpu's derived
+  // layout, and Firefox refused the pipeline (2026-12)
+  let dims = vec2u(ceil(view.res / select(4.0, 8.0, view.ppu >= 400.0)));
   let rows = (dims.y + JELLY_TILE - 1u) / JELLY_TILE;
   let t = vec2u(ii % cols, ii / cols);
   var hit = false;
