@@ -74,10 +74,13 @@ export const MAX_STEPS = 512;
 // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
 // late: return before the pipelines a new world can do without (LATE) are ready; until then coarse
 // steps are taken as fine ones and the watched cell's mind waits (the page; headless runs wait for all)
-export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false } = {}) {
+// lean: false leaves lifeMain's lean kernels out of the page's second wave (the full ones run in their place): where
+// pipelines compile one at a time (Firefox), each is seconds of the GPU's queue held for a small saving a step
+export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true } = {}) {
   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
   const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
+  e._leanKernels = lean;
   await e._initShaders(onProgress);
   const errs = await e.compileErrors();
   if (errs.length) throw new Error('Shader compile failed:\n' + errs.join('\n'));
@@ -654,7 +657,7 @@ class Engine {
     // (in LATE's order: the coarse steps a fast speed waits on before the watched cell's mind)
     const order = [...LATE];
     lateFull.sort((a, b) => order.indexOf(a.desc.label) - order.indexOf(b.desc.label));
-    this._later.push(...lateFull, ...lateLean);
+    this._later.push(...lateFull, ...(this._leanKernels === false ? [] : lateLean));
     this.cpPick = { pipe: cp(this.pickModule, 'pickMain'), bg: null };
     this.cpTrackNear = cp(this.pickModule, 'trackNear');
     this.cpTrackArgs = cp(this.pickModule, 'trackArgs');

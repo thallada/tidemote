@@ -2144,7 +2144,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+8c9c94e290b4", environment: "production", line: 2142, debugId: "ca4415ab-3f5a-4a48-b94a-e570ad2fbe6b" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1dcb173fc296", environment: "production", line: 2142, debugId: "6776dbf3-f3ac-4e39-a49f-63d60c1f0dbb" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23451,10 +23451,11 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var SHAPE_CAP = 16;
   var FIELD_STEP = 2;
   var MAX_STEPS = 512;
-  async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false } = {}) {
+  async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true } = {}) {
     const unknown = Object.keys(K3).filter((k2) => !(k2 in DEFAULT_K));
     if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(", ")} (see DEFAULT_K in shaders.js)`);
     const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K3 }, !!late);
+    e._leanKernels = lean;
     await e._initShaders(onProgress);
     const errs = await e.compileErrors();
     if (errs.length) throw new Error("Shader compile failed:\n" + errs.join("\n"));
@@ -23943,7 +23944,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       }
       const order = [...LATE];
       lateFull.sort((a, b3) => order.indexOf(a.desc.label) - order.indexOf(b3.desc.label));
-      this._later.push(...lateFull, ...lateLean);
+      this._later.push(...lateFull, ...this._leanKernels === false ? [] : lateLean);
       this.cpPick = { pipe: cp(this.pickModule, "pickMain"), bg: null };
       this.cpTrackNear = cp(this.pickModule, "trackNear");
       this.cpTrackArgs = cp(this.pickModule, "trackArgs");
@@ -49823,6 +49824,7 @@ Reason: ${f2}`));
   var octx = overlay.getContext("2d");
   var isCoarse = matchMedia("(pointer: coarse)").matches;
   var touchOnly = !matchMedia("(any-hover: hover)").matches;
+  var serialCompile = /Firefox\//.test(navigator.userAgent);
   var throttles = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || isCoarse && !matchMedia("(any-pointer: fine)").matches);
   var HELD = {
     // i18n: Settings → Performance, under Adaptation: one thing held back for speed (listed joined by " · "): the water's waves worked out not at all ({level} 0), a quarter (1) or half (2) as often
@@ -50004,9 +50006,9 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "5dc662f1c99cefa3") return;
+      if (localStorage.getItem(key) === "a4a1445ec8cbe272") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "5dc662f1c99cefa3");
+      if (res) localStorage.setItem(key, "a4a1445ec8cbe272");
     } catch {
     }
   }
@@ -50080,7 +50082,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       bar.style.width = `${Math.round(f2 * 50)}%`;
     };
     try {
-      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual" }), lostWhile]);
+      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual", lean: !serialCompile }), lostWhile]);
     } catch (e) {
       const msg = String(e.message || e);
       if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -50358,8 +50360,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     } catch {
     }
     const kickLate = () => eng.startLate();
-    setTimeout(kickLate, 50);
-    requestAnimationFrame(kickLate);
+    if (!serialCompile) {
+      setTimeout(kickLate, 50);
+      requestAnimationFrame(kickLate);
+    }
     addEventListener("resize", () => {
       fit3();
       if (lab) drawWorldChart();
@@ -57984,6 +57988,7 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
       updateHud(performance.now() + 1e3);
       const was = state.paused;
       state.paused = true;
+      eng.startLate();
       await awaitLate();
       state.paused = was;
       bootTimes.ready = Math.round(performance.now());
