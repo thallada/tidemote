@@ -395,11 +395,16 @@ async function boot(tries = 4) {
       return boot(tries - 1);
     }
     // (the device lost on every try: the GPU's driver gave up while compiling, again and again, most often an older
-    // phone's; no fault in the shaders, and nothing a reload changes)
+    // phone's; nothing a reload changes. In Firefox it is its GPU process crashing ("WebGPUChild destroyed"; on Windows
+    // its shader compiler, DXC, bug 1988353), where Chrome or Edge compile the same shaders)
     if (/^device lost while compiling/.test(msg)) {
+      const why = msg.replace(/^device lost while compiling: /, '');
       fail(tr('err.gpu-gave-up', 'The GPU stopped while preparing the simulation'),
-        // i18n: {why} is the browser's own words (English), such as "Device was destroyed."
-        tr('err.gpu-gave-up.detail', 'Your graphics driver stopped each time the simulation was being prepared, which can happen on older phones and graphics drivers. Updating the system and the browser may help; otherwise try another device. ({why})', { why: msg.replace(/^device lost while compiling: /, '') }),
+        serialCompile
+          // i18n: {why} is the browser's own words (English), such as "WebGPUChild destroyed"
+          ? tr('err.gpu-gave-up.firefox', 'Firefox\'s graphics process stopped each time the simulation was being prepared. Firefox\'s WebGPU is still new and fails on some machines; Chrome or Edge on this computer should run it. Updating Firefox and the graphics driver may also help. ({why})', { why })
+          // i18n: {why} is the browser's own words (English), such as "Device was destroyed."
+          : tr('err.gpu-gave-up.detail', 'Your graphics driver stopped each time the simulation was being prepared, which can happen on older phones and graphics drivers. Updating the system and the browser may help; otherwise try another device. ({why})', { why }),
         [RELOAD], { id: 'err.gpu-gave-up', error: e, extra: { format, K } });
       return;
     }
