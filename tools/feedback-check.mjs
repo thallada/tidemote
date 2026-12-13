@@ -71,5 +71,12 @@ const fit = await T(() => {
   return { inView: p.top >= 0 && p.bottom <= innerHeight && p.left >= 0 && p.right <= innerWidth, over };
 });
 check('fits a phone', fit.inView && !fit.over, JSON.stringify(fit));
+// Send within the panel's view without scrolling, over nothing (the dock below the panel, a flash)
+const send = await T(() => {
+  const b = document.querySelector('#gmenu [data-o="fb-send"]').getBoundingClientRect(), sc = document.getElementById('gm-body').getBoundingClientRect();
+  const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+  return { inPanel: b.top >= sc.top && b.bottom <= sc.bottom + 1, onTop: !!top?.closest('[data-o="fb-send"]') };
+});
+check('Send shows without scrolling at a phone\'s size', send.inPanel && send.onTop, JSON.stringify(send));
 await shot('feedback-phone');
 await done();
