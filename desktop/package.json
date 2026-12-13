@@ -1,10 +1,10 @@
 {
   "name": "tidemote-desktop",
   "productName": "Tidemote",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
-  "description": "Tidemote as a desktop app: the built page in Electron, for Steam",
+  "description": "A sealed GPU ecosystem: particle life, evolution and ecology on WebGPU. Built for desktop in Electron, for Steam and Itch.io",
   "license": "GPL-3.0-or-later",
   "author": "Tyler Hallada",
   "main": "main.js",
