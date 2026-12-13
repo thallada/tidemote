@@ -4,6 +4,8 @@ The page can send error reports to [Sentry](https://sentry.io): uncaught errors 
 
 They are optional and on by default: **Settings → Performance → Error reports** and the opening screen's **Send error reports** checkbox hold the same choice, kept in `localStorage` as `tidemote.reports` (apart from the view's preferences, so a new preferences version never turns them back on). Off, the client never starts, or closes at once. Automated browsers (`navigator.webdriver`: the headless tools and checks) never report, and a page on localhost or opened from a file reports as `development`.
 
+Errors that are not the page's are dropped before sending (`foreignEvent` in `src/telemetry.js`): a stack through an extension's address or `about:`, as when an extension that lists a page's functions copies the inline script into a blank frame and runs it there, where the page's elements are missing (`overlay.getContext` of null).
+
 Reports on the web carry `dist` `web`. The desktop app's page reports the same way (tags `app: desktop`,
 `process: renderer`), and its main process reports what the page cannot: its own uncaught errors and native
 crashes with their minidumps (`desktop/errors.js`, `@sentry/electron`; the pure rules in `desktop/reporting.js`,

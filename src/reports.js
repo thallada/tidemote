@@ -7,7 +7,7 @@
 // told to its main process (desktop/errors.js), which reports its own errors and native crashes (a renderer or GPU
 // process gone) by it from its next launch's first moment, and which says what both share (the storefront).
 import { createClient, sendFeedback as sendFeedbackNow } from './sentry-client.js';
-import { reportsOn, keepReports, scrubEvent, scrubBreadcrumb, bareUrl, failFingerprint, createLimiter, gpuContext, automated, reportable } from './telemetry.js';
+import { reportsOn, keepReports, scrubEvent, scrubBreadcrumb, bareUrl, failFingerprint, createLimiter, gpuContext, automated, reportable, foreignEvent } from './telemetry.js';
 import { LOCALE } from './i18n.js';
 
 /* global __TIDEMOTE_SENTRY__ */
@@ -52,6 +52,8 @@ export function startReports() {
     api = createClient({
       dsn: CFG.dsn, release: CFG.release || undefined, environment: local ? 'development' : CFG.environment,
       beforeSend(event) {
+        // (an extension's error, or the page's script it ran again in a frame of its own: not the game's)
+        if (foreignEvent(event)) return null;
         if (!reporting() || (deviceGone && event.tags?.failure !== 'err.device-lost') || ++sent > MAX_EVENTS) return null;
         scrubEvent(event, { page: page(), line: CFG.line, debugId: CFG.debugId });
         // where this copy came from, as the desktop shell's own reports say it: `web`, or the shell's storefront

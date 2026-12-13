@@ -38,6 +38,17 @@ export function scrubBreadcrumb(b) {
   return b;
 }
 
+// An error from code that is not the page's: a browser extension's own scripts, or the page's script run again by one
+// in a blank frame of its own (one that lists a page's functions copies its inline scripts into about:blank and runs
+// them there, where the page's elements are missing: `overlay.getContext` of null), its stack through about: or the
+// extension's address. The visitor's page ran untouched; such a report says nothing of the game.
+const FOREIGN = /^(about:|chrome-extension:|moz-extension:|safari-(web-)?extension:|webkit-masked-url:)/;
+/** Whether an event's error came from outside the page (an extension; above): such events are not sent. */
+export function foreignEvent(event) {
+  const frames = [...(event?.exception?.values ?? []), ...(event?.threads?.values ?? [])].flatMap((v) => v?.stacktrace?.frames ?? []);
+  return frames.some((f) => FOREIGN.test(String(f?.filename ?? f?.abs_path ?? '')));
+}
+
 /** An event made safe to send, in place: no user, cookies or query; addresses bare; the page's frames on the bundle
  *  (page: the page's bare address; line: its script's first line; debugId: the bundle's, build.mjs). */
 export function scrubEvent(event, { page, line = 1, debugId = '' } = {}) {
