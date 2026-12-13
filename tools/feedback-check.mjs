@@ -22,6 +22,8 @@ check('its page opens, the message box focused', await T(() => document.getEleme
 check('Send waits for words', await q('[data-o="fb-send"]').isDisabled());
 await q('[data-o="fb-kind"][data-v="performance"]').click();
 check('a kind is chosen', await q('[data-o="fb-kind"][data-v="performance"]').getAttribute('aria-pressed') === 'true');
+// (a chip pressed keeps focus, as every menu control does: the box clicked, as a visitor would)
+await q('#fb-text').click();
 await page.keyboard.type('Frames stutter when I zoom in.');
 check('typing keeps focus in the box', await T(() => document.activeElement?.id === 'fb-text'));
 check('Send follows the words', !(await q('[data-o="fb-send"]').isDisabled()));
@@ -46,9 +48,16 @@ if (r) {
 await page.waitForFunction(() => document.getElementById('gmenu').dataset.page === 'root', null, { timeout: 5000 }).catch(() => {});
 check('back on the menu, on its row', await T(() => document.getElementById('gmenu').dataset.page === 'root' && document.activeElement?.dataset.g === 'feedback'));
 
-// at a phone's size, the page fits
+// at a phone's size, the page fits (the Lab, open at a laptop's size, would cover the whole screen there: folded
+// first, with the menu closed so K reaches it)
+await page.keyboard.press('Escape');
+if (await T(() => document.body.classList.contains('lab-open'))) await page.keyboard.press('k');
+check('the Lab folded', !(await T(() => document.body.classList.contains('lab-open'))));
 await page.setViewportSize({ width: 360, height: 640 });
+await page.keyboard.press('Escape');
+await page.waitForSelector('#gmenu:not([hidden])', { timeout: 5000 });
 await row.click();
+check('its page opens at a phone\'s size', await T(() => document.getElementById('gmenu').dataset.page === 'feedback'));
 await page.waitForTimeout(300);
 const fit = await T(() => {
   const p = document.getElementById('gmenu').getBoundingClientRect();
