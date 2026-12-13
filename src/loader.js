@@ -90,7 +90,12 @@ export function startLoader(canvas) {
   const strings = loaderStrings();
   const pace = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
 
-  if (typeof __TIDEMOTE_LOADER_WORKER__ === 'string' && typeof Worker !== 'undefined' && typeof canvas.transferControlToOffscreen === 'function') {
+  // Not on Android, where the page's own thread draws it: there Chrome 158 (and Brave) cannot make the shared image a
+  // worker's canvas draws into ("Could not find SharedImageBackingFactory", CanvasResourceRasterGmbMappable), the canvas
+  // stays white, and the page's WebGPU goes with it: each device is destroyed as soon as it is made ("A valid external
+  // Instance reference no longer exists"), so the game never starts (Pixel 11 Pro, 2026-12-13).
+  const android = /Android/.test(navigator.userAgent);
+  if (!android && typeof __TIDEMOTE_LOADER_WORKER__ === 'string' && typeof Worker !== 'undefined' && typeof canvas.transferControlToOffscreen === 'function') {
     let worker = null, url = null;
     try {
       url = URL.createObjectURL(new Blob([__TIDEMOTE_LOADER_WORKER__], { type: 'text/javascript' }));
