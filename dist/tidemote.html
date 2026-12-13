@@ -2144,7 +2144,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+cf09845ea6cd", environment: "production", line: 2142, debugId: "57faf926-4f84-4f13-8490-d8d6658972cb" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+403d110b56b3", environment: "production", line: 2142, debugId: "6c86e4de-a35c-4acf-ac8b-84c1f6c57a2b" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -2242,10 +2242,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var clampPeak = (p2) => Math.min(PEAK.max, Math.max(PEAK.min, Number(p2) || PEAK.def));
   function displayCaps(device, onChange) {
     const hdrQ = matchMedia("(dynamic-range: high)"), p3Q = matchMedia("(color-gamut: p3)");
-    const ctx = document.createElement("canvas").getContext("webgpu");
-    ctx.configure({ device, format: "rgba16float", toneMapping: { mode: "extended" } });
-    const caps = { toneMapping: ctx.getConfiguration?.()?.toneMapping?.mode === "extended", hdrScreen: hdrQ.matches, p3Screen: p3Q.matches };
-    ctx.unconfigure();
+    const caps = { ...canvasCaps(device), hdrScreen: hdrQ.matches, p3Screen: p3Q.matches };
     hdrQ.addEventListener("change", (e) => {
       caps.hdrScreen = e.matches;
       onChange(caps);
@@ -2256,10 +2253,36 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
     });
     return caps;
   }
+  function canvasCaps(device) {
+    const ctx = document.createElement("canvas").getContext("webgpu");
+    const tries = (cfg, check) => {
+      device.pushErrorScope("validation");
+      let ok = false;
+      try {
+        ctx.configure({ device, ...cfg });
+        ok = check();
+      } catch {
+        ok = false;
+      }
+      try {
+        ctx.unconfigure();
+      } catch {
+      }
+      device.popErrorScope().then((e) => {
+        if (e) console.info("[tidemote] canvas probe refused:", e.message);
+      }, () => {
+      });
+      return ok;
+    };
+    return {
+      toneMapping: tries({ format: "rgba16float", toneMapping: { mode: "extended" } }, () => ctx.getConfiguration?.()?.toneMapping?.mode === "extended"),
+      p3Canvas: tries({ format: navigator.gpu.getPreferredCanvasFormat(), colorSpace: "display-p3" }, () => true)
+    };
+  }
   function displayPlan({ hdr = true, peak = PEAK.def, wide = WIDE_DEF } = {}, caps = {}, { filming = false, format = "bgra8unorm", preferred = "bgra8unorm" } = {}) {
     const hdrOn = !!(hdr && caps.toneMapping && caps.hdrScreen);
     const amount = WIDE[wide] ?? 0;
-    const p3 = !!(amount > 0 && (caps.p3Screen || hdrOn));
+    const p3 = !!(amount > 0 && caps.p3Canvas !== false && (caps.p3Screen || hdrOn));
     return {
       hdr: hdrOn,
       p3,

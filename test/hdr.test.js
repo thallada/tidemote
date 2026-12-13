@@ -67,3 +67,13 @@ test('half floats read back as an HDR canvas holds them', () => {
   assert.equal(halfToFloat(0x7c00), Infinity);
   assert.deepEqual([...halfsToRGBA8(Uint16Array.of(0x0000, 0x3800, 0x3c00, 0x4000, 0xbc00))], [0, 128, 255, 255, 0]);
 });
+
+test('a browser that refuses a float canvas or display-p3 (Firefox) stays SDR in its preferred 8-bit format', () => {
+  const caps = { toneMapping: false, p3Canvas: false, hdrScreen: true, p3Screen: true };
+  const p = displayPlan({ hdr: true, wide: 3 }, caps, { preferred: 'bgra8unorm', format: 'bgra8unorm' });
+  assert.equal(p.hdr, false);
+  assert.equal(p.format, 'bgra8unorm');
+  assert.equal(p.p3, false);
+  assert.equal(p.config.colorSpace, 'srgb');
+  assert.equal(p.display.peak, 1);
+});

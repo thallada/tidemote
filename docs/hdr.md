@@ -119,8 +119,10 @@ Highlights starts at 2×. No web API tells a display's headroom, nor its brightn
   dimming ratio).
 - **Linux** (and the Steam Deck): Chromium's HDR there is experimental; `(dynamic-range: high)` is false and the page
   stays SDR. Wide color follows `(color-gamut: p3)`.
-- Safari and Firefox: the page uses HDR only where the browser reports it takes `toneMapping` (`displayCaps` configures
-  a canvas and reads `getConfiguration()` back).
+- Safari and Firefox: the page uses HDR only where the browser reports it takes `toneMapping` (`canvasCaps` configures
+  a canvas and reads `getConfiguration()` back). Firefox throws on any `rgba16float` canvas
+  ([bug 1834395](https://bugzilla.mozilla.org/show_bug.cgi?id=1834395)): the probe catches it, and the page runs SDR in
+  the preferred 8-bit format. `display-p3` is probed the same way; refused, wide color stays off.
 
 ## Tools
 
