@@ -3538,8 +3538,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         + withRow('window', tr('feedback.window', 'Include a screenshot of the window'), 'fbwindow')
         // (a world too large to send whole: said, not offered)
         + (eng.count > FB_WORLD_MAX ? `<div class="opt"><span class="lbl">${term('fbworld', tr('feedback.world', 'Include this world'))}</span><span class="note">${tr('feedback.world-large', 'Too large to send')}</span></div>` : withRow('world', tr('feedback.world', 'Include this world'), 'fbworld'))
-        // i18n: the menu's Send feedback: what a report carries and where it goes
-        + `<p class="gm-note">${tr('feedback.note', 'Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced.')}</p>`
+        // i18n: the menu's Send feedback: what a report carries and where it goes; {app}: desktop in the desktop app, other in a browser
+        + `<p class="gm-note">${tr('feedback.note', '{app, select, desktop {Sent privately to the developer via Sentry, with your system, graphics card, and world settings so problems can be reproduced.} other {Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced.}}', { app: desk ? 'desktop' : 'web' })}</p>`
         + (fbError ? `<p class="gm-note fb-error" role="alert">${esc(fbError)}</p>` : '')
         + `<div class="gm-acts"><button type="button" class="btn hot-btn" data-o="fb-send" data-v="0"${fbBusy || !fbText.trim() ? ' disabled' : ''}>${sendL}</button></div>`);
     }
@@ -3616,9 +3616,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         return;
       }
       // i18n: the menu's Send feedback, when it could not be sent: too many from this page, or anything else ({status} what went
-      // wrong: network when the request never reached Sentry, as an ad blocker does ({blocked} yes), else Sentry's HTTP status)
+      // wrong: network when the request never reached Sentry, as an ad blocker does ({blocked} web or desktop, where it was
+      // sent from), else Sentry's HTTP status ({blocked} no))
       fbError = r.status === 'limit' ? tr('feedback.limit', 'You have sent several reports already. Reload the page to send more.')
-        : tr('feedback.failed', 'Could not send your feedback ({status}). {blocked, select, yes {Check your connection and try again. Try disabling ad blockers or privacy extensions as some may block requests to Sentry.} other {Please try again later.}}', { status: String(r.status), blocked: r.status === 'network' ? 'yes' : 'no' });
+        : tr('feedback.failed', 'Could not send your feedback ({status}). {blocked, select, web {Check your connection and try again. Try disabling ad blockers or privacy extensions as some may block requests to Sentry.} desktop {Check your connection and try again. A firewall or network filter may be blocking requests to Sentry.} other {Please try again later.}}', { status: String(r.status), blocked: r.status !== 'network' ? 'no' : desk ? 'desktop' : 'web' });
       render();
     }
     // the saves list's foot: where they are kept, and a file opened
