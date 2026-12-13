@@ -234,6 +234,7 @@
   "err.device-lost.detail": "{why} The running simulation was lost. Reload the page to start a new world.",
   "intro.compiling": "Compiling shaders",
   "err.gpu-gave-up": "The GPU stopped while preparing the simulation",
+  "err.gpu-gave-up.firefox": "Firefox's graphics process stopped each time the simulation was being prepared. Firefox's WebGPU is still new and fails on some machines; Chrome or Edge on this computer should run it. Updating Firefox and the graphics driver may also help. ({why})",
   "err.gpu-gave-up.detail": "Your graphics driver stopped each time the simulation was being prepared, which can happen on older phones and graphics drivers. Updating the system and the browser may help; otherwise try another device. ({why})",
   "err.compile": "The simulation failed to compile",
   "speed.fast": "Fast",
