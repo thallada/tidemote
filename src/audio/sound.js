@@ -100,6 +100,9 @@ export function createSound({ onChange = () => {}, onError = () => {}, onSang = 
     if (!st.tap) { st.tap = st.ctx.createMediaStreamDestination(); st.gain.connect(st.tap); }
     return st.tap.stream;
   }
+  // a resume or suspend the browser refused (iOS's "Failed to start the audio device" while another app or a call holds
+  // the audio): the world runs on silent, and the next tap or return to the page asks again
+  const quiet = (e) => console.warn('[tidemote] audio:', e?.message || e);
   const level = (v) => (v <= 0 ? 0 : Math.pow(v, 2)); // slider position -> gain (perceptual taper)
   const ramp = (to, sec) => { const g = st.gain.gain, t = st.ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(to, t + sec); };
 
@@ -116,7 +119,7 @@ export function createSound({ onChange = () => {}, onError = () => {}, onSang = 
         if (st.on) ramp(level(st.volume), 1.2);
       } else if (st.gain) {
         ramp(0, 0.4);
-        setTimeout(() => { if (!st.on && st.ctx) st.ctx.suspend(); }, 450);
+        setTimeout(() => { if (!st.on && st.ctx) st.ctx.suspend().catch(quiet); }, 450);
       }
     } catch (err) {
       // (a boot that failed is tried afresh the next time)
@@ -135,8 +138,8 @@ export function createSound({ onChange = () => {}, onError = () => {}, onSang = 
     if (on && st.mix.background) return; // (set to keep playing while the page is hidden)
     st.away = on;
     if (!st.ctx || !st.gain || !st.on) return;
-    if (on) { ramp(0, 0.5); setTimeout(() => { if (st.away) st.ctx.suspend(); }, 550); }
-    else st.ctx.resume().then(() => { if (st.on && !st.away) ramp(level(st.volume), 1.0); });
+    if (on) { ramp(0, 0.5); setTimeout(() => { if (st.away) st.ctx?.suspend().catch(quiet); }, 550); }
+    else st.ctx.resume().then(() => { if (st.on && !st.away) ramp(level(st.volume), 1.0); }, quiet);
   }
   // the viewer's mix (src/audio/mix.js; Settings → Audio): settings' choices, by index ({ water: 0, ... })
   function setMix(m) { st.mix = fullMix({ ...st.mix, ...m }); persist(); post(mixMessage(st.mix)); }
@@ -200,7 +203,7 @@ export function createSound({ onChange = () => {}, onError = () => {}, onSang = 
     // on, and the browser lets it play
     get playing() { return st.on && !!st.ctx && st.ctx.state === 'running'; },
     // resume from inside a click or key press, where autoplay is blocked
-    unlock: () => { if (st.on && st.ctx && !st.away) st.ctx.resume(); },
+    unlock: () => { if (st.on && st.ctx && !st.away) st.ctx.resume().catch(quiet); },
     away,
     toggle: () => setOn(!st.on), setOn, setVolume, setMix,
     get mix() { return { ...st.mix }; },
