@@ -1498,6 +1498,8 @@ button.f-row:disabled { cursor: default; opacity: .55; }
 .nogpu h1 { font-size: 26px; font-weight: 300; letter-spacing: .06em; }
 .nogpu p { margin: 0; color: var(--ink-2); font-size: 14px; white-space: pre-wrap; }
 .nogpu.stopped .about { display: none; }
+.nogpu p.full { max-height: 50vh; overflow: auto; font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.nogpu .nogpu-more { align-self: flex-start; min-height: 28px; padding: 4px 12px; font-size: 12.5px; color: var(--ink-2); }
 .nogpu-act { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s2); }
 .nogpu-act button { padding: 8px 16px; min-height: 36px; font-size: 13px; }
 .nogpu-act > button:first-child { color: var(--ink); border-color: var(--cyan); }
