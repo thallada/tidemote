@@ -2164,7 +2164,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+38853e342c22", environment: "production", line: 2162, debugId: "60d7484a-d37e-426e-902d-806864c75cc3" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+91690041b4b5", environment: "production", line: 2162, debugId: "94ae7111-54ff-4040-8f40-91f9d93192ee" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -50859,7 +50859,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const t0 = performance.now(), text2 = calText.textContent;
       (async () => {
         let mine = null;
-        while (L2.done < L2.total && !introHidden && !barFull && (mine === null || calText.textContent === mine)) {
+        while (L2.done < L2.total && !introHidden && (mine === null || calText.textContent === mine)) {
           calText.textContent = mine = tr("intro.compiling-n", "Compiling shaders · {done}/{total}", { done: L2.done, total: L2.total });
           await sleep(100);
         }
