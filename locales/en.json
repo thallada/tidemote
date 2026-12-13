@@ -233,6 +233,8 @@
   "err.device-lost.reset": "The driver reset the device.",
   "err.device-lost.detail": "{why} The running simulation was lost. Reload the page to start a new world.",
   "intro.compiling": "Compiling shaders",
+  "err.gpu-gave-up": "The GPU stopped while preparing the simulation",
+  "err.gpu-gave-up.detail": "Your graphics driver stopped each time the simulation was being prepared, which can happen on older phones and graphics drivers. Updating the system and the browser may help; otherwise try another device. ({why})",
   "err.compile": "The simulation failed to compile",
   "speed.fast": "Fast",
   "speed.max": "Max",
