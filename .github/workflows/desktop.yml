@@ -177,6 +177,8 @@ jobs:
           pattern: Tidemote-*
           path: artifacts
           merge-multiple: true
+          # the archives as they are: v8 unzips a .zip artifact otherwise, and the Windows and Mac zips went missing
+          skip-decompress: true
       - name: Unpack each OS into its depot's folder
         run: bash desktop/scripts/unpack-artifacts.sh artifacts content
       - name: Install steamcmd
@@ -250,6 +252,8 @@ jobs:
           pattern: Tidemote-*
           path: artifacts
           merge-multiple: true
+          # the archives as they are: v8 unzips a .zip artifact otherwise, and the Windows and Mac zips went missing
+          skip-decompress: true
       - run: bash desktop/scripts/unpack-artifacts.sh artifacts content
       - name: Install butler
         run: |
@@ -279,12 +283,16 @@ jobs:
           pattern: Tidemote-*
           path: artifacts
           merge-multiple: true
+          # the archives as they are: v8 unzips a .zip artifact otherwise, and the Windows and Mac zips went missing
+          skip-decompress: true
       # a draft, seen only by the repository's maintainers until published by hand
       - name: Draft a GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
+          n=$(find artifacts -type f -name 'Tidemote-*' | wc -l)
+          [ "$n" -eq 3 ] || { echo "::error::expected the three archives, found $n"; find artifacts; exit 1; }
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
             --title "Tidemote ${TAG#v}" $([ "${{ needs.version.outputs.prerelease }}" = true ] && echo --prerelease) \
             $(find artifacts -type f -name 'Tidemote-*')
