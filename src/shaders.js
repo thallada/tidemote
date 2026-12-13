@@ -5326,11 +5326,14 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       var d = parts[j].pos - center;
       d -= world * round(d / world);
       if (all(abs(d) <= vec2f(0.5 + NEAR_REACH))) {
-        let sz = select(
-          (0.2 * select(0.8 + 0.4 * renderHash(parts[j].id + 77u), 0.5, kind == FRAMBOID)) * 0.88 / 0.085,
-          genomes[kind].size * (1.0 - 0.12 * f32(roleOf(parts[j].info))),
-          kind >= FIRST_LIFE
-        );
+        var sz: f32;
+        if (kind >= FIRST_LIFE) {
+          sz = genomes[kind].size * (1.0 - 0.12 * f32(roleOf(parts[j].info)));
+        } else if (kind == FRAMBOID) {
+          sz = (0.2 * 0.5) * 0.88 / 0.085;
+        } else {
+          sz = (0.2 * (0.8 + 0.4 * renderHash(parts[j].id + 77u))) * 0.88 / 0.085;
+        }
         nearAdd(j, d, sz, false);
       }
     }
@@ -7110,8 +7113,7 @@ struct PointCellOut {
 
 var<workgroup> smallN: atomic<u32>;
 var<workgroup> smallBase: u32;
-var<workgroup> plainN: atomic<u32>;
-var<workgroup> plainBase: u32;
+var<workgroup> recOvf: u32;
 var<workgroup> bareN: atomic<u32>;
 var<workgroup> bareBase: u32;
 var<workgroup> calcN: atomic<u32>;
@@ -7210,17 +7212,17 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
     if (r0 + want <= recCap) {
       quadBase = atomicAdd(&quadW[52], fn0);
       bareBase = atomicAdd(&quadW[53], bn0);
-      plainBase = 0u;
+      recOvf = 0u;
     } else {
       quadBase = atomicAdd(&quadW[1], want);
-      plainBase = 1u;
+      recOvf = 1u;
     }
     calcBase = atomicAdd(&quadW[49], atomicLoad(&calcN));
     smallBase = atomicAdd(&smallArgs[1], atomicLoad(&smallN));
   }
   let qb = workgroupUniformLoad(&quadBase);
   let bb = workgroupUniformLoad(&bareBase);
-  let ovf = workgroupUniformLoad(&plainBase);
+  let ovf = workgroupUniformLoad(&recOvf);
   let cb = workgroupUniformLoad(&calcBase);
   let sb = workgroupUniformLoad(&smallBase);
   if (ovf == 0u) {
@@ -8521,7 +8523,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // (Cheap on purpose: a normalized flank and a second wave along it cost 4% of the scene pass on an RTX 2080.)
     let dim = 1.0 - 0.55 * dying;
     let photo = clamp(g.photo, 0.0, 1.0);
-    let insides = select(0.0, 1.0, (INTERIOR && SPECIAL_FX) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
+    let insides = select(0.0, 1.0, (INTERIOR && SPECIAL_FX && (view.interiorFrom < 0.0 || novel > 0.0)) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
     let shown = smoothstep(10.0, 28.0, i.geom.x) * inside;
     let nucleus = smoothstep(6.0, 13.0, i.geom.x) * insides;
     let given = max(shown, 0.36 * smoothstep(5.0, 13.0, i.geom.x)) * insides;

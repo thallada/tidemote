@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4", environment: "production", line: 2188, debugId: "94852468-0b3e-4aec-839d-9d27982bb0e0" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4", environment: "production", line: 2188, debugId: "dc2b01f1-99e4-420f-8c7d-0095571c2a62" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -7779,11 +7779,14 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
       var d = parts[j].pos - center;
       d -= world * round(d / world);
       if (all(abs(d) <= vec2f(0.5 + NEAR_REACH))) {
-        let sz = select(
-          (0.2 * select(0.8 + 0.4 * renderHash(parts[j].id + 77u), 0.5, kind == FRAMBOID)) * 0.88 / 0.085,
-          genomes[kind].size * (1.0 - 0.12 * f32(roleOf(parts[j].info))),
-          kind >= FIRST_LIFE
-        );
+        var sz: f32;
+        if (kind >= FIRST_LIFE) {
+          sz = genomes[kind].size * (1.0 - 0.12 * f32(roleOf(parts[j].info)));
+        } else if (kind == FRAMBOID) {
+          sz = (0.2 * 0.5) * 0.88 / 0.085;
+        } else {
+          sz = (0.2 * (0.8 + 0.4 * renderHash(parts[j].id + 77u))) * 0.88 / 0.085;
+        }
         nearAdd(j, d, sz, false);
       }
     }
@@ -9555,8 +9558,7 @@ struct PointCellOut {
 
 var<workgroup> smallN: atomic<u32>;
 var<workgroup> smallBase: u32;
-var<workgroup> plainN: atomic<u32>;
-var<workgroup> plainBase: u32;
+var<workgroup> recOvf: u32;
 var<workgroup> bareN: atomic<u32>;
 var<workgroup> bareBase: u32;
 var<workgroup> calcN: atomic<u32>;
@@ -9655,17 +9657,17 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
     if (r0 + want <= recCap) {
       quadBase = atomicAdd(&quadW[52], fn0);
       bareBase = atomicAdd(&quadW[53], bn0);
-      plainBase = 0u;
+      recOvf = 0u;
     } else {
       quadBase = atomicAdd(&quadW[1], want);
-      plainBase = 1u;
+      recOvf = 1u;
     }
     calcBase = atomicAdd(&quadW[49], atomicLoad(&calcN));
     smallBase = atomicAdd(&smallArgs[1], atomicLoad(&smallN));
   }
   let qb = workgroupUniformLoad(&quadBase);
   let bb = workgroupUniformLoad(&bareBase);
-  let ovf = workgroupUniformLoad(&plainBase);
+  let ovf = workgroupUniformLoad(&recOvf);
   let cb = workgroupUniformLoad(&calcBase);
   let sb = workgroupUniformLoad(&smallBase);
   if (ovf == 0u) {
@@ -10966,7 +10968,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // (Cheap on purpose: a normalized flank and a second wave along it cost 4% of the scene pass on an RTX 2080.)
     let dim = 1.0 - 0.55 * dying;
     let photo = clamp(g.photo, 0.0, 1.0);
-    let insides = select(0.0, 1.0, (INTERIOR && SPECIAL_FX) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
+    let insides = select(0.0, 1.0, (INTERIOR && SPECIAL_FX && (view.interiorFrom < 0.0 || novel > 0.0)) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
     let shown = smoothstep(10.0, 28.0, i.geom.x) * inside;
     let nucleus = smoothstep(6.0, 13.0, i.geom.x) * insides;
     let given = max(shown, 0.36 * smoothstep(5.0, 13.0, i.geom.x)) * insides;
@@ -24608,7 +24610,7 @@ ${m}`;
         recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, ARCH_MODE: 3 }, "fsPointRec+big"), false, (p2) => {
           this.main.recBig = p2;
         }, true),
-        recTiny: rpLive(this.drawModule, "vsPointRec", "fsPointRec", "triangle-strip", trail, true, { REC_LIST: 1, INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, ARCH_MODE: 3 }),
+        recTiny: rPipe(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, ARCH_MODE: 3 }, "fsPointRec+tiny")),
         recGranS: defer(rpRecDesc(2, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 0 }, "fsPointRec+granS"), false, (p2) => {
           this.main.recGranS = p2;
         }),
@@ -50764,10 +50766,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "316fcdb3a8a72970") return;
+      if (localStorage.getItem(key) === "4ad024ccfd086f09") return;
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "316fcdb3a8a72970");
+          localStorage.setItem(key, "4ad024ccfd086f09");
         } catch {
         }
       }).catch(() => {

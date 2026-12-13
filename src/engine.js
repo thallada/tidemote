@@ -852,7 +852,7 @@ class Engine {
       pointLean: rpLive(this.drawModule, 'vsPoint', 'fsPointLive', 'triangle-strip', trail, true, { INTERIOR: 0 }),
       // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
       recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, ARCH_MODE: 3 }, 'fsPointRec+big'), false, (p) => { this.main.recBig = p; }, true),
-      recTiny: rpLive(this.drawModule, 'vsPointRec', 'fsPointRec', 'triangle-strip', trail, true, { REC_LIST: 1, INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, ARCH_MODE: 3 }),
+      recTiny: rPipe(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, ARCH_MODE: 3 }, 'fsPointRec+tiny')),
       recGranS: defer(rpRecDesc(2, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+granS'), false, (p) => { this.main.recGranS = p; }),
       recLobeS: defer(rpRecDesc(3, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+lobeS'), false, (p) => { this.main.recLobeS = p; }),
       recFlowS: defer(rpRecDesc(4, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+flowS'), false, (p) => { this.main.recFlowS = p; }),
