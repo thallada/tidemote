@@ -1559,6 +1559,8 @@ button.f-row:disabled { cursor: default; opacity: .55; }
 .nogpu h1 { font-size: 26px; font-weight: 300; letter-spacing: .06em; }
 .nogpu p { margin: 0; color: var(--ink-2); font-size: 14px; white-space: pre-wrap; }
 .nogpu.stopped .about { display: none; }
+.nogpu p.full { max-height: 50vh; overflow: auto; font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.nogpu .nogpu-more { align-self: flex-start; min-height: 28px; padding: 4px 12px; font-size: 12.5px; color: var(--ink-2); }
 .nogpu-act { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s2); }
 .nogpu-act button { padding: 8px 16px; min-height: 36px; font-size: 13px; }
 .nogpu-act > button:first-child { color: var(--ink); border-color: var(--cyan); }
@@ -2141,6 +2143,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
     <div class="lbl" translate="no">Tidemote</div>
     <h1 data-i18n="nogpu.title" id="nogpu-title">WebGPU unavailable</h1>
     <p data-i18n="nogpu.detail" id="nogpu-detail">Tidemote simulates its world on your graphics card through WebGPU. JavaScript is required. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.</p>
+    <button type="button" class="nogpu-more" id="nogpu-more" aria-controls="nogpu-detail" aria-expanded="false" hidden></button>
     <div class="nogpu-act" id="nogpu-act" hidden></div>
     <section class="about" aria-labelledby="about-h">
       <h2 data-i18n="nogpu.about.heading" id="about-h">Artificial life, evolving on your GPU</h2>
@@ -2164,7 +2167,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+91690041b4b5", environment: "production", line: 2162, debugId: "94ae7111-54ff-4040-8f40-91f9d93192ee" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.0", environment: "itch", line: 2165, debugId: "48ff2bce-44bc-4d8f-9297-9ca23466358b" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -4119,7 +4122,7 @@ ${scan ? `  if (wsum > 0.0) { col = mix(col, csum / wsum, ${f(K3.colorMix)}); }`
 `
     );
   }
-  function simWGSL(K3, { dp4a = false, lifeWG = 128 } = {}) {
+  function simWGSL(K3, { dp4a = false, lifeWG = 128, cas = true } = {}) {
     return commonWGSL(K3) + /* wgsl */
     `
 // Coarse steps (sim.ticks > 1) run lifeMain and mindMain as pipelines of their own (lifeMainCoarse):
@@ -4721,6 +4724,16 @@ fn ledgerGuild(g: Genome) -> u32 {
   if (g.adhesion <= ${f(K3.adhMin)}) { return 2u; }
   return select(0u, 1u, growOf(g).tree);
 }
+// Takes ledger word a from 0 to v (v >= 1): whether this call did, as a compare-exchange from 0 would say. Without
+// a working compare-exchange (cas false: Safari's WebKit generates a helper for it that some versions of Metal reject,
+// "field may not be qualified with an address space"), atomicMax(1) takes a free word and leaves a taken one as it
+// is, and the taker then adds the rest of v: the same winner, the same word once it is done.
+fn claimed(a: u32, v: u32) -> bool {
+  ${cas ? "return atomicCompareExchangeWeak(&ledger[a], 0u, v).exchanged;" : `let old = atomicMax(&ledger[a], 1u);
+  if (old == 0u && v > 1u) { atomicAdd(&ledger[a], v - 1u); }
+  return old == 0u;`}
+}
+
 fn addEnergy(guild: u32, slot: u32, e: f32) {
   if (e > 0.0) { atomicAdd(&ledger[META_ENERGY + 8u * guild + slot], u32(e * 1000.0 + 0.5)); }
 }
@@ -4747,7 +4760,7 @@ fn finalize(slot: u32) {
 
 // slot k taken for a new species, if free: its counts in the species ledger start afresh
 fn claimSlot(k: u32) -> bool {
-  if (!atomicCompareExchangeWeak(&ledger[META_SLOT + k], 0u, 1u).exchanged) { return false; }
+  if (!claimed(META_SLOT + k, 1u)) { return false; }
   let o = splBase() + SPL_CAUSE + k * SPL_NC;
   for (var c = 0u; c < SPL_NC; c++) { atomicStore(&ledger[o + c], 0u); }
   return true;
@@ -6420,7 +6433,7 @@ ${cellWGSL(K3, false, "act")}
       if (isAnimal(${SENSE.food})) { diagAdd(dg, 14u, 1u); }
     }
     if (E > divE && ${SENSE.silt} != NONE && !th.torpid && age > select(${f(K3.mature)} * g.lifespan, select(${f(K3.growTipA)}, ${f(K3.mature)} * g.lifespan, g.photo > 0.4), tree && (g.photo > 0.4 || g.beat.w > 0.5 || tail)) && (!tree || (budTurn < 3u && !budBlocked))) {
-      if (atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt}], 0u, i + 1u).exchanged) {
+      if (claimed(META_CLAIM + ${SENSE.silt}, i + 1u)) {
         ck = p.kind;
         cr = sampleRole(*g, role, &s);
         if (rnd(&s) < g.mutRate * ${f(K3.mutScale)}) {
@@ -6440,7 +6453,7 @@ ${cellWGSL(K3, false, "act")}
     } else if (${SENSE.food} != NONE && (sim.tick + p.id) % ${K3.eatEvery | 0}u == 0u && mealDue(sortedFull[${SENSE.food}].kind, (sim.tick + p.id) / ${K3.eatEvery | 0}u)) {
       let fk = sortedFull[${SENSE.food}].kind;
       let missed = mealMissed(fk, info, *g, eatEff, ${SENSE.stoneN}, ${SENSE.plantN}, ${SENSE.animN}, max(0.0, ${SENSE.kinN} - bonds), sg, E / (divE * ${f(K3.satietyAt)}), &s);
-      let won = !missed && atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.food}], 0u, i + 1u).exchanged;
+      let won = !missed && claimed(META_CLAIM + ${SENSE.food}, i + 1u);
       if (DIAG && canHunt && isAnimal(${SENSE.food})) { diagAdd(dg, 15u, 1u); diagAdd(dg, select(select(17u, 18u, won), 16u, missed), 1u); }
       if (fk >= FIRST_LIFE) { splPair(p.kind, fk, won); }
       if (won) {
@@ -6479,8 +6492,8 @@ ${cellWGSL(K3, false, "act")}
       let tk = sim.tick - sim.ticks + k;
       if (!born && E > divE && ${SENSE.silt} != NONE && !th.torpid && age > select(${f(K3.mature)} * g.lifespan, select(${f(K3.growTipA)}, ${f(K3.mature)} * g.lifespan, g.photo > 0.4), tree && (g.photo > 0.4 || g.beat.w > 0.5 || tail)) && (!tree || (budTurn < 3u && !budBlocked))) {
         born = true;
-        var won = atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt}], 0u, i + 1u).exchanged;
-        if (!won && ${SENSE.silt2} != NONE) { won = atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt2}], 0u, i + 1u).exchanged; }
+        var won = claimed(META_CLAIM + ${SENSE.silt}, i + 1u);
+        if (!won && ${SENSE.silt2} != NONE) { won = claimed(META_CLAIM + ${SENSE.silt2}, i + 1u); }
         if (won) {
           ck = p.kind;
           cr = sampleRole(*g, role, &s);
@@ -6524,7 +6537,7 @@ ${cellWGSL(K3, false, "act")}
             atomicAdd(&ledger[META_CLAIM + fd], 1u);
           } else {
             let cls = select(2u, 0u, fp.kind >= FIRST_LIFE);
-            got = atomicCompareExchangeWeak(&ledger[META_CLAIM + fd], 0u, MEAL_CLAIM | (cls << 29u) | (i + 1u)).exchanged;
+            got = claimed(META_CLAIM + fd, MEAL_CLAIM | (cls << 29u) | (i + 1u));
           }
           if (hunt && isAnimal(fd)) { diagAdd(dg, select(17u, 18u, got), 1u); }
           if (fp.kind >= FIRST_LIFE) { splPair(p.kind, fp.kind, got); }
@@ -6554,7 +6567,7 @@ ${cellWGSL(K3, false, "act")}
 
   // a full gut is dropped as dung: the grain beside the eater becomes a husk of what it held
   if (act == 0u && ${SENSE.silt} != NONE && gut >= ${f(0.98 * K3.dungE)}) {
-    if (atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt}], 0u, i + 1u).exchanged) {
+    if (claimed(META_CLAIM + ${SENSE.silt}, i + 1u)) {
       act = 2u; ck = HUSK; ce = gut; gut = 0.0;
     }
   }
@@ -6753,8 +6766,8 @@ fn injectSlots(@builtin(global_invocation_id) gid: vec3u) {
   var slot = NONE;
   // its own slot, if it still holds it (living there, or freed and not yet taken)
   if (!stranger && want >= FIRST_LIFE && want < MAXK && genomeWords[want * G_WORDS + 41u] == serial) {
-    let r = atomicCompareExchangeWeak(&ledger[META_SLOT + want], 0u, 1u);
-    if (r.exchanged || r.old_value == 1u) { slot = want; }
+    ${cas ? `let r = atomicCompareExchangeWeak(&ledger[META_SLOT + want], 0u, 1u);
+    if (r.exchanged || r.old_value == 1u) { slot = want; }` : `if (claimed(META_SLOT + want, 1u) || atomicLoad(&ledger[META_SLOT + want]) == 1u) { slot = want; }`}
   }
   if (slot == NONE) {
     var s = pcg(serial ^ sim.seed ^ (j * 7919u));
@@ -8428,8 +8441,10 @@ override INTERIOR: bool = true;
 // partners at shared walls, never a neck); never a newborn budding (a bud's neck is drawn whole from its side).
 override NECKS: bool = true;
 // the plain pipeline (neither insides nor necks), whose cells listMain keeps under PLAIN_UNTIL: what a cell shows only
-// larger (fineLOD's hairs, tail and teeth) is left out of it
-override SMALL: bool = !INTERIOR && !NECKS;
+// larger (fineLOD's hairs, tail and teeth) is left out of it. (A function, not an override initialized from the
+// other two: Safari cannot evaluate an override's initializer that names other overrides, "Failed to evaluate
+// override value"; both are pipeline constants, so the compiler folds it all the same.)
+fn small() -> bool { return !INTERIOR && !NECKS; }
 // the quad list of listMain's four lists (pointAt, calcAt): their draw arguments (the full pipeline's, the plain one's,
 // the bare one's: with insides, without necks, and calcifying cells), then the full one's particles from the start of a
 // block of n and the bare one's from its end, then the plain one's from the start of a second block of n and calcifying
@@ -8851,7 +8866,7 @@ fn cellOutline(uv: vec2f, dir: vec2f, radius: f32, seed: f32,
   let a = atan2z(q.y, q.x);
   let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.anim * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
   // (teeth only where fine detail shows: elsewhere their pow was taken to be multiplied by 0)
-  let fl = select(fineLOD(radius), 0.0, SMALL);
+  let fl = select(fineLOD(radius), 0.0, small());
   var teeth = 0.0;
   if (fl > 0.0) { teeth = traits.w * fl * 0.018 * pow(max(0.0, cos(a * 17.0 + seed * 11.0)), 6.0); }
   var sd = 0.0;
@@ -9430,7 +9445,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             let g = genomes[p.kind];
             neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
           }
-          // the plain pipeline under PLAIN_UNTIL (NECKS, SMALL); past it the insides' (and a new species' sparkle),
+          // the plain pipeline under PLAIN_UNTIL (NECKS, small()); past it the insides' (and a new species' sparkle),
           // without necks for tissue and matter (with insides left out, interiorFrom past every cell, the full one)
           if (sp.px < PLAIN_UNTIL && sp.anim.novel <= 0.0) {
             plain = atomicAdd(&plainN, 1u);
@@ -10339,7 +10354,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     let s = i.morph.xy;
     let pear = i.morph.zw;
     let inside = interiorLOD(i.geom.x);
-    let fine = select(fineLOD(i.geom.x), 0.0, SMALL);
+    let fine = select(fineLOD(i.geom.x), 0.0, small());
     var membraneSD = 0.0;
     var q = vec2f(0.0);
     var sd = 0.0;
@@ -23471,6 +23486,30 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var SHAPE_CAP = 16;
   var FIELD_STEP = 2;
   var MAX_STEPS = 512;
+  function compileFailure(message, label3) {
+    const m = String(message ?? "");
+    const head = label3 ? `Shader compile failed (${label3}):` : "Shader compile failed:";
+    const at2 = m.lastIndexOf(" - error ");
+    if (at2 > 0 && /generated metal:/i.test(m.slice(0, 200))) {
+      return `${head}
+${m.slice(at2 + 9).trim()}
+
+${m.slice(0, at2).trimEnd()}`;
+    }
+    return `${head}
+${m}`;
+  }
+  async function casWorks(device) {
+    const code = `@group(0) @binding(0) var<storage, read_write> w: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() { if (atomicCompareExchangeWeak(&w[0], 0u, 1u).exchanged) { atomicAdd(&w[1], 1u); } }`;
+    try {
+      await device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code, label: "casProbe" }), entryPoint: "main" }, label: "casProbe" });
+      return true;
+    } catch (e) {
+      console.warn("[tidemote] atomicCompareExchangeWeak does not compile here; claims take atomicMax instead:", String(e?.message || e).slice(-300));
+      return false;
+    }
+  }
   async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true } = {}) {
     const unknown = Object.keys(K3).filter((k2) => !(k2 in DEFAULT_K));
     if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(", ")} (see DEFAULT_K in shaders.js)`);
@@ -23850,7 +23889,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
         return m;
       };
       this.modules = [];
-      this.simModule = await shader({ code: simWGSL(K3, { dp4a, lifeWG }), label: "sim" });
+      const cas = await casWorks(d);
+      this.simModule = await shader({ code: simWGSL(K3, { dp4a, lifeWG, cas }), label: "sim" });
       this.pickModule = await shader({ code: PICK_WGSL, label: "pick" });
       this.listenModule = await shader({ code: LISTEN_WGSL, label: "listen" });
       this.watchModule = await shader({ code: WATCH_WGSL, label: "watch" });
@@ -24246,7 +24286,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
               done2 += p2.w;
               onProgress?.(done2 / total);
             } catch (e) {
-              failed ??= e;
+              failed ??= { e, label: p2.desc.label };
               p2.reject(e);
             }
           }, () => !!failed);
@@ -24257,9 +24297,9 @@ fn evCellWhite(col: vec3f) -> vec3f {
             onProgress?.(done2 / total);
           })));
         }
-      } catch (e) {
-        throw new Error(e?.reason === "validation" ? `Shader compile failed:
-${e.message}` : String(e?.message || e));
+      } catch (f2) {
+        const e = f2?.e ?? f2;
+        throw new Error(e?.reason === "validation" ? compileFailure(e.message, f2?.label) : String(e?.message || e));
       }
       this._pipes = null;
       const plain = (v) => v && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype);
@@ -46413,6 +46453,13 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
 
   // src/pwa.js
   var openedAt = location.href;
+  function framed() {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  }
   function installed() {
     return matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone === true;
   }
@@ -46438,7 +46485,7 @@ onmessage = async ({ data: { id, src, outs, bitmap } }) => {
   function createPwa({ onChange = () => {
   }, onInstalled = () => {
   } } = {}) {
-    const served = !globalThis.tidemoteDesktop && /^https?:$/.test(location.protocol) && globalThis.isSecureContext;
+    const served = !globalThis.tidemoteDesktop && /^https?:$/.test(location.protocol) && globalThis.isSecureContext && !framed();
     changed = onChange;
     done = onInstalled;
     if (served && "serviceWorker" in navigator) {
@@ -49954,7 +50001,7 @@ Reason: ${f2}`));
   function fail(title, detail, actions = [], report = null) {
     const eventId = report ? reportFailure(report.id, detail, report.error, report.extra) : null;
     $3("nogpu-title").textContent = title;
-    $3("nogpu-detail").textContent = detail;
+    showDetail(detail);
     const act = $3("nogpu-act");
     act.replaceChildren(...actions.map(({ label: label3, run: run2 }) => {
       const b2 = document.createElement("button");
@@ -49976,6 +50023,30 @@ Reason: ${f2}`));
     stopLoader();
     $3("spec").hidden = true;
     $3("lab").hidden = true;
+  }
+  var DETAIL_LINES = 8;
+  var DETAIL_CHARS = 600;
+  function showDetail(detail) {
+    const p2 = $3("nogpu-detail"), more = $3("nogpu-more");
+    const full = String(detail ?? "");
+    let brief = full.split("\n").slice(0, DETAIL_LINES).join("\n");
+    if (brief.length > DETAIL_CHARS) brief = brief.slice(0, DETAIL_CHARS);
+    const capped = brief.length < full.length;
+    if (capped) brief = `${brief.trimEnd()}…`;
+    let open = false;
+    const show = () => {
+      p2.textContent = open || !capped ? full : brief;
+      p2.classList.toggle("full", open);
+      more.setAttribute("aria-expanded", String(open));
+      more.textContent = open ? tr("err.detail.less", "Show less") : tr("err.detail.more", "Show the full message");
+    };
+    more.onclick = () => {
+      open = !open;
+      show();
+      if (!open) p2.scrollIntoView({ block: "nearest" });
+    };
+    more.hidden = !capped;
+    show();
   }
   function crashFeedback(title, detail, report, eventId) {
     const wrap2 = document.createElement("div");
@@ -50036,9 +50107,9 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "065d5aa738e97aaa") return;
+      if (localStorage.getItem(key) === "954bfb62f669893e") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "065d5aa738e97aaa");
+      if (res) localStorage.setItem(key, "954bfb62f669893e");
     } catch {
     }
   }
@@ -50052,7 +50123,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       else fail(tr("err.no-webgpu", "This browser doesn't support WebGPU"), tr("err.no-webgpu.detail", "Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows."));
       return;
     }
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) ?? await navigator.gpu.requestAdapter();
     if (!adapter) {
       fail(tr("err.no-adapter", "No GPU adapter available"), tr("err.no-adapter.detail", "WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings."));
       return;
@@ -50065,7 +50136,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
       requiredLimits: {
         maxStorageBufferBindingSize: Math.min(lim.maxStorageBufferBindingSize, 2 ** 31 - 4),
         maxBufferSize: Math.min(lim.maxBufferSize, 2 ** 31 - 4),
-        maxStorageBuffersPerShaderStage: Math.min(lim.maxStorageBuffersPerShaderStage, 10)
+        maxStorageBuffersPerShaderStage: Math.min(lim.maxStorageBuffersPerShaderStage, 10),
+        // (the vertex and fragment stages' own counts, where the browser has them: Safari keeps them at the default 8
+        // unless asked, and vsPoint reads 10, "Generated pipeline layout is not valid"; Chrome follows the limit above)
+        ...Object.fromEntries(["maxStorageBuffersInVertexStage", "maxStorageBuffersInFragmentStage"].filter((k2) => lim[k2] !== void 0).map((k2) => [k2, Math.min(lim[k2], lim.maxStorageBuffersPerShaderStage, 10)]))
       }
     });
     bootTimes.device = Math.round(performance.now());

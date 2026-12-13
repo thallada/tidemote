@@ -1,7 +1,8 @@
 # The desktop app (desktop/) built for Windows, macOS and Linux, checked on each, and shipped
 # (docs/release.md):
 #   a push to main  → artifacts kept 14 days; Steam's private dev branch (once Steam is set up)
-#   a tag v1.2.3    → the same, then Steam's staging branch, itch.io's channels and a draft GitHub
+#   a tag v1.2.3    → the same, then Steam's staging branch, itch.io's channels (the three, and the page
+#                     as `html`, played in the browser) and a draft GitHub
 #                     release; a pre-release tag (v1.2.3-beta.1) skips itch.io
 # Going live on Steam's default branch is a click in Steamworks: Valve keeps it out of build scripts.
 # The Steam and itch.io jobs are skipped until their repository variables exist.
@@ -224,8 +225,26 @@ jobs:
     environment: itch
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          sparse-checkout: desktop/scripts
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # the page played in itch.io's page: the same single file as tidemote.com, as the zip's index.html (itch
+      # serves it in an iframe from its own domain; docs/release.md, Setting up itch.io). Its error reports are
+      # named for this release in the environment `itch`; the release is sent too where SENTRY_AUTH_TOKEN is set.
+      - name: Build the web page
+        env:
+          SENTRY_RELEASE: tidemote@${{ needs.version.outputs.version }}
+          SENTRY_ENVIRONMENT: itch
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: hallada
+          SENTRY_PROJECT: tidemote
+        run: |
+          npm ci --ignore-scripts
+          node build.mjs
+          mkdir -p content/html
+          cp dist/tidemote.html content/html/index.html
       - uses: actions/download-artifact@v8
         with:
           pattern: Tidemote-*
@@ -242,7 +261,7 @@ jobs:
           BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          for ch in windows mac linux; do
+          for ch in windows mac linux html; do
             [ -d "content/$ch" ] || continue
             "$RUNNER_TEMP/butler/butler" push "content/$ch" "${{ vars.ITCH_GAME }}:$ch" --userversion "$VERSION"
             echo "- itch.io: ${{ vars.ITCH_GAME }}:$ch at $VERSION" >> "$GITHUB_STEP_SUMMARY"
