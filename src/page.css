@@ -809,6 +809,8 @@ body[data-glyphs="pad"] .gm-item kbd { display: none; }
 .fb-field :is(textarea, input)::placeholder { color: var(--ink-3); }
 .fb-field :is(textarea, input):disabled { opacity: .5; }
 .fb-error { color: var(--hot); }
+/* (Send stays in reach at the foot of the page while the rows above it scroll) */
+.gmenu[data-page="feedback"] .gm-acts { position: sticky; bottom: calc(-1 * var(--s3)); z-index: 1; padding: var(--s2) 0 var(--s3); margin-bottom: calc(-1 * var(--s3)); background: var(--panel-solid); border-top: 1px solid var(--line-faint); }
 /* (on a short screen the box starts smaller, so Send shows without scrolling; it still grows with a drag) */
 @media (max-height: 720px) { .fb-field textarea { min-height: 64px; height: 64px; } .gmenu[data-page="feedback"] .gm-note { margin: var(--s2) 0; } }
 /* Settings → Performance → World: the particle count, and the link to the menu's New world */
