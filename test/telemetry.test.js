@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REPORTS_KEY, reportsOn, keepReports, bareUrl, scrubText, scrubBreadcrumb, scrubEvent, failFingerprint, createLimiter, gpuContext, BUNDLE_FILE, automated, reportable } from '../src/telemetry.js';
+import { REPORTS_KEY, reportsOn, keepReports, bareUrl, scrubText, scrubBreadcrumb, scrubEvent, failFingerprint, createLimiter, gpuContext, BUNDLE_FILE, automated, reportable, foreignEvent } from '../src/telemetry.js';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
 
@@ -113,4 +113,17 @@ test('reportable keeps an error with a stack, and names one made for an error wi
   assert.match(e.stack, /\n\s+at /);
   const m = reportable('Binding size (32) is smaller than 48', 'GPUValidationError');
   assert.equal(`${m.name}: ${m.message}`, 'GPUValidationError: Binding size (32) is smaller than 48');
+});
+
+test('errors from an extension or the page re-run in a blank frame are foreign', () => {
+  const ev = (...files) => ({ exception: { values: [{ stacktrace: { frames: files.map((filename) => ({ filename })) } }] } });
+  // Sentry TIDEMOTE-C: an extension copied the inline script into about:blank and ran it there
+  assert.equal(foreignEvent(ev('about:blank', '<anonymous>')), true);
+  assert.equal(foreignEvent(ev('chrome-extension://abc/content.js')), true);
+  assert.equal(foreignEvent(ev('moz-extension://abc/x.js')), true);
+  assert.equal(foreignEvent(ev('safari-web-extension://abc/x.js')), true);
+  assert.equal(foreignEvent(ev('https://tidemote.com/')), false);
+  assert.equal(foreignEvent(ev(BUNDLE_FILE)), false);
+  assert.equal(foreignEvent({}), false);
+  assert.equal(foreignEvent({ message: 'x' }), false);
 });
