@@ -70,6 +70,9 @@ const isCoarse = matchMedia('(pointer: coarse)').matches;
 const touchOnly = !matchMedia('(any-hover: hover)').matches;
 // A phone or tablet: its GPU slows by a third or more once it has run hot for a few minutes (thermal
 // throttling), and shares the GPU with the screen's compositor.
+// a browser that compiles pipelines one at a time, holding the GPU's queue meanwhile (Firefox's wgpu, 2026-12): the
+// second wave of shaders waits for the GPU's measure (kickLate)
+const serialCompile = /Firefox\//.test(navigator.userAgent);
 const throttles = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (isCoarse && !matchMedia('(any-pointer: fine)').matches));
 // What the tuner holds back (tuner.js adaptation), as Settings → Performance says it: each knob below its best, by its
 // level, the render scale on Auto, and the frame rate aimed lower
@@ -316,7 +319,7 @@ async function boot(tries = 4) {
   // the shaders' compile fills the first half of the loading bar (calibrate the rest)
   const bar = document.querySelector('.intro-rule i');
   const onProgress = (f) => { $('calib').textContent = tr('intro.compiling', 'Compiling shaders'); bar.style.width = `${Math.round(f * 50)}%`; };
-  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual' }), lostWhile]); }
+  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual', lean: !serialCompile }), lostWhile]); }
   catch (e) {
     const msg = String(e.message || e);
     if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -600,9 +603,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
     device.queue.submit([enc.finish()]);
   } catch { /* device lost or canvas unready */ }
+  // Firefox compiles pipelines one at a time in the GPU process, ahead of everything else queued there: the second wave
+  // started beside the GPU's measure held its frames and allocations for a minute (2026-12, an RTX 4070 Ti: 15 s to
+  // allocate, then no frame back while measured). There it starts once the GPU is measured (boot's calibrate), and
+  // lifeMain's lean kernels are left out (createEngine's lean).
   const kickLate = () => eng.startLate();
-  setTimeout(kickLate, 50);
-  requestAnimationFrame(kickLate);
+  if (!serialCompile) { setTimeout(kickLate, 50); requestAnimationFrame(kickLate); }
   addEventListener('resize', () => { fit(); if (lab) drawWorldChart(); });
 
   // ------------------------------------------------------------ camera
@@ -7475,6 +7481,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (the world held still behind the intro meanwhile, as on Begin)
     const was = state.paused;
     state.paused = true;
+    eng.startLate();
     await awaitLate();
     state.paused = was;
     bootTimes.ready = Math.round(performance.now());
