@@ -394,6 +394,15 @@ async function boot(tries = 4) {
       await new Promise((r) => setTimeout(r, 600));
       return boot(tries - 1);
     }
+    // (the device lost on every try: the GPU's driver gave up while compiling, again and again, most often an older
+    // phone's; no fault in the shaders, and nothing a reload changes)
+    if (/^device lost while compiling/.test(msg)) {
+      fail(tr('err.gpu-gave-up', 'The GPU stopped while preparing the simulation'),
+        // i18n: {why} is the browser's own words (English), such as "Device was destroyed."
+        tr('err.gpu-gave-up.detail', 'Your graphics driver stopped each time the simulation was being prepared, which can happen on older phones and graphics drivers. Updating the system and the browser may help; otherwise try another device. ({why})', { why: msg.replace(/^device lost while compiling: /, '') }),
+        [RELOAD], { id: 'err.gpu-gave-up', error: e, extra: { format, K } });
+      return;
+    }
     fail(tr('err.compile', 'The simulation failed to compile'), msg, [], { id: 'err.compile', error: e, extra: { format, K } });
     return;
   }
