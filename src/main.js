@@ -1002,15 +1002,16 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // ones beside the compiler and stuttered for seconds, a poor first look (2026-12). The rest (the loupe, the close-up,
   // the full composite, the specks, the lean kernels, the watched cell's mind) compile on behind the world, shown by
   // the compiling indicator. Past LATE_WAIT (a slow phone) the world begins, and the warm-up waits for them
-  // (updateWarm). The loading line counts every shader of the wave, on behind Begin until the last lands, the intro
-  // goes, or a saved world or count chosen meanwhile writes its own line; then the line it replaced comes back.
+  // (updateWarm). The loading line counts every shader of the wave until the last lands, the intro
+  // goes, Begin shows (the bar full: the rest compile on unannounced), or a saved world or count chosen meanwhile writes
+  // its own line; then the line it replaced comes back.
   async function awaitLate() {
     const L = eng.late;
     if (!L) { barFull = true; setBar(1); return; }
     const t0 = performance.now(), text = calText.textContent;
     (async () => {
       let mine = null;
-      while (L.done < L.total && !introHidden && (mine === null || calText.textContent === mine)) {
+      while (L.done < L.total && !introHidden && !barFull && (mine === null || calText.textContent === mine)) {
         // i18n: the intro's loading line while the second wave of shaders compiles: {done} of {total} compiled
         calText.textContent = mine = tr('intro.compiling-n', 'Compiling shaders · {done}/{total}', { done: L.done, total: L.total });
         await sleep(100);
