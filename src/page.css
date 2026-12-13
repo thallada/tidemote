@@ -200,7 +200,7 @@ body:not(.live) .hud { opacity: 0; }
 .rail::after { right: var(--gut); }
 .brand { display: flex; align-items: center; justify-content: center; gap: 9px; color: var(--ink); min-width: 34px; height: 34px; padding: 0; border: 0; background: none; cursor: pointer; }
 .brand:hover .mark, .brand:focus-visible .mark { color: var(--sun); }
-.brand .mark { width: 22px; height: 22px; color: var(--cyan); }
+.brand .mark { width: 22px; height: 22px; color: var(--cyan); translate: 0 -1.25px; } /* the dial's centre on the capitals' middle, which sits above the line box's */
 .brand span { font-size: 15px; font-weight: 300; letter-spacing: .32em; text-transform: uppercase; font-stretch: 125%; }
 .clock, .era-box, .gauge { padding-left: 16px; border-left: 1px solid var(--line); height: 30px; }
 .clock, .era-box, .gauge, .stat { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
