@@ -139,7 +139,7 @@ jobs:
       # ITCH_GAME for itch.io, STEAM_APP_ID for Steam); this line says which went out.
       - name: Stores
         run: |
-          itch="${{ vars.ITCH_GAME != '' && 'pushed (windows, mac, linux channels)' || 'skipped: ITCH_GAME is not set' }}"
+          itch="${{ vars.ITCH_GAME != '' && 'pushed (windows, mac, linux and the html page)' || 'skipped: ITCH_GAME is not set' }}"
           steam="${{ vars.STEAM_APP_ID != '' && 'uploaded to the staging branch (set it live on default in Steamworks)' || 'skipped: Steam is not set up yet (STEAM_APP_ID)' }}"
           [ "${{ needs.bump.outputs.prerelease }}" = true ] && itch="skipped: pre-releases stay off itch.io"
           echo "- itch.io: $itch" >> "$GITHUB_STEP_SUMMARY"
