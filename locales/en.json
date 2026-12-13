@@ -206,6 +206,8 @@
   "intro.fs.aria-exit": "Exit full screen",
   "intro.fs.hint-exit": "Exit full screen",
   "err.reload": "Reload the page",
+  "err.detail.less": "Show less",
+  "err.detail.more": "Show the full message",
   "feedback.crash.open": "Send feedback",
   "feedback.crash.message": "What were you doing when this happened?",
   "feedback.crash.message.ph": "For example: I had just loaded a saved world and zoomed in.",

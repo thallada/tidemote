@@ -176,7 +176,7 @@ const RELOAD = { label: tr('err.reload', 'Reload the page'), run: () => location
 function fail(title, detail, actions = [], report = null) {
   const eventId = report ? reportFailure(report.id, detail, report.error, report.extra) : null;
   $('nogpu-title').textContent = title;
-  $('nogpu-detail').textContent = detail;
+  showDetail(detail);
   const act = $('nogpu-act');
   act.replaceChildren(...actions.map(({ label, run }) => {
     const b = document.createElement('button');
@@ -194,6 +194,29 @@ function fail(title, detail, actions = [], report = null) {
   stopLoader();
   $('spec').hidden = true;
   $('lab').hidden = true;
+}
+
+// The error screen's detail, capped: a browser's compile error can be the whole shader source (Safari's is tens of
+// kilobytes of Metal), so past a few lines it shows the first of them and a toggle for the rest.
+const DETAIL_LINES = 8, DETAIL_CHARS = 600;
+function showDetail(detail) {
+  const p = $('nogpu-detail'), more = $('nogpu-more');
+  const full = String(detail ?? '');
+  let brief = full.split('\n').slice(0, DETAIL_LINES).join('\n');
+  if (brief.length > DETAIL_CHARS) brief = brief.slice(0, DETAIL_CHARS);
+  const capped = brief.length < full.length;
+  if (capped) brief = `${brief.trimEnd()}…`;
+  let open = false;
+  const show = () => {
+    p.textContent = open || !capped ? full : brief;
+    p.classList.toggle('full', open);
+    more.setAttribute('aria-expanded', String(open));
+    // i18n: the error screen's toggle for a long error message: shows all of it, or only its start again
+    more.textContent = open ? tr('err.detail.less', 'Show less') : tr('err.detail.more', 'Show the full message');
+  };
+  more.onclick = () => { open = !open; show(); if (!open) p.scrollIntoView({ block: 'nearest' }); };
+  more.hidden = !capped;
+  show();
 }
 
 // Feedback from the error screen (src/reports.js sendFeedback, kind crash): a button that opens a box for what the

@@ -70,6 +70,20 @@ const SHAPE_TILE = 64, SHAPE_COLS = 32, SHAPE_CAP = 16;
 const FIELD_STEP = 2;
 export const MAX_STEPS = 512;
 
+// The message for a pipeline that failed to compile: "Shader compile failed", the pipeline's label, then the
+// browser's words. Safari's (WebKit) are the whole Metal source it generated with Metal's own error at the very end
+// ("Failed to compile the shader source, generated metal:\n<source> - error <error>"), tens of kilobytes, so an
+// error report or a screen cut short never reached it: the error is put first and the source after.
+export function compileFailure(message, label) {
+  const m = String(message ?? '');
+  const head = label ? `Shader compile failed (${label}):` : 'Shader compile failed:';
+  const at = m.lastIndexOf(' - error ');
+  if (at > 0 && /generated metal:/i.test(m.slice(0, 200))) {
+    return `${head}\n${m.slice(at + 9).trim()}\n\n${m.slice(0, at).trimEnd()}`;
+  }
+  return `${head}\n${m}`;
+}
+
 // --------------------------------------------------------------------- engine
 // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
 // late: return before the pipelines a new world can do without (LATE) are ready; until then coarse
@@ -907,7 +921,7 @@ class Engine {
             done += p.w;
             onProgress?.(done / total);
           } catch (e) {
-            failed ??= e;
+            failed ??= { e, label: p.desc.label };
             p.reject(e);
           }
         }, () => !!failed);
@@ -915,9 +929,10 @@ class Engine {
       } else {
         await Promise.all(this._pipes.map((p) => p.pr.then(() => { done += p.w; onProgress?.(done / total); })));
       }
-    } catch (e) {
+    } catch (f) {
+      const e = f?.e ?? f;
       // a pipeline that fails validation is a shader error; anything else (a lost device) may pass on a retry
-      throw new Error(e?.reason === 'validation' ? `Shader compile failed:\n${e.message}` : String(e?.message || e));
+      throw new Error(e?.reason === 'validation' ? compileFailure(e.message, f?.label) : String(e?.message || e));
     }
     this._pipes = null;
     const plain = (v) => v && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype);
