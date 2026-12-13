@@ -1842,7 +1842,7 @@ svg.niche .n-dot { fill: var(--cyan); }
   <symbol id="i-unfull" viewBox="0 0 20 20"><path d="M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
   <symbol id="i-next" viewBox="0 0 20 20"><path d="m4 4.5 5.5 5.5L4 15.5M10.5 4.5 16 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
   <symbol id="i-film" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><rect x="2.5" y="5" width="11" height="10" rx="1"/><path d="m13.5 8.5 4-2.5v8l-4-2.5"/><circle class="rec" cx="6" cy="8.5" r="1.3" fill="currentColor" stroke="none"/></g></symbol>
-  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M3 15c3-5 6-5 9 0s6 5 9 0" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 9.5c3-5 6-5 9 0s6 5 9 0" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/></symbol>
+  <symbol id="i-mark" viewBox="72 72 368 368"><!-- the app icon's Genome Dial (desktop/icon/icon-small.svg) without its tile, in one ink --><path d="M256 124L256 84M296.79 130.46L302.35 113.34M333.59 149.21L357.1 116.85M362.79 178.41L395.15 154.9M381.54 215.21L398.66 209.65M388 256L406 256M381.54 296.79L398.66 302.35M362.79 333.59L377.35 344.17M333.59 362.79L357.1 395.15M296.79 381.54L302.35 398.66M256 388L256 406M215.21 381.54L209.65 398.66M178.41 362.79L167.83 377.35M149.21 333.59L116.85 357.1M130.46 296.79L92.42 309.15M124 256L84 256M130.46 215.21L113.34 209.65M149.21 178.41L134.65 167.83M178.41 149.21L167.83 134.65M215.21 130.46L209.65 113.34" stroke="currentColor" stroke-width="18" stroke-opacity=".7" fill="none"/><circle cx="256" cy="256" r="84" fill="none" stroke="currentColor" stroke-width="28"/><circle cx="276" cy="240" r="26" fill="currentColor"/></symbol>
   <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.3"/></symbol>
   <symbol id="i-back" viewBox="0 0 20 20"><path d="m12.5 4.5-5.5 5.5 5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
   <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.3"/></symbol>
@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+d1c6f81aa42f", environment: "production", line: 2188, debugId: "2fdf522c-e3a0-4820-ab69-474258ae03d2" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+2399ef14b203", environment: "production", line: 2188, debugId: "fe437a17-68a3-46db-8194-5995e0719199" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23062,6 +23062,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       }
       return st2.tap.stream;
     }
+    const quiet = (e) => console.warn("[tidemote] audio:", e?.message || e);
     const level = (v) => v <= 0 ? 0 : Math.pow(v, 2);
     const ramp2 = (to2, sec) => {
       const g2 = st2.gain.gain, t = st2.ctx.currentTime;
@@ -23085,7 +23086,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
         } else if (st2.gain) {
           ramp2(0, 0.4);
           setTimeout(() => {
-            if (!st2.on && st2.ctx) st2.ctx.suspend();
+            if (!st2.on && st2.ctx) st2.ctx.suspend().catch(quiet);
           }, 450);
         }
       } catch (err) {
@@ -23120,11 +23121,11 @@ fn evCellWhite(col: vec3f) -> vec3f {
       if (on2) {
         ramp2(0, 0.5);
         setTimeout(() => {
-          if (st2.away) st2.ctx.suspend();
+          if (st2.away) st2.ctx?.suspend().catch(quiet);
         }, 550);
       } else st2.ctx.resume().then(() => {
         if (st2.on && !st2.away) ramp2(level(st2.volume), 1);
-      });
+      }, quiet);
     }
     function setMix(m) {
       st2.mix = fullMix({ ...st2.mix, ...m });
@@ -23192,7 +23193,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
       },
       // resume from inside a click or key press, where autoplay is blocked
       unlock: () => {
-        if (st2.on && st2.ctx && !st2.away) st2.ctx.resume();
+        if (st2.on && st2.ctx && !st2.away) st2.ctx.resume().catch(quiet);
       },
       away,
       toggle: () => setOn(!st2.on),
