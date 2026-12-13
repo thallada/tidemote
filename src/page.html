@@ -397,6 +397,14 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
     <p data-i18n="nogpu.detail" id="nogpu-detail">Tidemote simulates its world on your graphics card through WebGPU. JavaScript is required. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.</p>
     <button type="button" class="nogpu-more" id="nogpu-more" aria-controls="nogpu-detail" aria-expanded="false" hidden></button>
     <div class="nogpu-act" id="nogpu-act" hidden></div>
+    <!-- films of Tidemote running, for a browser that cannot run it: each a still and a link that src/main.js (watchFilms) turns into YouTube's player when clicked -->
+    <section class="watch" aria-labelledby="watch-h">
+      <h2 data-i18n="nogpu.watch.heading" id="watch-h">Watch it run</h2>
+      <div class="watch-row">
+        <a class="watch-film" href="https://youtu.be/plQ21heZye0" target="_blank" rel="noopener" data-yt="plQ21heZye0"><span class="watch-frame"><img src="https://i.ytimg.com/vi/plQ21heZye0/maxresdefault.jpg" alt="" width="1280" height="720" loading="lazy" decoding="async"><i aria-hidden="true"></i></span><span data-i18n="nogpu.watch.trailer" class="watch-cap">The trailer</span></a>
+        <a class="watch-film" href="https://youtu.be/4n1aUnTQKTs" target="_blank" rel="noopener" data-yt="4n1aUnTQKTs"><span class="watch-frame"><img src="https://i.ytimg.com/vi/4n1aUnTQKTs/maxresdefault.jpg" alt="" width="1280" height="720" loading="lazy" decoding="async"><i aria-hidden="true"></i></span><span data-i18n="nogpu.watch.hour" class="watch-cap">One world evolving for an hour, in 4K</span></a>
+      </div>
+    </section>
     <section class="about" aria-labelledby="about-h">
       <h2 data-i18n="nogpu.about.heading" id="about-h">Artificial life, evolving on your GPU</h2>
       <p data-i18n="nogpu.about.p1">Tidemote is a sealed ecosystem of up to millions of particles, and all of them live, eat, breed, and die in your browser, simulated on the GPU with WebGPU. Some cells drink the moving light of the tide. Others graze on the producers, and others hunt the grazers. Scavengers break down the dead and return them to the water as silt, and from that silt the next generation builds its children. Children mutate into new species. Species that bond grow into bodies: filaments, branched fronds, spirals, packed tissues. Some of these bodies grow beating tails and swim. Every 10 to 18 minutes the climate turns, and the world has to begin again in its own way. It makes its own music, too: each cell sings its species' song, over a chorus of the births, kills, and deaths in view. Leave the simulation running and it keeps changing for hours.</p>
