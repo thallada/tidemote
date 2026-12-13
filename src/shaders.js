@@ -1656,7 +1656,9 @@ function willWGSL(K) {
 
 // dp4a: the WGSL language feature packed_4x8_integer_dot_product is available; lifeWG: the workgroup size of
 // the passes over the living list (contactMain, bondBackMain, senseMain, lifeMain, bodyTick), which the list is padded to
-export function simWGSL(K, { dp4a = false, lifeWG = 128 } = {}) {
+// cas: atomicCompareExchangeWeak compiles here (false on Safari versions whose Metal rejects WebKit's helper for it:
+// claimed() then takes a word from 0 with atomicMax and atomicAdd; Engine._casWorks)
+export function simWGSL(K, { dp4a = false, lifeWG = 128, cas = true } = {}) {
   return commonWGSL(K) + /* wgsl */ `
 // Coarse steps (sim.ticks > 1) run lifeMain and mindMain as pipelines of their own (lifeMainCoarse):
 // a 1/60 s step's leaves out everything only a coarse step needs, which saves it registers.
@@ -2257,6 +2259,16 @@ fn ledgerGuild(g: Genome) -> u32 {
   if (g.adhesion <= ${f(K.adhMin)}) { return 2u; }
   return select(0u, 1u, growOf(g).tree);
 }
+// Takes ledger word a from 0 to v (v >= 1): whether this call did, as a compare-exchange from 0 would say. Without
+// a working compare-exchange (cas false: Safari's WebKit generates a helper for it that some versions of Metal reject,
+// "field may not be qualified with an address space"), atomicMax(1) takes a free word and leaves a taken one as it
+// is, and the taker then adds the rest of v: the same winner, the same word once it is done.
+fn claimed(a: u32, v: u32) -> bool {
+  ${cas ? 'return atomicCompareExchangeWeak(&ledger[a], 0u, v).exchanged;' : `let old = atomicMax(&ledger[a], 1u);
+  if (old == 0u && v > 1u) { atomicAdd(&ledger[a], v - 1u); }
+  return old == 0u;`}
+}
+
 fn addEnergy(guild: u32, slot: u32, e: f32) {
   if (e > 0.0) { atomicAdd(&ledger[META_ENERGY + 8u * guild + slot], u32(e * 1000.0 + 0.5)); }
 }
@@ -2283,7 +2295,7 @@ fn finalize(slot: u32) {
 
 // slot k taken for a new species, if free: its counts in the species ledger start afresh
 fn claimSlot(k: u32) -> bool {
-  if (!atomicCompareExchangeWeak(&ledger[META_SLOT + k], 0u, 1u).exchanged) { return false; }
+  if (!claimed(META_SLOT + k, 1u)) { return false; }
   let o = splBase() + SPL_CAUSE + k * SPL_NC;
   for (var c = 0u; c < SPL_NC; c++) { atomicStore(&ledger[o + c], 0u); }
   return true;
@@ -3956,7 +3968,7 @@ ${cellWGSL(K, false, 'act')}
       if (isAnimal(${SENSE.food})) { diagAdd(dg, 14u, 1u); }
     }
     if (E > divE && ${SENSE.silt} != NONE && !th.torpid && age > select(${f(K.mature)} * g.lifespan, select(${f(K.growTipA)}, ${f(K.mature)} * g.lifespan, g.photo > 0.4), tree && (g.photo > 0.4 || g.beat.w > 0.5 || tail)) && (!tree || (budTurn < 3u && !budBlocked))) {
-      if (atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt}], 0u, i + 1u).exchanged) {
+      if (claimed(META_CLAIM + ${SENSE.silt}, i + 1u)) {
         ck = p.kind;
         cr = sampleRole(*g, role, &s);
         if (rnd(&s) < g.mutRate * ${f(K.mutScale)}) {
@@ -3976,7 +3988,7 @@ ${cellWGSL(K, false, 'act')}
     } else if (${SENSE.food} != NONE && (sim.tick + p.id) % ${K.eatEvery | 0}u == 0u && mealDue(sortedFull[${SENSE.food}].kind, (sim.tick + p.id) / ${K.eatEvery | 0}u)) {
       let fk = sortedFull[${SENSE.food}].kind;
       let missed = mealMissed(fk, info, *g, eatEff, ${SENSE.stoneN}, ${SENSE.plantN}, ${SENSE.animN}, max(0.0, ${SENSE.kinN} - bonds), sg, E / (divE * ${f(K.satietyAt)}), &s);
-      let won = !missed && atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.food}], 0u, i + 1u).exchanged;
+      let won = !missed && claimed(META_CLAIM + ${SENSE.food}, i + 1u);
       if (DIAG && canHunt && isAnimal(${SENSE.food})) { diagAdd(dg, 15u, 1u); diagAdd(dg, select(select(17u, 18u, won), 16u, missed), 1u); }
       if (fk >= FIRST_LIFE) { splPair(p.kind, fk, won); }
       if (won) {
@@ -4015,8 +4027,8 @@ ${cellWGSL(K, false, 'act')}
       let tk = sim.tick - sim.ticks + k;
       if (!born && E > divE && ${SENSE.silt} != NONE && !th.torpid && age > select(${f(K.mature)} * g.lifespan, select(${f(K.growTipA)}, ${f(K.mature)} * g.lifespan, g.photo > 0.4), tree && (g.photo > 0.4 || g.beat.w > 0.5 || tail)) && (!tree || (budTurn < 3u && !budBlocked))) {
         born = true;
-        var won = atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt}], 0u, i + 1u).exchanged;
-        if (!won && ${SENSE.silt2} != NONE) { won = atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt2}], 0u, i + 1u).exchanged; }
+        var won = claimed(META_CLAIM + ${SENSE.silt}, i + 1u);
+        if (!won && ${SENSE.silt2} != NONE) { won = claimed(META_CLAIM + ${SENSE.silt2}, i + 1u); }
         if (won) {
           ck = p.kind;
           cr = sampleRole(*g, role, &s);
@@ -4060,7 +4072,7 @@ ${cellWGSL(K, false, 'act')}
             atomicAdd(&ledger[META_CLAIM + fd], 1u);
           } else {
             let cls = select(2u, 0u, fp.kind >= FIRST_LIFE);
-            got = atomicCompareExchangeWeak(&ledger[META_CLAIM + fd], 0u, MEAL_CLAIM | (cls << 29u) | (i + 1u)).exchanged;
+            got = claimed(META_CLAIM + fd, MEAL_CLAIM | (cls << 29u) | (i + 1u));
           }
           if (hunt && isAnimal(fd)) { diagAdd(dg, select(17u, 18u, got), 1u); }
           if (fp.kind >= FIRST_LIFE) { splPair(p.kind, fp.kind, got); }
@@ -4090,7 +4102,7 @@ ${cellWGSL(K, false, 'act')}
 
   // a full gut is dropped as dung: the grain beside the eater becomes a husk of what it held
   if (act == 0u && ${SENSE.silt} != NONE && gut >= ${f(0.98 * K.dungE)}) {
-    if (atomicCompareExchangeWeak(&ledger[META_CLAIM + ${SENSE.silt}], 0u, i + 1u).exchanged) {
+    if (claimed(META_CLAIM + ${SENSE.silt}, i + 1u)) {
       act = 2u; ck = HUSK; ce = gut; gut = 0.0;
     }
   }
@@ -4289,8 +4301,8 @@ fn injectSlots(@builtin(global_invocation_id) gid: vec3u) {
   var slot = NONE;
   // its own slot, if it still holds it (living there, or freed and not yet taken)
   if (!stranger && want >= FIRST_LIFE && want < MAXK && genomeWords[want * G_WORDS + 41u] == serial) {
-    let r = atomicCompareExchangeWeak(&ledger[META_SLOT + want], 0u, 1u);
-    if (r.exchanged || r.old_value == 1u) { slot = want; }
+    ${cas ? `let r = atomicCompareExchangeWeak(&ledger[META_SLOT + want], 0u, 1u);
+    if (r.exchanged || r.old_value == 1u) { slot = want; }` : `if (claimed(META_SLOT + want, 1u) || atomicLoad(&ledger[META_SLOT + want]) == 1u) { slot = want; }`}
   }
   if (slot == NONE) {
     var s = pcg(serial ^ sim.seed ^ (j * 7919u));
@@ -6007,8 +6019,10 @@ override INTERIOR: bool = true;
 // partners at shared walls, never a neck); never a newborn budding (a bud's neck is drawn whole from its side).
 override NECKS: bool = true;
 // the plain pipeline (neither insides nor necks), whose cells listMain keeps under PLAIN_UNTIL: what a cell shows only
-// larger (fineLOD's hairs, tail and teeth) is left out of it
-override SMALL: bool = !INTERIOR && !NECKS;
+// larger (fineLOD's hairs, tail and teeth) is left out of it. (A function, not an override initialized from the
+// other two: Safari cannot evaluate an override's initializer that names other overrides, "Failed to evaluate
+// override value"; both are pipeline constants, so the compiler folds it all the same.)
+fn small() -> bool { return !INTERIOR && !NECKS; }
 // the quad list of listMain's four lists (pointAt, calcAt): their draw arguments (the full pipeline's, the plain one's,
 // the bare one's: with insides, without necks, and calcifying cells), then the full one's particles from the start of a
 // block of n and the bare one's from its end, then the plain one's from the start of a second block of n and calcifying
@@ -6430,7 +6444,7 @@ fn cellOutline(uv: vec2f, dir: vec2f, radius: f32, seed: f32,
   let a = atan2z(q.y, q.x);
   let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.anim * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
   // (teeth only where fine detail shows: elsewhere their pow was taken to be multiplied by 0)
-  let fl = select(fineLOD(radius), 0.0, SMALL);
+  let fl = select(fineLOD(radius), 0.0, small());
   var teeth = 0.0;
   if (fl > 0.0) { teeth = traits.w * fl * 0.018 * pow(max(0.0, cos(a * 17.0 + seed * 11.0)), 6.0); }
   var sd = 0.0;
@@ -7009,7 +7023,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             let g = genomes[p.kind];
             neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
           }
-          // the plain pipeline under PLAIN_UNTIL (NECKS, SMALL); past it the insides' (and a new species' sparkle),
+          // the plain pipeline under PLAIN_UNTIL (NECKS, small()); past it the insides' (and a new species' sparkle),
           // without necks for tissue and matter (with insides left out, interiorFrom past every cell, the full one)
           if (sp.px < PLAIN_UNTIL && sp.anim.novel <= 0.0) {
             plain = atomicAdd(&plainN, 1u);
@@ -7918,7 +7932,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     let s = i.morph.xy;
     let pear = i.morph.zw;
     let inside = interiorLOD(i.geom.x);
-    let fine = select(fineLOD(i.geom.x), 0.0, SMALL);
+    let fine = select(fineLOD(i.geom.x), 0.0, small());
     var membraneSD = 0.0;
     var q = vec2f(0.0);
     var sd = 0.0;
