@@ -1343,7 +1343,7 @@ canvas.niches { width: 100%; height: 160px; display: block; }
 
 /* ------------------------------------------------------------------ intro, failure */
 .intro {
-  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; z-index: 20; padding: 24px 24px calc(16px + var(--safe-b));
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; z-index: 20; padding: 24px 24px calc(16px + var(--safe-b)); overflow-y: auto;
   background: radial-gradient(ellipse at center, rgba(6, 9, 10, 0.6), rgba(6, 9, 10, 0.92) 75%);
   transition: opacity 1.2s ease;
 }
@@ -1374,6 +1374,20 @@ canvas.niches { width: 100%; height: 160px; display: block; }
 .stores { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .intro-note .stores { justify-content: center; }
 /* the error-report choice (src/reports.js) at the very foot, as quiet as the note */
+/* where loading runs long in Firefox: that Chrome is quicker, as quiet as the note */
+.intro p.intro-slow { font-size: 12px; color: var(--ink-3); line-height: 1.5; max-width: 52ch; }
+/* what Tidemote is: a quiet disclosure under the menu, the no-WebGPU page's summary inside, left-aligned to read */
+.intro-about { width: min(560px, 100%); color: var(--ink-3); font-size: 12px; }
+.intro-about summary { display: inline-flex; align-items: center; gap: var(--s1); min-height: 28px; padding: 0 var(--s2); cursor: pointer; letter-spacing: .2em; text-transform: uppercase; font-weight: 500; font-stretch: 112%; list-style: none; }
+.intro-about summary::-webkit-details-marker { display: none; }
+.intro-about summary::after { content: '+'; font-weight: 400; letter-spacing: 0; }
+.intro-about[open] summary::after { content: '\2212'; }
+.intro-about summary:hover, .intro-about summary:focus-visible { color: var(--ink-2); }
+.intro-about .about { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--line); text-align: left; }
+.intro-about .about h2 { margin: 0; font-size: 15px; font-weight: 400; letter-spacing: .06em; color: var(--ink); }
+.intro-about .about p { max-width: none; margin: 0; }
+.intro-about .about ul { margin: 0; padding-left: 1.2em; color: var(--ink-2); font-size: 14px; display: flex; flex-direction: column; gap: var(--s1); }
+.intro.menu-open .intro-about { display: none; }
 .intro-reports { display: inline-flex; align-items: center; gap: var(--s1); min-height: 28px; margin-top: var(--s2); color: var(--ink-3); font-size: 12px; }
 .intro-reports[hidden] { display: none; }
 .intro-reports label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; cursor: pointer; }

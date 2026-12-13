@@ -1404,7 +1404,7 @@ canvas.niches { width: 100%; height: 160px; display: block; }
 
 /* ------------------------------------------------------------------ intro, failure */
 .intro {
-  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; z-index: 20; padding: 24px 24px calc(16px + var(--safe-b));
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; z-index: 20; padding: 24px 24px calc(16px + var(--safe-b)); overflow-y: auto;
   background: radial-gradient(ellipse at center, rgba(6, 9, 10, 0.6), rgba(6, 9, 10, 0.92) 75%);
   transition: opacity 1.2s ease;
 }
@@ -1435,6 +1435,20 @@ canvas.niches { width: 100%; height: 160px; display: block; }
 .stores { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .intro-note .stores { justify-content: center; }
 /* the error-report choice (src/reports.js) at the very foot, as quiet as the note */
+/* where loading runs long in Firefox: that Chrome is quicker, as quiet as the note */
+.intro p.intro-slow { font-size: 12px; color: var(--ink-3); line-height: 1.5; max-width: 52ch; }
+/* what Tidemote is: a quiet disclosure under the menu, the no-WebGPU page's summary inside, left-aligned to read */
+.intro-about { width: min(560px, 100%); color: var(--ink-3); font-size: 12px; }
+.intro-about summary { display: inline-flex; align-items: center; gap: var(--s1); min-height: 28px; padding: 0 var(--s2); cursor: pointer; letter-spacing: .2em; text-transform: uppercase; font-weight: 500; font-stretch: 112%; list-style: none; }
+.intro-about summary::-webkit-details-marker { display: none; }
+.intro-about summary::after { content: '+'; font-weight: 400; letter-spacing: 0; }
+.intro-about[open] summary::after { content: '\2212'; }
+.intro-about summary:hover, .intro-about summary:focus-visible { color: var(--ink-2); }
+.intro-about .about { display: flex; flex-direction: column; gap: var(--s3); margin-top: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--line); text-align: left; }
+.intro-about .about h2 { margin: 0; font-size: 15px; font-weight: 400; letter-spacing: .06em; color: var(--ink); }
+.intro-about .about p { max-width: none; margin: 0; }
+.intro-about .about ul { margin: 0; padding-left: 1.2em; color: var(--ink-2); font-size: 14px; display: flex; flex-direction: column; gap: var(--s1); }
+.intro.menu-open .intro-about { display: none; }
 .intro-reports { display: inline-flex; align-items: center; gap: var(--s1); min-height: 28px; margin-top: var(--s2); color: var(--ink-3); font-size: 12px; }
 .intro-reports[hidden] { display: none; }
 .intro-reports label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; cursor: pointer; }
@@ -2084,6 +2098,8 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
     <div class="intro-rule" aria-hidden="true"><i></i></div>
     <p data-i18n="intro.tagline">A living world of evolving cells.</p>
     <div data-i18n="intro.calib" class="calib" id="calib" role="status">Starting the GPU</div>
+    <!-- where shaders compile one at a time (Firefox) and loading runs long: that it is quicker elsewhere (main.js, slowNote) -->
+    <p data-i18n="intro.slow-firefox" class="intro-slow" id="intro-slow" hidden>Firefox compiles Tidemote's shaders one at a time, so its first start takes a minute or more. In Chrome or Edge it starts in seconds.</p>
     <button data-i18n="intro.begin" type="button" class="begin" id="begin">Begin</button>
     <!-- for those who know Tidemote: the new world's particle count, or a saved world in its place (main.js, the menu) -->
     <div class="menu" id="menu" hidden>
@@ -2095,6 +2111,10 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
       <div class="menu-panel" id="menu-panel" hidden></div>
       <input type="file" id="menu-file" accept=".tidemote,application/gzip" hidden>
     </div>
+    <!-- what Tidemote is, for a visitor waiting on it: the no-WebGPU page's summary, copied in at load (main.js) -->
+    <details class="intro-about" id="intro-about">
+      <summary data-i18n="intro.about">What is this?</summary>
+    </details>
   </div>
   <!-- the desktop app's stores, and on a GPU short of a large world (a phone, or Auto's measure) what it gives up (main.js, stores.js) -->
   <div class="intro-note" id="intro-note" hidden>
@@ -2144,7 +2164,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+f859f2bad21f", environment: "production", line: 2142, debugId: "64c92386-4a5b-492e-a108-4a4bbdd90508" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+7feef9cf97d7", environment: "production", line: 2162, debugId: "a008b5fb-2417-4bb3-87df-521d87c24917" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -49920,6 +49940,16 @@ Reason: ${f2}`));
     });
     $3("intro-reports-info").addEventListener("click", (e) => e.currentTarget.blur());
   }
+  {
+    const about = document.querySelector("#nogpu .about").cloneNode(true);
+    about.removeAttribute("aria-labelledby");
+    about.querySelectorAll("[id]").forEach((n2) => n2.removeAttribute("id"));
+    $3("intro-about").append(about);
+  }
+  var SLOW_NOTE = 2e4;
+  if (serialCompile) setTimeout(() => {
+    if (!$3("intro").classList.contains("ready") && $3("nogpu").hidden) $3("intro-slow").hidden = false;
+  }, SLOW_NOTE);
   var RELOAD = { label: tr("err.reload", "Reload the page"), run: () => location.reload() };
   function fail(title, detail, actions = [], report = null) {
     const eventId = report ? reportFailure(report.id, detail, report.error, report.extra) : null;
@@ -50810,14 +50840,22 @@ ${stack2}`, contentType: "text/plain" }] : [];
     }
     const calText = $3("calib");
     const calBar = document.querySelector(".intro-rule i");
+    let barFull = false;
+    const setBar = (f2) => {
+      calBar.style.width = `${Math.round((barFull ? 1 : f2) * 100)}%`;
+    };
     const calStep = (text2, frac) => {
       calText.textContent = text2;
-      calBar.style.width = `${Math.round(frac * 100)}%`;
+      setBar(0.5 + 0.25 * frac);
     };
     const lateReady = () => !eng.late || eng.late.needDone >= eng.late.need;
     async function awaitLate() {
       const L2 = eng.late;
-      if (!L2) return;
+      if (!L2) {
+        barFull = true;
+        setBar(1);
+        return;
+      }
       const t0 = performance.now(), text2 = calText.textContent;
       (async () => {
         let mine = null;
@@ -50828,7 +50866,13 @@ ${stack2}`, contentType: "text/plain" }] : [];
         if (calText.textContent === mine) calText.textContent = text2;
       })();
       const done2 = serialCompile ? () => L2.done >= L2.total : lateReady;
-      while (!done2() && performance.now() - t0 < (serialCompile ? 18e4 : LATE_WAIT)) await sleep(100);
+      const share2 = serialCompile ? () => L2.done / Math.max(1, L2.total) : () => L2.need ? L2.needDone / L2.need : 1;
+      while (!done2() && performance.now() - t0 < (serialCompile ? 18e4 : LATE_WAIT)) {
+        setBar(0.75 + 0.25 * share2());
+        await sleep(100);
+      }
+      barFull = true;
+      setBar(1);
     }
     function maxParticles() {
       const lim = device.limits;
@@ -55877,7 +55921,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         hide();
       }
       const note = $3("intro-note");
-      const inMenu = (t) => t instanceof Node && (el3.contains(t) || note.contains(t) || $3("intro-fs").contains(t) || $3("intro-reports").contains(t));
+      const inMenu = (t) => t instanceof Node && (el3.contains(t) || note.contains(t) || $3("intro-fs").contains(t) || $3("intro-reports").contains(t) || $3("intro-about").contains(t));
       const MODS = /* @__PURE__ */ new Set(["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock", "ContextMenu"]);
       function onAny(e) {
         if (!$3("nogpu").hidden || introHidden) return;
@@ -57993,6 +58037,7 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
       await awaitLate();
       state.paused = was;
       bootTimes.ready = Math.round(performance.now());
+      $3("intro-slow").hidden = true;
       $3("intro").classList.add("ready");
       menu.ready();
     }).catch((e) => fail(tr("err.start", "Could not start the simulation"), String(e.message || e), [RELOAD], { id: "err.start", error: e }));
