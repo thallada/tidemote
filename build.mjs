@@ -95,7 +95,7 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
         await build({ absWorkingDir: root, entryPoints: ['./src/sentry-client.js'], outfile: file, bundle: true, minify: true, keepNames: true, sourcemap: 'inline', target: 'es2022', format: 'esm', charset: 'utf8', legalComments: 'none', define: { __SENTRY_DEBUG__: 'false', __SENTRY_TRACING__: 'false' } });
         return { path: file };
       });
-      b.onLoad({ filter: /.*/, namespace: 'sentry-client' }, () => ({ contents: 'export const createClient = null;\n', loader: 'js' }));
+      b.onLoad({ filter: /.*/, namespace: 'sentry-client' }, () => ({ contents: 'export const createClient = null, sendFeedback = null;\n', loader: 'js' }));
     },
   };
   const cfg = sentry && { ...sentry, line, debugId: DEBUG_ID_STANDIN };

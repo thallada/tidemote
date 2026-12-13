@@ -55,7 +55,7 @@ import { controlsTable } from './input/controls.js';
 import { createRose } from './rose.js';
 import { storeLinks } from './stores.js';
 import { createPwa, openedAt, appleTouch } from './pwa.js';
-import { canReport, reporting, setReporting, startReports, describeGpu, describeWorld, crumb, reportFailure, reportGpuError } from './reports.js';
+import { canReport, reporting, setReporting, startReports, describeGpu, describeWorld, crumb, reportFailure, reportGpuError, canFeedback, sendFeedback } from './reports.js';
 
 const $ = (id) => document.getElementById(id);
 // error reports, unless turned off (src/reports.js): from the first moment, so the GPU's start is covered too
@@ -3488,7 +3488,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
 <p>${tr('settings.about.p2', "No hand steers any of this: every ecological rule is local. The complex interacting colonies emerge from simple rules acting on the mutating genome each cell carries. The Field Lab's <guide>Guide</guide> explains how it works.", { guide: (c) => `<button type="button" class="link" data-o="guide" data-v="0">${c.join('')}</button>` })}</p></div>`)
         // i18n: the credits: <a1> a link to the developer's site, <a2> to Claude Code's page, <a4> to Codex's, <a3> to SuperCollider's
         + group('made', tr('settings.about.made-by', 'Made by'), `<div class="about"><p>${tr('settings.about.credits', "Developed by <a1>Tyler Hallada</a1> with AI coding tools (<a2>Claude Code</a2> and <a4>Codex</a4>), which wrote most of the code. Graphics and sounds in this game are procedurally generated from code. No generative image, video, or sound AI model content is used in this game. The soundtrack is composed live from the simulation and the cells in view, played in a custom browser port of <a3>SuperCollider</a3>. Every line of text in the interface was reviewed and edited by hand.", { a1: link('https://www.hallada.net'), a2: link('https://claude.com/claude-code'), a3: link('https://supercollider.github.io/'), a4: link('https://openai.com/codex/') })}</p></div>`)
-        + group('src', tr('settings.about.source', 'Source'), `<div class="about"><p>${tr('settings.about.license', 'Free software under the <a1>GPL-3.0</a1>: the code, design notes, and tools used in development are on <a2>GitHub</a2>. Feedback, bug reports, and ideas are welcome as issues.', { a1: link('https://www.gnu.org/licenses/gpl-3.0.html'), a2: link('https://github.com/thallada/tidemote') })}</p>
+        + group('src', tr('settings.about.source', 'Source'), `<div class="about"><p>${tr('settings.about.license', 'Free software under the <a1>GPL-3.0</a1>: the code, design notes, and tools used in development are on <a2>GitHub</a2>. Feedback, bug reports, and ideas are welcome through Send feedback in the menu, or as issues on GitHub.', { a1: link('https://www.gnu.org/licenses/gpl-3.0.html'), a2: link('https://github.com/thallada/tidemote') })}</p>
 <p>${privacy}</p></div>`)
         // (where to get the desktop app, except in it)
         + (globalThis.tidemoteDesktop ? '' : group('desktop', tr('settings.about.desktop', 'Desktop'), `<div class="about"><p>${tr('settings.about.desktop-p', 'Tidemote is also available as a desktop app, which runs best on a computer with a dedicated graphics card.')}</p><div class="stores">${storeLinks()}</div></div>`));
@@ -3498,6 +3498,62 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // i18n: the menu's Install page on an iPhone or iPad: <share> is the Share button's icon
       return group('install', '', `<div class="about"><p>${tr('gamemenu.install-how', 'Tap Share <share></share>, then Add to Home Screen. You can then open Tidemote full screen from its icon, even offline.', { share: () => '<svg class="gm-ico" aria-hidden="true"><use href="#i-share"/></svg>' })}</p>`
         + `<p>${tr('gamemenu.install-saves', 'The installed app stores its saved worlds separately from this browser. To transfer a world, download it from Save and load, then open the file in the app.')}</p></div>`);
+    }
+    // Send feedback (src/reports.js sendFeedback; docs/error-reports.md, Feedback): its kind, the words, an address for a
+    // reply if the viewer wants one, and a performance profile if asked (three seconds measured as Send is pressed)
+    let fbKind = 'bug', fbText = '', fbEmail = '', fbProfile = false, fbBusy = '', fbError = '';
+    const FB_MAX = 4000;
+    const fbCanProfile = () => hasTS && state.phase === 'running';
+    function feedback_() {
+      const off = fbBusy ? ' disabled' : '';
+      // i18n: the menu's Send feedback: the kinds of report
+      const kinds = [['bug', tr('feedback.kind.bug', 'Bug')], ['performance', tr('feedback.kind.performance', 'Performance')], ['idea', tr('feedback.kind.idea', 'Idea')], ['other', tr('feedback.kind.other', 'Other')]]
+        .map(([v, l]) => [v, l, !!fbBusy]);
+      const msgL = tr('feedback.message', 'Message'), mailL = tr('feedback.email', 'Email (optional)');
+      // i18n: the menu's Send feedback: what the message box asks for, by the kind of report chosen
+      const ph = tr('feedback.message.ph', '{kind, select, bug {What happened, and what did you expect?} performance {What feels slow, and when?} idea {What would you like to see?} other {What would you like to tell the developer?}}', { kind: fbKind });
+      const sendL = fbBusy === 'profile' ? tr('feedback.profiling', 'Profiling') : fbBusy === 'send' ? tr('feedback.sending', 'Sending') : tr('feedback.send', 'Send');
+      return group('feedback', '', choice('fb-kind', tr('feedback.kind', 'Type'), '', kinds, fbKind, '')
+        + `<label class="fb-field"><span class="lbl">${msgL}</span><textarea id="fb-text" rows="6" maxlength="${FB_MAX}" spellcheck="true" placeholder="${esc(ph)}"${off}>${esc(fbText)}</textarea></label>`
+        + `<label class="fb-field"><span class="lbl">${mailL}</span><input type="text" id="fb-email" inputmode="email" autocomplete="email" maxlength="200" spellcheck="false" placeholder="${esc(tr('feedback.email.ph', 'Only if you would like a reply'))}" value="${esc(fbEmail)}"${off}></label>`
+        + (fbCanProfile() ? choice('fb-profile', tr('feedback.profile', 'Include a performance profile'), '', [[1, tr('settings.on', 'On'), !!fbBusy], [0, tr('settings.off', 'Off'), !!fbBusy]], fbProfile ? 1 : 0, 'fbprofile') : '')
+        // i18n: the menu's Send feedback: what a report carries and where it goes
+        + `<p class="gm-note">${tr('feedback.note', 'Sent privately to the developer via Sentry, with your browser, graphics card, and world settings so problems can be reproduced. Never your saved worlds.')}</p>`
+        + (fbError ? `<p class="gm-note fb-error" role="alert">${esc(fbError)}</p>` : '')
+        + `<div class="gm-acts"><button type="button" class="btn hot-btn" data-o="fb-send" data-v="0"${fbBusy || !fbText.trim() ? ' disabled' : ''}>${sendL}</button></div>`);
+    }
+    // what a report says of this device beside what error reports say (the GPU, the world: reports.js)
+    function deviceNow() {
+      const nav = navigator;
+      return { userAgent: nav.userAgent, platform: nav.userAgentData?.platform || nav.platform || undefined, mobile: nav.userAgentData?.mobile,
+        language: nav.language, cores: nav.hardwareConcurrency, memoryGB: nav.deviceMemory, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`,
+        coarse: isCoarse, input: mode.glyphs, pad: pads.id || undefined, standalone: matchMedia('(display-mode: standalone)').matches, desktop: !!desk };
+    }
+    async function sendFb() {
+      const message = fbText.trim();
+      if (fbBusy || !message) return;
+      fbError = '';
+      const files = [];
+      if (fbProfile && fbCanProfile()) {
+        fbBusy = 'profile'; render();
+        try { files.push({ filename: 'profile.json', data: JSON.stringify(await measureProfile(), null, 1), contentType: 'application/json' }); }
+        catch (e) { console.warn('[tidemote] profile for feedback:', e); }
+      }
+      fbBusy = 'send'; render();
+      let r;
+      try { r = await sendFeedback({ kind: fbKind, message: message.slice(0, FB_MAX), email: fbEmail.trim().slice(0, 200), files, more: { device: deviceNow() } }); }
+      catch (e) { r = { ok: false, status: String(e?.message || e) }; }
+      fbBusy = '';
+      if (r.ok) {
+        fbText = ''; fbProfile = false;
+        flash(tr('flash.feedback-sent', 'Feedback sent. Thank you!'));
+        if (!el.hidden && page === 'feedback') show('root', 'feedback'); else render();
+        return;
+      }
+      // i18n: the menu's Send feedback, when it could not be sent: too many from this page, or anything else ({status} what went wrong)
+      fbError = r.status === 'limit' ? tr('feedback.limit', 'You have sent several reports already. Reload the page to send more.')
+        : tr('feedback.failed', 'Could not send your feedback ({status}). Check your connection and try again.', { status: String(r.status) });
+      render();
     }
     // the saves list's foot: where they are kept, and a file opened
     function worldsFoot() {
@@ -3559,11 +3615,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         + item('settings', tr('gamemenu.settings', 'Settings'), 'V')
         + item('controls', tr('gamemenu.controls', 'Controls'), '?')
         + item('about', tr('gamemenu.about', 'About Tidemote'))
+        + (canFeedback ? item('feedback', tr('gamemenu.feedback', 'Send feedback')) : '')
         + (pwa.can() ? item('install', tr('gamemenu.install', 'Install Tidemote')) : '')
         + (desk ? `<hr>${quitRow()}` : '') + '</nav>';
     }
     // i18n: the menu's pages, their headings
-    const TITLE = () => ({ worlds: tr('gamemenu.worlds-title', 'Save and load'), files: tr('gamemenu.files-title', 'Open a file'), new: tr('gamemenu.new-title', 'New world'), events: tr('gamemenu.events-title', 'Pool events'), about: tr('gamemenu.about-title', 'About Tidemote'), install: tr('gamemenu.install-title', 'Install Tidemote') });
+    const TITLE = () => ({ worlds: tr('gamemenu.worlds-title', 'Save and load'), files: tr('gamemenu.files-title', 'Open a file'), new: tr('gamemenu.new-title', 'New world'), events: tr('gamemenu.events-title', 'Pool events'), about: tr('gamemenu.about-title', 'About Tidemote'), feedback: tr('gamemenu.feedback-title', 'Send feedback'), install: tr('gamemenu.install-title', 'Install Tidemote') });
     function header() {
       const x = `<button type="button" class="ghost" data-g="close" aria-label="${tr('gamemenu.close', 'Close menu')}"><svg><use href="#i-close"/></svg></button>`;
       if (page === 'root') {
@@ -3578,14 +3635,14 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (el.hidden) return;
       // (the control under the pointer or focus is drawn anew: focus kept on the same one)
       const a = document.activeElement, at = a && el.contains(a) ? { g: a.dataset.g, o: a.dataset.o, v: a.dataset.v, id: a.id } : null;
-      const typing = a?.id === 'w-name' ? [a.selectionStart, a.selectionEnd] : null;
+      const typing = a && (a.tagName === 'TEXTAREA' || a.type === 'text') ? [a.selectionStart, a.selectionEnd, a.scrollTop] : null;
       el.dataset.page = page;
       head.innerHTML = header();
-      setHTML(body, page === 'root' ? root_() : `<div class="opts">${page === 'worlds' ? worlds_() + worldsFoot() : page === 'files' ? files_() : page === 'new' ? new_() : page === 'events' ? climate_() : page === 'install' ? install_() : about_()}</div>`);
+      setHTML(body, page === 'root' ? root_() : `<div class="opts">${page === 'worlds' ? worlds_() + worldsFoot() : page === 'files' ? files_() : page === 'new' ? new_() : page === 'events' ? climate_() : page === 'install' ? install_() : page === 'feedback' ? feedback_() : about_()}</div>`);
       if (at) {
         const sel = at.id ? `#${CSS.escape(at.id)}` : at.g ? `[data-g="${at.g}"]` : at.o ? `[data-o="${at.o}"][data-v="${CSS.escape(at.v ?? '')}"]` : null;
         const b = sel && el.querySelector(sel);
-        if (b && canFocus(b)) { b.focus({ preventScroll: true }); if (typing) b.setSelectionRange(...typing); }
+        if (b && canFocus(b)) { b.focus({ preventScroll: true }); if (typing && b.setSelectionRange) { b.setSelectionRange(typing[0], typing[1]); b.scrollTop = typing[2]; } }
       }
     }
     // a page shown, focus on where it begins: the row it was opened from going back, the name being typed to save (or with
@@ -3600,7 +3657,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       const pad = mode.glyphs === 'pad', q = (s) => body.querySelector(s);
       const to = p === 'root' ? q(`[data-g="${at || 'world'}"]`)
         : p === 'worlds' ? (at === 'load' ? q('[data-o="w-load"]') || q('[data-o="w-open"]') : pad || isCoarse ? q('[data-o="w-save"]') : q('#w-name'))
-        : p === 'new' ? q('[data-o="n"][aria-pressed="true"]') : q('button, [tabindex="0"]');
+        : p === 'new' ? q('[data-o="n"][aria-pressed="true"]')
+        : p === 'feedback' ? (pad || isCoarse ? q('[data-o="fb-kind"][aria-pressed="true"]') : q('#fb-text')) : q('button, [tabindex="0"]');
       (to && canFocus(to) ? to : el.querySelector('[data-g]'))?.focus({ preventScroll: true });
     }
     function open(p = 'root', at = null) {
@@ -3672,7 +3730,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (g === 'close' || g === 'world') close();
       else if (g === 'root') back();
       else if (g === 'save' || g === 'load') show('worlds', g);
-      else if (g === 'new' || g === 'events' || g === 'about') show(g);
+      else if (g === 'new' || g === 'events' || g === 'about' || g === 'feedback') { if (g === 'feedback') fbError = ''; show(g); }
       else if (g === 'install') { if (pwa.can() === 'prompt') pwa.prompt().catch(() => {}); else show('install'); }
       else if (g === 'settings' || g === 'controls') away(g);
       else if (g === 'quit') { if (unsaved()) { quitAsk = true; render(); el.querySelector('[data-g="quit-save"]')?.focus({ preventScroll: true }); } else quit(false); }
@@ -3685,11 +3743,28 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (id === 'n') { pickN = v === 'auto' ? 'auto' : +v; render(); return; }
       if (id === 'new-go' || id === 'new-first') { begin(id === 'new-first'); return; }
       if (id === 'ev-start') { if (!climate.event) climate.force(v); close(); return; }
+      if (id === 'fb-kind') { fbKind = v; render(); return; }
+      if (id === 'fb-profile') { fbProfile = !!+v; render(); return; }
+      if (id === 'fb-send') { sendFb(); return; }
       if (id.startsWith('ev-')) { state.events[id.slice(3)] = !!+v; applyEvents(); persist(); render(); return; }
       if (id === 'guide') { close(); lab.open('guide'); }
     }
-    body.addEventListener('input', (e) => { if (e.target.id === 'w-name') wName = e.target.value; });
-    body.addEventListener('keydown', (e) => { if (e.target.id === 'w-name' && e.key === 'Enter') { e.preventDefault(); worldAct('w-save'); } });
+    body.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.id === 'w-name') wName = t.value;
+      else if (t.id === 'fb-email') fbEmail = t.value;
+      else if (t.id === 'fb-text') {
+        fbText = t.value;
+        // (Send follows the words in place: the box keeps focus and its caret)
+        const send = body.querySelector('[data-o="fb-send"]');
+        if (send && !fbBusy) send.disabled = !fbText.trim();
+      }
+    });
+    body.addEventListener('keydown', (e) => {
+      if (e.target.id === 'w-name' && e.key === 'Enter') { e.preventDefault(); worldAct('w-save'); }
+      // (Ctrl or ⌘ and Enter sends from the message box)
+      if (e.target.id === 'fb-text' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendFb(); }
+    });
     // the wordmark and a phone's Menu: open it (focus into it, as Esc and a controller's Menu do), or close it
     for (const b of openers) b.addEventListener('click', () => act('menu'));
     return { open, close, back, render, isOpen: () => !el.hidden, page: () => page };
@@ -3698,6 +3773,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // GPU and one simulation step dispatch by dispatch, with what was drawn, copied as JSON.
   async function copyProfile() {
     flash(tr('flash.profiling', 'Profiling for three seconds'));
+    const json = JSON.stringify(await measureProfile());
+    try { await navigator.clipboard.writeText(json); flash(tr('flash.profile-copied', 'Profile copied')); } catch { prompt(tr('settings.perf.profile-prompt', 'Copy performance profile:'), json); }
+  }
+  // (Copy profile's report, and a feedback report's attachment)
+  async function measureProfile() {
     const passes = {};
     let frames = 0, gpu = 0;
     // (beside any other listener, the tuner's own profile, handed back as found)
@@ -3717,14 +3797,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const world = { simTime: Math.round(eng.simTime), ticks: eng.ticks, lean: eng.leanRan, grid: eng.grid, level: +eng.level.toFixed(4), frost: +eng.frost.toFixed(3),
       rain: +eng.rain.toFixed(3), temp: +eng.temp.toFixed(1), era: climate?.name, eraLevel: climate?.levelTo,
       event: ev ? { type: ev.type, phase: climate.phase, since: Math.round(eng.simTime - ev.t) } : null };
-    const json = JSON.stringify({ ua: navigator.userAgent, gpu: [a.vendor, a.architecture, a.description].filter(Boolean).join(' / '),
+    return { ua: navigator.userAgent, gpu: [a.vendor, a.architecture, a.description].filter(Boolean).join(' / '),
       canvas: [canvas.width, canvas.height], dpr: devicePixelRatio, scale: renderScale, particles: eng.count, neighbors: eng.maxScan, living: life.counts[3],
       // the tuner's knobs: each one's level, Auto or fixed, and what it has learned of its cost on this device
       tune: Object.fromEntries(Object.entries(tune).map(([id, k]) => [id, { level: k.level, auto: tuneAuto(id), cost: k.cost == null ? null : +k.cost.toFixed(3),
         ...(k.rel ? { rel: k.rel.map((r) => (r == null ? null : +r.toFixed(3))) } : {}), ...(k.ratio ? { ratio: +k.ratio.toFixed(3) } : {}) }])),
       cssPPU: +cssPPU().toFixed(1), speed: state.speed, boot: bootTimes, fps: +perf.fps.toFixed(1), aim: Math.round(1000 / frameTarget()), why: perf.why, adapt: perf.log, audio: sound.load,
-      world, frameMs: per(gpu), passes: Object.fromEntries(Object.entries(passes).sort((x, y) => y[1] - x[1]).map(([k, x]) => [k, per(x)])), step });
-    try { await navigator.clipboard.writeText(json); flash(tr('flash.profile-copied', 'Profile copied')); } catch { prompt(tr('settings.perf.profile-prompt', 'Copy performance profile:'), json); }
+      world, frameMs: per(gpu), passes: Object.fromEntries(Object.entries(passes).sort((x, y) => y[1] - x[1]).map(([k, x]) => [k, per(x)])), step };
   }
   // full screen from the rail, where it can be had (canFullscreen; flipFullscreen), the button following it
   const fsBtn = $('fs');

@@ -18,13 +18,13 @@ function fakePad() {
 
 /**
  * Open the page: { size: { width, height }, intro: keep the intro's menu up (a visitor's browser), file, max (particles),
- * scale (device pixels per CSS px, for screenshots) }. Resolves to
+ * scale (device pixels per CSS px, for screenshots), browser ('chromium': Playwright's, SwiftShader without a GPU; lib/browser.mjs) }. Resolves to
  * { page, browser, check, done, T(fn), pad: { plug, press, hold, down, up, stick, trig, idle } } once the world runs.
  */
-export async function openPage({ size = { width: 1366, height: 768 }, intro = false, file = 'dist/tidemote.html', max = 65536, scale = 1 } = {}) {
+export async function openPage({ size = { width: 1366, height: 768 }, intro = false, file = 'dist/tidemote.html', max = 65536, scale = 1, browser: browserName = 'chrome' } = {}) {
   const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); fs.createReadStream(path.resolve(file)).pipe(res); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const browser = await chromium.launch(launchOptions({ args: ['--enable-unsafe-webgpu'] }));
+  const browser = await chromium.launch(launchOptions({ args: ['--enable-unsafe-webgpu'], browser: browserName }));
   const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: scale });
   if (vk) await ctx.addInitScript(retryAdapter);
   await ctx.addInitScript(fakePad);
