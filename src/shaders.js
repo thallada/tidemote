@@ -2269,7 +2269,10 @@ fn deriveMetab(g: Genome) -> f32 {
         + ${f(K.beatWill ? 0 : K.beatCost)} * g.beat.x * g.beat.y * select(0.0, 1.0, (g.dev.x >= 0x80000000u || g.tail.x > 0.0) && g.adhesion > ${f(K.adhMin)})) * ${f(K.metab)};
 }
 
-fn finalize(g: ptr<storage, Genome, read_write>) {
+// (by slot, not a pointer: a storage pointer can't be a function's argument in Firefox and Safari, which lack WGSL's
+// unrestricted_pointer_parameters)
+fn finalize(slot: u32) {
+  let g = &genomes[slot];
   let s = max((*g).dGlint + (*g).dHusk + (*g).dFlesh, 1e-3);
   (*g).dGlint = (*g).dGlint / s;
   (*g).dHusk = (*g).dHusk / s;
@@ -2393,7 +2396,7 @@ fn mutateInto(slot: u32, parentKind: u32, s: ptr<function, u32>) {
   g.serial = atomicAdd(&ledger[1], 1u) + 1u;
   g.born = sim.time;
   g.depth = pg.depth + 1u;
-  finalize(g);
+  finalize(slot);
 }
 
 // A spark of life founds a species suited to the water it sparked in (t).
@@ -2446,7 +2449,7 @@ fn randomInto(slot: u32, s: ptr<function, u32>, t: f32) {
   g.born = sim.time;
   g.depth = 0u;
   genomes[slot] = g;
-  finalize(&genomes[slot]);
+  finalize(slot);
 }
 
 // A new particle's id. The counter is a u32 and wraps after 2^32 births (days at Max in a big world);
