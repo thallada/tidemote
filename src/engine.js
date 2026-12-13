@@ -84,6 +84,21 @@ export function compileFailure(message, label) {
   return `${head}\n${m}`;
 }
 
+// Whether a compute pipeline using atomicCompareExchangeWeak compiles. Safari's WebKit writes a Metal helper for it
+// that some versions of Metal reject (iOS 18's: "field may not be qualified with an address space", a whole sim
+// failing to compile); there the sim takes its claims without it (simWGSL's cas). One small pipeline, compiled once.
+export async function casWorks(device) {
+  const code = `@group(0) @binding(0) var<storage, read_write> w: array<atomic<u32>>;
+@compute @workgroup_size(1) fn main() { if (atomicCompareExchangeWeak(&w[0], 0u, 1u).exchanged) { atomicAdd(&w[1], 1u); } }`;
+  try {
+    await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code, label: 'casProbe' }), entryPoint: 'main' }, label: 'casProbe' });
+    return true;
+  } catch (e) {
+    console.warn('[tidemote] atomicCompareExchangeWeak does not compile here; claims take atomicMax instead:', String(e?.message || e).slice(-300));
+    return false;
+  }
+}
+
 // --------------------------------------------------------------------- engine
 // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
 // late: return before the pipelines a new world can do without (LATE) are ready; until then coarse
@@ -532,7 +547,8 @@ class Engine {
       return m;
     };
     this.modules = [];
-    this.simModule = await shader({ code: simWGSL(K, { dp4a, lifeWG }), label: 'sim' });
+    const cas = await casWorks(d);
+    this.simModule = await shader({ code: simWGSL(K, { dp4a, lifeWG, cas }), label: 'sim' });
     this.pickModule = await shader({ code: PICK_WGSL, label: 'pick' });
     this.listenModule = await shader({ code: LISTEN_WGSL, label: 'listen' });
     this.watchModule = await shader({ code: WATCH_WGSL, label: 'watch' });
