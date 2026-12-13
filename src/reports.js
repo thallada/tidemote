@@ -6,7 +6,7 @@
 // without SENTRY_DSN (build.mjs) has no client at all and none of this shows. In the desktop app the choice is also
 // told to its main process (desktop/errors.js), which reports its own errors and native crashes (a renderer or GPU
 // process gone) by it from its next launch's first moment, and which says what both share (the storefront).
-import { createClient } from './sentry-client.js';
+import { createClient, sendFeedback as sendFeedbackNow } from './sentry-client.js';
 import { reportsOn, keepReports, scrubEvent, scrubBreadcrumb, bareUrl, failFingerprint, createLimiter, gpuContext, automated, reportable } from './telemetry.js';
 import { LOCALE } from './i18n.js';
 
@@ -110,4 +110,44 @@ export function reportGpuError(error) {
   crumb('gpu', `${kind}: ${msg.slice(0, 200)}`);
   if (deviceGone || !gpuOnce(`${kind}:${msg}`)) return;
   try { api.capture(reportable(msg.split('\n')[0], kind), { level: 'error', tags: { failure: 'gpu-uncaptured', 'gpu.error': kind }, extra: { message: msg }, fingerprint: failFingerprint(kind, msg) }); } catch { /* as above */ }
+}
+
+// Feedback (the menu's Send feedback; docs/error-reports.md, Feedback): what the viewer wrote, sent when they press
+// Send, whether error reports are on or off, with what the error reports would say of the page (the GPU, the world,
+// their breadcrumbs where they run) and any files given (a performance profile). A few a page at most.
+const MAX_FEEDBACK = 5;
+let fed = 0;
+/** Whether this build can send feedback (and so shows the menu's row). */
+export const canFeedback = !!(CFG && sendFeedbackNow);
+/** Sends feedback: kind (bug, performance, idea, other), message, email (optional, for a reply), files
+ *  ([{ filename, data, contentType }]), more (contexts to add: { name: {...} }). Resolves to { ok, id, status }.
+ *  In an automated browser nothing is sent: the report is kept as globalThis.__tidemoteFeedback for a check to read. */
+export async function sendFeedback({ kind, message, email = '', files = [], more = {} }) {
+  if (!canFeedback) return { ok: false, status: 'unavailable' };
+  if (fed >= MAX_FEEDBACK) return { ok: false, status: 'limit' };
+  const page = bareUrl(location.href);
+  const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  if (desk && !shell) shell = await shellCall('info');
+  const dist = desk ? shell?.store : 'web';
+  let world = null;
+  try { world = worldOf?.() ?? null; } catch { /* the page's own state broken: sent without it */ }
+  const contexts = {
+    ...(gpu ? { gpu } : {}), ...(world ? { world } : {}), ...more,
+    app: { app: desk ? 'desktop' : 'web', store: dist || undefined, release: CFG.release || undefined, locale: LOCALE, page },
+  };
+  const tags = { 'feedback.kind': kind, app: desk ? 'desktop' : 'web', locale: LOCALE, reports: reporting() ? 'on' : 'off',
+    ...(dist ? { store: dist } : {}), ...(gpu ? { 'gpu.vendor': gpu.vendor_name || 'unknown', 'gpu.architecture': gpu.architecture || 'unknown' } : {}) };
+  // (Sentry's feedback list shows the message alone: its kind leads it)
+  const params = { message: `[${kind}] ${message}`, email: email || undefined, url: page, source: 'menu' };
+  const attachments = files.map((f) => ({ filename: f.filename, data: f.data, contentType: f.contentType || 'application/json' }));
+  if (automated()) {
+    globalThis.__tidemoteFeedback = { params, tags, contexts, attachments: attachments.map((a) => ({ filename: a.filename, bytes: a.data.length })) };
+    fed++;
+    return { ok: true, id: 'automated', status: 'automated' };
+  }
+  const r = await sendFeedbackNow({
+    dsn: CFG.dsn, release: CFG.release || undefined, environment: shell?.environment || (local ? 'development' : CFG.environment), dist: dist || undefined,
+  }, { params, tags, contexts, attachments, from: api?.scope || null });
+  if (r.ok) fed++;
+  return r;
 }

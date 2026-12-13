@@ -11,6 +11,14 @@ crashes with their minidumps (`desktop/errors.js`, `@sentry/electron`; the pure 
 viewer's choice to the main process so it holds from the next launch's first moment. The details are in
 [desktop.md](desktop.md), Error reports.
 
+## Feedback
+
+The menu's **Send feedback** (shown wherever the build can report) sends what the viewer writes to the same Sentry project as [User Feedback](https://docs.sentry.io/product/user-feedback/), into its Feedback inbox rather than its issues: a kind (bug, performance, idea, other; the tag `feedback.kind`, and the message's lead, `[bug] ...`), the words (up to 4,000 characters), an email only if the viewer types one, and, when **Include a performance profile** is on, three seconds measured as Send is pressed (Copy profile's JSON, `measureProfile` in `src/main.js`) attached as `profile.json`. Each report carries what an error report would say: the GPU, the world and its settings (`describeWorld`), the app, store and release, and a `device` context (user agent, platform, cores, memory, screen, input). Feedback goes whether error reports are on or off, since the viewer pressed Send; with them on, their breadcrumbs go too.
+
+It is sent by a client of its own (`sendFeedback` in `src/sentry-client.js`: no integrations, closed once Sentry answers) so it never starts error reporting, and the page says whether Sentry took it (a 2xx) or why not. One page sends five at most. Sentry's own spam filter and rate limits apply to the inbox; a report worth tracking can be turned into a GitHub issue from Sentry (its GitHub integration). An automated browser sends nothing: the report is kept as `globalThis.__tidemoteFeedback`, which `tools/feedback-check.mjs` drives and reads.
+
+Nothing here posts to GitHub directly: creating an issue needs a token with write access, which any page or app shipped to visitors would give away, and issues are public.
+
 Every build sends them to Tidemote's Sentry project (org `hallada`, project `tidemote`, US region): its DSN is the default in `build.mjs` (`SENTRY_DSN_DEFAULT`; a browser's DSN is public by design, it only lets events in). `npm run build` (and `build:site`, `desktop/scripts/stage.mjs`) reads:
 
 | Variable | What it does |

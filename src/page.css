@@ -802,6 +802,13 @@ body[data-glyphs="pad"] .gm-item kbd { display: none; }
 .gm-quit p, .gm-note { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.45; }
 .gm-note { margin: var(--s3) 0; color: var(--ink-3); }
 .gm-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
+/* the menu's Send feedback: a box for the words and one for an address, each under its name */
+.fb-field { display: grid; gap: var(--s1); margin: var(--s2) 0; }
+.fb-field textarea { font: 400 13px/1.45 var(--sans); color: var(--ink); background: rgba(127, 214, 223, 0.05); border: 1px solid var(--line); border-radius: 0;
+  padding: 8px 10px; width: 100%; min-height: 110px; max-height: 40vh; resize: vertical; user-select: text; -webkit-user-select: text; }
+.fb-field :is(textarea, input)::placeholder { color: var(--ink-3); }
+.fb-field :is(textarea, input):disabled { opacity: .5; }
+.fb-error { color: var(--hot); }
 /* Settings → Performance → World: the particle count, and the link to the menu's New world */
 .set-n { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 30px; }
 .set-n b { color: var(--ink); font-weight: 400; font-variant-numeric: tabular-nums; }
