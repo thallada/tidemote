@@ -73,6 +73,9 @@ const touchOnly = !matchMedia('(any-hover: hover)').matches;
 // a browser that compiles pipelines one at a time, holding the GPU's queue meanwhile (Firefox's wgpu, 2026-12): the
 // second wave of shaders waits for the GPU's measure (kickLate)
 const serialCompile = /Firefox\//.test(navigator.userAgent);
+// the most storage buffers one shader stage binds (vsPoint, listMain, scatterMain): asked of the device, and an adapter
+// that allows fewer cannot run the page (boot)
+const STORAGE_BUFFERS = 10;
 const throttles = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (isCoarse && !matchMedia('(any-pointer: fine)').matches));
 // What the tuner holds back (tuner.js adaptation), as Settings → Performance says it: each knob below its best, by its
 // level, the render scale on Auto, and the frame rate aimed lower
@@ -345,16 +348,32 @@ async function boot(tries = 4) {
   const lim = adapter.limits;
   // (each error report names the GPU: its vendor and architecture, as the browser tells them)
   describeGpu(adapter.info, { timestamps: hasTS, fallback: !!adapter.info?.isFallbackAdapter, maxBuffer: lim.maxBufferSize, maxStorageBinding: lim.maxStorageBufferBindingSize, tries: 5 - tries });
+  // vsPoint, listMain and scatterMain each bind STORAGE_BUFFERS storage buffers in one stage. An adapter that allows fewer
+  // fails them as a shader error (Firefox on a Mac: wgpu's strict WebGPU limits on Metal give 9, and the cells' pipeline
+  // is refused with "Unable to derive an implicit layout"), so say so before compiling anything
+  const fewBuffers = ['maxStorageBuffersPerShaderStage', 'maxStorageBuffersInVertexStage']
+    .filter((k) => lim[k] !== undefined && lim[k] < STORAGE_BUFFERS);
+  if (fewBuffers.length) {
+    const limits = Object.fromEntries(fewBuffers.map((k) => [k, lim[k]]));
+    fail(tr('err.few-buffers', 'This browser\'s WebGPU is too limited for Tidemote'),
+      serialCompile
+        // i18n: {n} is how many storage buffers the browser allows in one shader stage, {need} how many Tidemote needs
+        ? tr('err.few-buffers.firefox', 'Firefox\'s WebGPU on this computer lets a shader read {n} buffers at once, and Tidemote\'s need {need}. Chrome or Edge should run it here, as should Safari on macOS 26 or later.', { n: Math.min(...Object.values(limits)), need: STORAGE_BUFFERS })
+        // i18n: {n} is how many storage buffers the browser allows in one shader stage, {need} how many Tidemote needs
+        : tr('err.few-buffers.detail', 'This browser\'s WebGPU lets a shader read {n} buffers at once, and Tidemote\'s need {need}. A current version of Chrome or Edge may run it on this device.', { n: Math.min(...Object.values(limits)), need: STORAGE_BUFFERS }),
+      [], { id: 'err.few-buffers', extra: { limits } });
+    return;
+  }
   const device = await adapter.requestDevice({
     requiredFeatures: hasTS ? ['timestamp-query'] : [],
     requiredLimits: {
       maxStorageBufferBindingSize: Math.min(lim.maxStorageBufferBindingSize, 2 ** 31 - 4),
       maxBufferSize: Math.min(lim.maxBufferSize, 2 ** 31 - 4),
-      maxStorageBuffersPerShaderStage: Math.min(lim.maxStorageBuffersPerShaderStage, 10),
+      maxStorageBuffersPerShaderStage: Math.min(lim.maxStorageBuffersPerShaderStage, STORAGE_BUFFERS),
       // (the vertex and fragment stages' own counts, where the browser has them: Safari keeps them at the default 8
       // unless asked, and vsPoint reads 10, "Generated pipeline layout is not valid"; Chrome follows the limit above)
       ...Object.fromEntries(['maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage'].filter((k) => lim[k] !== undefined)
-        .map((k) => [k, Math.min(lim[k], lim.maxStorageBuffersPerShaderStage, 10)])),
+        .map((k) => [k, Math.min(lim[k], lim.maxStorageBuffersPerShaderStage, STORAGE_BUFFERS)])),
     },
   });
   bootTimes.device = Math.round(performance.now());
