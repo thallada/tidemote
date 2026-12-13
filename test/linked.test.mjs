@@ -75,7 +75,7 @@ test('the card page shows a card at once, then its portrait, and says why when i
     const s = await state(page);
     assert.equal(s.state, 'done', `the portrait drawn (${s.text} ${s.hint})`);
     assert.deepEqual(await page.evaluate(() => globalThis.__said),
-      ['Looking for a GPU (1 of 3)', 'Compiling the studio (2 of 3)', 'Drawing its portrait (3 of 3)', 'Portrait drawn']);
+      ['Looking for a GPU (1 of 3)', 'Preparing portrait renderer (2 of 3)', 'Drawing portrait (3 of 3)', 'Portrait drawn']);
     // the card drawn again with its portrait, its genome and its link still in it
     const last = await cardPng(page);
     assert.ok(differ(portraitOf(first), portraitOf(last)) > 4, 'the portrait swapped in for the sigil');
@@ -105,11 +105,11 @@ test('the card page shows a card at once, then its portrait, and says why when i
     await page.waitForFunction(() => document.getElementById('linked-status').dataset.state === 'fail', null, { timeout: 15_000 });
     const s = await state(page);
     assert.match(s.text, /no GPU/);
-    assert.match(s.hint, /WebGPU[\s\S]*no WebGPU/);
+    assert.match(s.hint, /WebGPU[\s\S]*does not support WebGPU/);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#linked-status i')).clipPath !== 'none'), true, 'the alert drawn');
     await page.hover('#linked-status');
     await page.waitForFunction(() => !document.getElementById('tip').hidden);
-    assert.match(await page.textContent('#tip'), /drawn on the GPU[\s\S]*no WebGPU/);
+    assert.match(await page.textContent('#tip'), /drawn on the GPU[\s\S]*does not support WebGPU/);
     const tip = await rect(page, '#tip'), card = await page.evaluate(() => getComputedStyle(document.getElementById('tip')).zIndex);
     assert.ok(tip.height > 0 && +card > 55, 'the hint over the card page');
     await fits(page);
