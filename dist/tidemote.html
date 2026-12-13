@@ -2144,7 +2144,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+e7efccff52ca", environment: "production", line: 2142, debugId: "a78e5de8-da33-40b7-a318-d651d335afc1" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+763b017626d0", environment: "production", line: 2142, debugId: "d23c9b6e-8ded-472c-a5ab-714614536576" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -50591,7 +50591,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
           if (calibWait?.res !== res) return;
           const w2 = calibWait;
           calibWait = null;
-          w2.res(perf.samples.length ? median(perf.samples) : 1e3);
+          w2.res(perf.samples.length ? median(perf.samples) : null);
         }, 4500);
       });
     }
@@ -50866,6 +50866,21 @@ ${stack2}`, contentType: "text/plain" }] : [];
       calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: n2 }), 0.6);
       let t = await measure2();
       if (calibCut) return n2;
+      if (t == null) {
+        calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: n2 }), 0.7);
+        await Promise.race([eng.startLate(), sleep(6e4), cut2]);
+        if (calibCut) return n2;
+        t = await measure2();
+        if (calibCut) return n2;
+      }
+      if (t == null) {
+        const final2 = await allocDown(clampN(throttles ? 32768 : 131072));
+        seedWorld(final2);
+        state.busy = false;
+        perf.calib = { size: [canvas.width, canvas.height], n1: n2, t1: null, next: final2 };
+        calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: final2 }), 1);
+        return final2;
+      }
       const log = perf.calib = { size: [canvas.width, canvas.height], n1: n2, t1: t };
       const founders = (m) => Math.max(1, m * K3.foundLife);
       const ms1 = log.ms1 = await livingMs();
@@ -50878,6 +50893,13 @@ ${stack2}`, contentType: "text/plain" }] : [];
         calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: m }), 0.8);
         const t2 = await measure2();
         if (calibCut) return m;
+        if (t2 == null) {
+          Object.assign(log, { n2: m, t2, next: m });
+          calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: m }), 1);
+          measuredN = m;
+          persist();
+          return m;
+        }
         const ms2 = await livingMs();
         Object.assign(log, { n2: m, t2, ms2 });
         const slope = (ms2 - ms1) / (founders(m) - founders(n2)), each = ms2 / founders(m);
