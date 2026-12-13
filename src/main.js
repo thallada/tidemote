@@ -1002,7 +1002,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       }
       if (calText.textContent === mine) calText.textContent = text;
     })();
-    while (!lateReady() && performance.now() - t0 < LATE_WAIT) await sleep(100);
+    // (where pipelines compile one at a time, each one still to come holds the world's frames for seconds: there the
+    // intro waits for the whole wave, its line counting them, up to three minutes)
+    const done = serialCompile ? () => L.done >= L.total : lateReady;
+    while (!done() && performance.now() - t0 < (serialCompile ? 180000 : LATE_WAIT)) await sleep(100);
   }
   function maxParticles() {
     const lim = device.limits;

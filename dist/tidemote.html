@@ -2144,7 +2144,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+1dcb173fc296", environment: "production", line: 2142, debugId: "6776dbf3-f3ac-4e39-a49f-63d60c1f0dbb" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+f859f2bad21f", environment: "production", line: 2142, debugId: "64c92386-4a5b-492e-a108-4a4bbdd90508" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -24044,7 +24044,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
           q2.bg[i] = null;
         }
       };
-      if (late) for (const q2 of this.compParts) q2.desc.forEach((desc, i) => this._later.push({ desc, compute: false, set: partSet(q2, i) }));
+      if (late && this._leanKernels !== false) for (const q2 of this.compParts) q2.desc.forEach((desc, i) => this._later.push({ desc, compute: false, set: partSet(q2, i) }));
       this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q2) => q2.desc.map((desc, i) => d.createRenderPipelineAsync(desc).then(partSet(q2, i))))).then(() => this._rebindLate()).catch(() => {
       });
       this.pField = rPipe({
@@ -50006,9 +50006,9 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "a4a1445ec8cbe272") return;
+      if (localStorage.getItem(key) === "065d5aa738e97aaa") return;
       const res = await Promise.race([fetch("fresh-shaders.txt", { cache: "no-store" }), new Promise((r) => setTimeout(r, 2e3))]);
-      if (res) localStorage.setItem(key, "a4a1445ec8cbe272");
+      if (res) localStorage.setItem(key, "065d5aa738e97aaa");
     } catch {
     }
   }
@@ -50827,7 +50827,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
         }
         if (calText.textContent === mine) calText.textContent = text2;
       })();
-      while (!lateReady() && performance.now() - t0 < LATE_WAIT) await sleep(100);
+      const done2 = serialCompile ? () => L2.done >= L2.total : lateReady;
+      while (!done2() && performance.now() - t0 < (serialCompile ? 18e4 : LATE_WAIT)) await sleep(100);
     }
     function maxParticles() {
       const lim = device.limits;
