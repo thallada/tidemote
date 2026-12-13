@@ -870,6 +870,8 @@ body[data-glyphs="pad"] .gm-item kbd { display: none; }
 .fb-field :is(textarea, input)::placeholder { color: var(--ink-3); }
 .fb-field :is(textarea, input):disabled { opacity: .5; }
 .fb-error { color: var(--hot); }
+/* (on a short screen the box starts smaller, so Send shows without scrolling; it still grows with a drag) */
+@media (max-height: 720px) { .fb-field textarea { min-height: 64px; height: 64px; } .gmenu[data-page="feedback"] .gm-note { margin: var(--s2) 0; } }
 /* Settings → Performance → World: the particle count, and the link to the menu's New world */
 .set-n { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 30px; }
 .set-n b { color: var(--ink); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -2130,7 +2132,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+c32ef62b36b8", environment: "production", line: 2128, debugId: "83f05f81-1968-45e9-b0a9-3ba25132ef89" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@0.1.0+e5e2cc035f95", environment: "production", line: 2130, debugId: "43cc3fc0-c2db-476f-a4a8-b5e2208a3f23" };
 
   // src/sea.js
   var SEA_N = 256;
