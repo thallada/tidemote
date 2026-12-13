@@ -22,6 +22,10 @@ while IFS= read -r -d '' a; do
   echo "$os: $name, $(find "$dst/$os" -type f | wc -l) files, $(du -sh "$dst/$os" | cut -f1)"
 done < <(find "$src" -type f \( -name 'Tidemote-*.zip' -o -name 'Tidemote-*.tar.gz' \) -print0)
 [ "$found" -gt 0 ] || { echo "no Tidemote archives under $src" >&2; exit 1; }
+# every OS or none: a store given two of three builds would ship without the third, unnoticed
+for os in windows mac linux; do
+  [ -d "$dst/$os" ] || { echo "$os: no archive under $src" >&2; exit 1; }
+done
 # Electron's framework is held together by symlinks; an unzip that flattened them would ship a Mac build
 # whose signature no longer verifies.
 if [ -d "$dst/mac" ] && [ -z "$(find "$dst/mac" -type l -print -quit)" ]; then
