@@ -307,7 +307,8 @@ async function boot(tries = 4) {
     else fail(tr('err.no-webgpu', 'This browser doesn\'t support WebGPU'), tr('err.no-webgpu.detail', 'Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.'));
     return;
   }
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  // (a browser that finds no high-performance adapter is asked once more for any: a virtual machine's Safari)
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) ?? await navigator.gpu.requestAdapter();
   if (!adapter) { fail(tr('err.no-adapter', 'No GPU adapter available'), tr('err.no-adapter.detail', 'WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings.')); return; }
   const hasTS = adapter.features.has('timestamp-query');
   const lim = adapter.limits;
