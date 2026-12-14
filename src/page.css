@@ -783,7 +783,7 @@ span.set-reset { display: inline-flex; align-items: center; gap: var(--s3); colo
 .gmenu > .sec-h > .ghost { flex: none; margin-right: -6px; }
 .gmenu > .sec-h > .gm-back { margin: 0 0 0 -8px; }
 .gm-title { display: flex; align-items: center; gap: 9px; }
-.gm-title .mark { width: 20px; height: 20px; color: var(--cyan); flex: none; }
+.gm-title .mark { width: 20px; height: 20px; color: var(--cyan); flex: none; translate: 0 -1.5px; } /* as .brand .mark: the dial on the capitals' middle */
 .gm-title span { font-size: 14px; font-weight: 300; letter-spacing: .32em; font-stretch: 125%; }
 .gm-sub { order: 3; flex-basis: 100%; margin: 0 0 var(--s2); min-height: 16px; color: var(--ink-3); font-size: 12px; letter-spacing: .04em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gmenu > .scroll { margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) var(--s3); }
