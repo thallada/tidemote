@@ -1125,26 +1125,17 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
   }
   let strideL = max(1.0, max(totL, f32(allL) / 3.0) / ${f(K.liveScan)});
   let strideM = max(1.0, max(totM, f32(allM) / 3.0) / max(f32(sim.maxScan) - min(totL, ${f(K.liveScan)}), 48.0));
-  // sums are scaled by strideM after the scan, the living's by strideL / strideM at the switch below
+  // sums are scaled by strideM after the scan, the living's by strideL / strideM between the two loops
   let stride = strideM;
   var st = strideL;
   var at = select(0.0, rnd(&s) * strideL, strideL > 1.0);
-  for (var k = 0u; k < 18u; k++) {
-    if (k == 9u) {
-      let toM = strideL / strideM;
-      overlap *= toM; deepOther *= toM; preyNear *= toM; force *= toM; crowd *= toM; crowdP *= toM; pack *= toM; kinVel *= toM; kinN *= toM; jF *= toM; nIn *= toM;
-      st = strideM;
-      at = select(0.0, rnd(&s) * strideM, strideM > 1.0);
-    }
-    let live = k < 9u;
-    let k9 = i32(k % 9u);
-    let cell = u32(((cc.y + k9 / 3 - 1 + gh) % gh) * gw + (cc.x + k9 % 3 - 1 + gw) % gw);
+  // Living neighbors (k = 0..8): split from matter so neither loop carries the other's branches or live registers.
+  for (var k = 0; k < 9; k++) {
+    let cell = u32(((cc.y + k / 3 - 1 + gh) % gh) * gw + (cc.x + k % 3 - 1 + gw) % gw);
     let cs0 = cellStart[cell];
-    let lvk = cellStart[LIVE_AT + cell];
-    let rs0 = select(cs0 + lvk, cs0, live);
-    let len = f32(select(cellStart[cell + 1u] - cs0 - lvk, lvk, live));
+    let len = f32(cellStart[LIVE_AT + cell]);
     for (; at < len; at += st) {
-      let j = rs0 + u32(at);
+      let j = cs0 + u32(at);
       let q = sortedLite[j];
       var d = q.pos - p.pos;
       d -= world * round(d * invWorld);
@@ -1156,7 +1147,6 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
       let qk = q.kr & 1023u;
       if ((q.kr & JELLY_PIERCE) != 0u && qk != p.kind && r < myR + bitcast<f32>(q.pad) + ${f(K.sheathGap)}) { tear += 1e4; }
       if ((q.kr & JELLY_RENT) != 0u && qk == p.kind && r < LINK_R) { tear += st; }
-      let a = clamp((sdot(sg.z, q.s0) + sdot(sg.w, q.s1)) * ${f(K.affScale)}, -1.0, 1.0);
       // A tight body's kin keep personal space only down to touching (where their two roles' sizes
       // meet), so they press membrane to membrane, and keep less of their signature forces beyond it.
       var bk = beta; var invBk = invBeta; var invOMk = invOM; var sigK = 1.0;
@@ -1172,95 +1162,64 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
         // a tree's shape is its bonds': its branches neither draw together nor apart
         if (tree || withTail) { sigK = 0.0; }
       }
-      let shape = 1.0 - abs(2.0 * x - 1.0 - bk) * invOMk;
       var join = false;
       var fr: f32;
       // how fr changes with distance (coarse steps' gradient), and the pull that scales shape
       var dfr = 0.0;
       var pull = 0.0;
-      if (qk >= FIRST_LIFE) {
-        // its own kind in the way stops it (a tree fills space without overlapping itself); strangers are shoved aside
-        if (budTurn < 3u && qk == p.kind && distance(d, budAt) < 0.7 * budGap) { budBlocked = true; }
-        // a hungry forager lets other species inside its personal space so it can reach them
-        let core = select(1.0, ${f(K.huntCore)}, canHunt && qk != p.kind);
-        if (x < bk) { fr = (x * invBk - 1.0) * core; } else { fr = a * shape * sigK; }${W('mFr0 = fr; mFl = 0.0;')}
-        // hungry foragers are drawn toward the cells their diet favors
-        if ((q.kr & (1u << 12u)) != 0u && r < 0.5) { plantN += 1.0; }
-        if ((q.kr & (1u << 12u)) == 0u && qk != p.kind) { animN += 1.0; }
-        let appetite = select(0.0, select(gFlesh, ${f(K.grazePref)} * gGlint + ${f(K.plantPref)} * gFlesh, (q.kr & (1u << 12u)) != 0u) * eatEff * ${f(K.hunt)}, canHunt && qk != p.kind && (q.kr & walled) == 0u);
-        if (x >= bk) { fr += appetite * shape; pull = a + appetite; } else { dfr = core * invBk * invR; }
-        // an animal that is not a hunter swims away from hunters near it, the harder the closer they are
-        if ((q.kr & (1u << 14u)) != 0u && qk != p.kind && gFlesh <= 0.5 && gPhoto <= 0.4) { threat = true; fr -= ${f(K.flee)} * min(gSwim, 1.0) * (1.0 - x);${W(`mFl = ${f(K.flee)} * min(gSwim, 1.0) * (1.0 - x);`)} }
-        crowd += (1.0 - x) * select(1.0, ${f(K.kinShade)}, bonding && qk == p.kind);
-        if ((q.kr & (1u << 12u)) != 0u) { crowdP += (1.0 - x) * select(1.0, ${f(K.kinShade)}, bonding && qk == p.kind); }
-        if (DIAG) {
-          if (x < beta) { overlap += 1.0; }
-          if (qk != p.kind && r < 0.5 * (myR + bitcast<f32>(q.pad))) { deepOther += 1.0; }
-          if (qk != p.kind && (q.kr & (1u << 12u)) == 0u && r < 2.0 * EAT_R) { preyNear += vec2f(select(0.0, 1.0, r < EAT_R), 1.0); }
-        }
-        if (r < LINK_R) { let w = 1.0 - r / LINK_R; pack += w * w; }
-        if (qk == p.kind) {
-          kinVel += unpack2x16float(q.vel);
-          kinN += 1.0;
-          if ((q.kr & (1u << 15u)) != 0u && r < ${f(K.tailSpace)}) { tailNear = true; }
-        }
-        if (r < LINK_R) {
-          // color only blends within a species, so mixed neighborhoods stay visibly mixed
-          if (qk == p.kind) {
-            let w = 1.0 - r / LINK_R;
-            csum += unpack4x8unorm(q.col).rgb * w;
-            wsum += w;
-          }
-          // (a free bond slot may take it up: asked at the pair's end, below, where less is held)
-          join = bonding && !tree && qk == p.kind && j != n1 && j != n2 && (q.kr & ((1u << 13u) | (1u << 15u))) == 0u && ((!keep1 && r < d1) || (!keep2 && r < d2));
-        }
-        if (seekHunt && r < EAT_R && qk != p.kind && (q.kr & ((1u << 13u) | walled)) == 0u) {
-          // how far its signature is from this cell's: |s - my|^2
-          let far = sdot(q.s0, q.s0) + sdot(q.s1, q.s1) - 2.0 * (sdot(q.s0, sg.x) + sdot(q.s1, sg.y)) + myNorm;
-          if (far > ${f(K.kin)}) {
-            // grazers crop plant cells; flesh-eaters hunt animals (and crop plants reluctantly)
-            let plant = (q.kr & (1u << 12u)) != 0u;
-            let pref = select(gFlesh, ${f(K.grazePref)} * gGlint + ${f(K.plantPref)} * gFlesh, plant);
-            let sc = pref - r;
-            if (pref > DIET_MIN && sc > foodScore) { foodScore = sc; food = j; }
-            if (pref > DIET_MIN && coarse) { let gt = vec4f(sc) > fsc; fc = pushedU(fc, vec4u(j), gt); fsc = pushedF(fsc, vec4f(sc), gt); }
-          }
-        }
+      // its own kind in the way stops it (a tree fills space without overlapping itself); strangers are shoved aside
+      if (budTurn < 3u && qk == p.kind && distance(d, budAt) < 0.7 * budGap) { budBlocked = true; }
+      // a hungry forager lets other species inside its personal space so it can reach them
+      let core = select(1.0, ${f(K.huntCore)}, canHunt && qk != p.kind);
+      // hungry foragers are drawn toward the cells their diet favors
+      if ((q.kr & (1u << 12u)) != 0u && r < 0.5) { plantN += 1.0; }
+      if ((q.kr & (1u << 12u)) == 0u && qk != p.kind) { animN += 1.0; }
+      if (x < bk) {
+        fr = (x * invBk - 1.0) * core;${W('mFr0 = fr; mFl = 0.0;')}
+        dfr = core * invBk * invR;
       } else {
-        fr = select(0.0, a * shape * ${f(K.matterPull)}, x >= beta);${W('mFr0 = fr; mFl = 0.0;')}
-        pull = a * ${f(K.matterPull)};
-        if (qk == STONE || qk == FRAMBOID) {
-          // stone (and a framboid) is solid: it pushes cells out however hard they swim, and shelters those among it
-          if (r < ${f(K.stoneR)}) {
-            stoneF += d * ((r - ${f(K.stoneR)}) / (${f(K.stoneR)} * r));
-            // its push, g(r) = 1/stoneR - 1/r along d, has gradient -(g I + d d' / r^3)
-            let gs = (r - ${f(K.stoneR)}) / (${f(K.stoneR)} * r); let cs = 1.0 / (r2 * r);
-            jS -= vec3f(gs + cs * d.x * d.x, cs * d.x * d.y, gs + cs * d.y * d.y);
-          }
-          if (r < 0.5) { stoneN += 1.0; }
-        } else {
-          if (hungry && qk != SILT && x >= beta) {
-            fr += gHusk * eatEff * ${f(K.forage)} * shape;
-            pull += gHusk * eatEff * ${f(K.forage)};
-          }
-          if (qk == SILT) { nutr += 1.0; }
-          // a cell ready to divide looks for a grain every tick, so in a coarse step a grain counts if it
-          // came within reach at any tick of it: the closest approach of their paths over the step
-          var rc = r;
-          if (qk == SILT && coarse) {
-            let w = unpack2x16float(q.vel) - selfVel;
-            let ww = dot(w, w);
-            rc = length(d + w * select(0.0, clamp(-dot(d, w) / ww, 0.0, sim.dt), ww > 1e-12));
-          }
-          if (qk == SILT && rc < EAT_R) {
-            if (rc < siltD) { siltD2 = siltD; silt2 = silt; siltD = rc; silt = j; }
-            else if (rc < siltD2) { siltD2 = rc; silt2 = j; }
-          } else if (qk != SILT && r < EAT_R && seek) {
-            let dv = gHusk;
-            let sc = dv - r;
-            if (dv > DIET_MIN && sc > foodScore) { foodScore = sc; food = j; }
-            if (dv > DIET_MIN && coarse) { let gt = vec4f(sc) > fsc; fc = pushedU(fc, vec4u(j), gt); fsc = pushedF(fsc, vec4f(sc), gt); }
-          }
+        let a = clamp((sdot(sg.z, q.s0) + sdot(sg.w, q.s1)) * ${f(K.affScale)}, -1.0, 1.0);
+        let shape = 1.0 - abs(2.0 * x - 1.0 - bk) * invOMk;
+        fr = a * shape * sigK;${W('mFr0 = fr; mFl = 0.0;')}
+        let appetite = select(0.0, select(gFlesh, ${f(K.grazePref)} * gGlint + ${f(K.plantPref)} * gFlesh, (q.kr & (1u << 12u)) != 0u) * eatEff * ${f(K.hunt)}, canHunt && qk != p.kind && (q.kr & walled) == 0u);
+        fr += appetite * shape;
+        pull = a + appetite;
+      }
+      // an animal that is not a hunter swims away from hunters near it, the harder the closer they are
+      if ((q.kr & (1u << 14u)) != 0u && qk != p.kind && gFlesh <= 0.5 && gPhoto <= 0.4) { threat = true; fr -= ${f(K.flee)} * min(gSwim, 1.0) * (1.0 - x);${W(`mFl = ${f(K.flee)} * min(gSwim, 1.0) * (1.0 - x);`)} }
+      crowd += (1.0 - x) * select(1.0, ${f(K.kinShade)}, bonding && qk == p.kind);
+      if ((q.kr & (1u << 12u)) != 0u) { crowdP += (1.0 - x) * select(1.0, ${f(K.kinShade)}, bonding && qk == p.kind); }
+      if (DIAG) {
+        if (x < beta) { overlap += 1.0; }
+        if (qk != p.kind && r < 0.5 * (myR + bitcast<f32>(q.pad))) { deepOther += 1.0; }
+        if (qk != p.kind && (q.kr & (1u << 12u)) == 0u && r < 2.0 * EAT_R) { preyNear += vec2f(select(0.0, 1.0, r < EAT_R), 1.0); }
+      }
+      if (r < LINK_R) { let w = 1.0 - r / LINK_R; pack += w * w; }
+      if (qk == p.kind) {
+        kinVel += unpack2x16float(q.vel);
+        kinN += 1.0;
+        if ((q.kr & (1u << 15u)) != 0u && r < ${f(K.tailSpace)}) { tailNear = true; }
+      }
+      if (r < LINK_R) {
+        // color only blends within a species, so mixed neighborhoods stay visibly mixed
+        if (qk == p.kind) {
+          let w = 1.0 - r / LINK_R;
+          csum += unpack4x8unorm(q.col).rgb * w;
+          wsum += w;
+        }
+        // (a free bond slot may take it up: asked at the pair's end, below, where less is held)
+        join = bonding && !tree && qk == p.kind && j != n1 && j != n2 && (q.kr & ((1u << 13u) | (1u << 15u))) == 0u && ((!keep1 && r < d1) || (!keep2 && r < d2));
+      }
+      if (seekHunt && r < EAT_R && qk != p.kind && (q.kr & ((1u << 13u) | walled)) == 0u) {
+        // how far its signature is from this cell's: |s - my|^2
+        let far = sdot(q.s0, q.s0) + sdot(q.s1, q.s1) - 2.0 * (sdot(q.s0, sg.x) + sdot(q.s1, sg.y)) + myNorm;
+        if (far > ${f(K.kin)}) {
+          // grazers crop plant cells; flesh-eaters hunt animals (and crop plants reluctantly)
+          let plant = (q.kr & (1u << 12u)) != 0u;
+          let pref = select(gFlesh, ${f(K.grazePref)} * gGlint + ${f(K.plantPref)} * gFlesh, plant);
+          let sc = pref - r;
+          if (pref > DIET_MIN && sc > foodScore) { foodScore = sc; food = j; }
+          if (pref > DIET_MIN && coarse) { let gt = vec4f(sc) > fsc; fc = pushedU(fc, vec4u(j), gt); fsc = pushedF(fsc, vec4f(sc), gt); }
         }
       }
       if (x >= bk) { dfr = select(-2.0, 2.0, 2.0 * x < 1.0 + bk) * invOMk * invR * pull; }
@@ -1283,6 +1242,90 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
       }
     }
     at -= len;
+  }
+  {
+    let toM = strideL / strideM;
+    overlap *= toM; deepOther *= toM; preyNear *= toM; force *= toM; crowd *= toM; crowdP *= toM; pack *= toM; kinVel *= toM; kinN *= toM; jF *= toM; nIn *= toM;
+  }
+  st = strideM;
+  at = select(0.0, rnd(&s) * strideM, strideM > 1.0);
+  // Matter neighbors (k = 0..8): skips living-only checks and skips sdot/force when x < beta.
+  if (allM > 0u) {
+    for (var k = 0; k < 9; k++) {
+      let cell = u32(((cc.y + k / 3 - 1 + gh) % gh) * gw + (cc.x + k % 3 - 1 + gw) % gw);
+      let cs0 = cellStart[cell];
+      let lvk = cellStart[LIVE_AT + cell];
+      let rs0 = cs0 + lvk;
+      let len = f32(cellStart[cell + 1u] - rs0);
+      for (; at < len; at += st) {
+        let j = rs0 + u32(at);
+        let q = sortedLite[j];
+        var d = q.pos - p.pos;
+        d -= world * round(d * invWorld);
+        let r2 = dot(d, d);
+        if (r2 >= R2 || r2 < 1e-12) { continue; }
+        nIn += 1.0;
+        let r = sqrt(r2);
+        let x = r * invR;
+        let qk = q.kr & 1023u;
+        var fr = 0.0;
+        var pull = 0.0;
+        if (x >= beta) {
+          let a = clamp((sdot(sg.z, q.s0) + sdot(sg.w, q.s1)) * ${f(K.affScale)}, -1.0, 1.0);
+          let shape = 1.0 - abs(2.0 * x - 1.0 - beta) * invOM;
+          fr = a * shape * ${f(K.matterPull)};
+          pull = a * ${f(K.matterPull)};
+          if (hungry && qk != STONE && qk != FRAMBOID && qk != SILT) {
+            fr += gHusk * eatEff * ${f(K.forage)} * shape;
+            pull += gHusk * eatEff * ${f(K.forage)};
+          }
+        }${W('mFr0 = fr; mFl = 0.0;')}
+        if (qk == STONE || qk == FRAMBOID) {
+          // stone (and a framboid) is solid: it pushes cells out however hard they swim, and shelters those among it
+          if (r < ${f(K.stoneR)}) {
+            stoneF += d * ((r - ${f(K.stoneR)}) / (${f(K.stoneR)} * r));
+            // its push, g(r) = 1/stoneR - 1/r along d, has gradient -(g I + d d' / r^3)
+            let gs = (r - ${f(K.stoneR)}) / (${f(K.stoneR)} * r); let cs = 1.0 / (r2 * r);
+            jS -= vec3f(gs + cs * d.x * d.x, cs * d.x * d.y, gs + cs * d.y * d.y);
+          }
+          if (r < 0.5) { stoneN += 1.0; }
+        } else {
+          if (qk == SILT) { nutr += 1.0; }
+          // a cell ready to divide looks for a grain every tick, so in a coarse step a grain counts if it
+          // came within reach at any tick of it: the closest approach of their paths over the step
+          var rc = r;
+          if (qk == SILT && coarse) {
+            let w = unpack2x16float(q.vel) - selfVel;
+            let ww = dot(w, w);
+            rc = length(d + w * select(0.0, clamp(-dot(d, w) / ww, 0.0, sim.dt), ww > 1e-12));
+          }
+          if (qk == SILT && rc < EAT_R) {
+            if (rc < siltD) { siltD2 = siltD; silt2 = silt; siltD = rc; silt = j; }
+            else if (rc < siltD2) { siltD2 = rc; silt2 = j; }
+          } else if (qk != SILT && r < EAT_R && seek) {
+            let dv = gHusk;
+            let sc = dv - r;
+            if (dv > DIET_MIN && sc > foodScore) { foodScore = sc; food = j; }
+            if (dv > DIET_MIN && coarse) { let gt = vec4f(sc) > fsc; fc = pushedU(fc, vec4u(j), gt); fsc = pushedF(fsc, vec4f(sc), gt); }
+          }
+        }
+        ${W('mPair(j, q, d, r, x < beta, false, mFr0, fr);')}
+        if (x >= beta) {
+          force += d * (fr / r);
+          if (coarse) {
+            let dfr = select(-2.0, 2.0, 2.0 * x < 1.0 + beta) * invOM * invR * pull;
+            let gr = fr / r;
+            let c = (dfr * r - fr) / (r2 * r);
+            jF -= vec3f(gr + c * d.x * d.x, c * d.x * d.y, gr + c * d.y * d.y);
+            let w = abs(gr) + abs(c) * r2;
+            vN += unpack2x16float(q.vel) * w;
+            wN += w;
+            wN2 += w * w;
+          }
+        }
+      }
+      at -= len;
+    }
   }
   overlap *= stride; deepOther *= stride; preyNear *= stride;
   force *= stride;
@@ -3586,7 +3629,6 @@ fn contactMain(@builtin(global_invocation_id) gid: vec3u) {
       if (j == i) { continue; }
       let q = sortedLite[j];
       let qpos = q.pos;
-      let qvel = unpack2x16float(q.vel);
       var d = qpos - p.pos;
       d -= world * round(d / world);
       let r2 = dot(d, d);
@@ -3614,8 +3656,9 @@ fn contactMain(@builtin(global_invocation_id) gid: vec3u) {
       if (pulls && (qJ & JELLY_WALL) != 0u && !strange && r2 < sqr(myR + qR + pullR)) {
         pullAt += vec3f(d, 1.0);
       }
-      if (spill && (q.kr & JELLY_HOLE) != 0u && (q.kr & 1023u) == p.kind) { holeAt += vec4f(d, qvel); holeN += 1.0; }
+      if (spill && (q.kr & JELLY_HOLE) != 0u && (q.kr & 1023u) == p.kind) { holeAt += vec4f(d, unpack2x16float(q.vel)); holeN += 1.0; }
       if (r2 >= ${f(K.crowdVisc > 0 ? 1.5625 : 1)} * touchQ * touchQ) { continue; }
+      let qvel = unpack2x16float(q.vel);
       let r = sqrt(r2);
       let n = d / r;
       let touch = ${f(K.bodyGive)} * touchQ;
@@ -5835,9 +5878,9 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
           if (qp.kind != p.kind) { continue; }
           let qs = heldSlot(qp.id);
           if (qs == NONE) { continue; }
-          let qst = sway[qs];
-          if (qst.anchor.x <= -1.5) {
-            let qp0 = -qst.anchor - vec2f(2.0);
+          let qAnchor = sway[qs].anchor;
+          if (qAnchor.x <= -1.5) {
+            let qp0 = -qAnchor - vec2f(2.0);
             var qd = qp.pos - qp0;
             qd -= world * round(qd / world);
             p0 = p.pos - qd;
@@ -6082,6 +6125,8 @@ override REC_LIST: u32 = 0u;
 override DETAIL_TIER: u32 = 3u;
 // false when pointPrep confirmed the cell has no ghost, active interaction, bite wound, novel sparkle, fresh meal or newborn glow.
 override SPECIAL_FX: bool = true;
+// true when the cell may have a living producer bite wound (without ghost, active interaction, meal, or neck overhead).
+override BITE_FX: bool = true;
 // Lossless compile-time interior architecture specialization (0: granular/jewel 0,1; 1: lobes/lipid/hyaline 2,3,5; 2: flow/foam 4,6; 3: all).
 override ARCH_MODE: u32 = 3u;
 // the plain pipeline (neither insides nor necks), whose cells listMain keeps under PLAIN_UNTIL: what a cell shows only
@@ -7670,8 +7715,10 @@ fn pointCell(ii: u32) -> PointCellOut {
   }
   let hasMeal = alive && px >= 7.5 && an.ate > 0.0 && an.ate < DIGEST_T * cellTempo(p.id);
   let isNewborn = alive && px >= 7.5 && p.age < 0.10;
-  let specialFx = ghost || actMode != 0u || (!ghost && an.mark > 0.0) || an.novel > 0.0 || hasMeal || isNewborn;
-  let flags = select(0u, 1u, specialFx) | select(0u, 2u, alive) | select(0u, 4u, hasNecks) | (archMode << 3u);
+  let hasBite = !ghost && an.mark > 0.0;
+  let biteFx = hasBite && px >= 7.5;
+  let specialFx = ghost || actMode != 0u || (hasBite && px < 7.5) || an.novel > 0.0 || hasMeal || isNewborn || hasNecks;
+  let flags = select(0u, 1u, specialFx) | select(0u, 2u, alive) | select(0u, 4u, biteFx) | (archMode << 3u);
   rec.quad = vec4f(d, px * qExtent, qExtent);
   return PointCellOut(rec, flags);
 }
@@ -7690,14 +7737,14 @@ fn pointPrep(@builtin(global_invocation_id) gid: vec3u) {
   pointRecW[recSlot] = out.rec;
   let specialFx = (out.flags & 1u) != 0u;
   let alive = (out.flags & 2u) != 0u;
-  let hasNecks = (out.flags & 4u) != 0u;
+  let biteFx = (out.flags & 4u) != 0u;
   let archMode = (out.flags >> 3u) & 3u;
   let px = out.rec.geom.x;
   var listId = 0u;
   if (specialFx) { listId = 0u; }
-  else if (hasNecks) { listId = 8u + archMode; }
+  else if (biteFx) { listId = 8u + archMode; }
   else if (!alive || px < 7.5 || (view.interiorFrom >= 1e8 && px < 30.0)) { listId = 1u; }
-  else if (px <= 22.0) { listId = 2u + archMode; }
+  else if (px <= select(22.0, 30.0, archMode == 0u)) { listId = 2u + archMode; }
   else { listId = 5u + archMode; }
   let pos = atomicAdd(&quadW[5u + listId * 4u], 1u);
   atomicStore(&quadW[QUAD_HEAD + n + recCap + listId * recCap + pos], recSlot);
@@ -7750,7 +7797,7 @@ struct RecPO {
     o.fx = rec.fx;
   } else {
     o.squash = vec4f(rec.squash.xy, 0.0, 0.0);
-    o.fx = vec4f(rec.fx.x, 0.0, 0.0, 0.0);
+    o.fx = select(vec4f(rec.fx.x, 0.0, 0.0, 0.0), vec4f(rec.fx.x, 0.0, rec.fx.z, rec.fx.w), BITE_FX);
   }
   o.jelly = rec.jelly;
   o.tile = rec.tile;
@@ -8450,7 +8497,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           }
         }
         // Living producer turgor depression: subtle soft membrane sag where cytoplasm was drained (no Pac-Man apple-bite!)
-        if (SPECIAL_FX && i.fx.z > 0.0) {
+        if ((SPECIAL_FX || BITE_FX) && i.fx.z > 0.0) {
           let at = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.96;
           let r = 0.17 * i.fx.z + 0.016 * i.fx.z * i.fx.z * sin(a * 13.0 + seed * 41.0);
           osd = -smoothUnion(-osd, length(qL - at) - r, 0.18);
@@ -8619,7 +8666,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let coldSlow = (1.0 - 0.90 * torp) * (1.0 - 0.95 * sleep) * (1.0 - 0.85 * dying);
         let digT = select(1.0, DIGEST_T * cellTempo(p.id), SPECIAL_FX);
         let mealAmt = select(0.0, select(0.0, smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.45, 1.0, i.tile.y / digT)), i.tile.y < digT), SPECIAL_FX);
-        let bite = select(0.0, clamp(i.fx.z, 0.0, 1.0), SPECIAL_FX);
+        let bite = select(0.0, clamp(i.fx.z, 0.0, 1.0), SPECIAL_FX || BITE_FX);
         let metab = (0.48 + 0.52 * full + 0.48 * clamp(pace, 0.0, 1.0) + 0.55 * mealAmt) * coldSlow;
 
         let cph = seed * TAU;
@@ -8715,7 +8762,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let bodyMod = clamp(0.84 + 0.36 * (nClump - 0.5) + relief3D * 0.34, 0.55, 1.38);
         // Fresh bite wound on a producer: locally empties/pales plastids behind the notch with a faint crisp rim
         var woundPale = 0.0;
-        if (SPECIAL_FX && bite > 0.02) {
+        if ((SPECIAL_FX || BITE_FX) && bite > 0.02) {
           let wAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.78;
           woundPale = exp(-dot(q - wAt, q - wAt) / 0.16) * bite;
         }
@@ -8924,7 +8971,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           if (SPECIAL_FX && dying > 0.02) {
             extraRgb += vec3f(0.86, 0.92, 1.00) * smoothstep(0.52, 0.90, nClump) * dying * inside * 0.28;
           }
-          if (SPECIAL_FX && bite > 0.02) {
+          if ((SPECIAL_FX || BITE_FX) && bite > 0.02) {
             // Localized cytoplasmic clearing/paling (chloroplast withdrawal) right behind the contact zone + subtle rim sheen
             let bAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.74;
             let bNear = exp(-dot(q - bAt, q - bAt) / 0.24);
