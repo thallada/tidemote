@@ -1174,6 +1174,9 @@ export function createNoteView(g) {
       return anchorOf(st, pts, (p) => shows(p, 24));
     };
     const P = { tone: INK, draws: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
+    // the rows in this look of the cells a note was found with (by id: told as found, its shape rides with those cells
+    // rather than with whatever of the species the view has come to hold), else of the species
+    const idRows = (key, ids, kind) => (ids ? viewRows(key, ids, (v) => { const rows = []; for (const id of ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; }) : M.rows(kind));
     // a point on a shape's outline for its label to hang on (a place in the world): chosen once (first(loops)); once the
     // view has left it behind, the outline's point nearest where it was that still shows, so the label stays by the
     // shape rather than pointing off the view's edge
@@ -1585,7 +1588,8 @@ export function createNoteView(g) {
       // who holds the view: a species' range (where it is thickest), in its own color, a shape about its cells that
       // rides with them; two, and where they meet
       const parts = d.type === 'range' ? [{ kind: d.kind, share: d.share }] : [d.a, d.b];
-      const shapes = parts.map((x, i) => ride((S[`ride${i}`] ||= {}), M.rows(x.kind), x.kind, d.grid[2], 0.3));
+      const ps = d.type === 'range' ? [{ kind: d.kind, ids: d.ids }] : [d.a, d.b];
+      const shapes = ps.map((x, i) => ride((S[`ride${i}`] ||= {}), idRows(`id${i}`, x.ids, x.kind), x.kind, d.grid[2], 0.3));
       if (!shapes[0]) return null;
       shapes.forEach((sh, i) => {
         if (!sh) return;
@@ -1651,7 +1655,7 @@ export function createNoteView(g) {
       P.keys.push({ glyph: 'ring', text: tr('notes.key.rich', 'THE MOST SPECIES TOGETHER'), tone: CYAN });
     } else if (d.type === 'migrate') {
       // a species on the move: its range riding with its cells, and an arrow the way they head together
-      const sh = ride((S.ride0 ||= {}), M.rows(d.kind), d.kind, d.grid[2], 0.3);
+      const sh = ride((S.ride0 ||= {}), idRows('id0', d.ids, d.kind), d.kind, d.grid[2], 0.3);
       if (!sh || !sh.loops[0]) return null;
       const col = sp(d.kind)?.col || rgba(INK, 0.9), L0 = sh.loops.reduce((b, l) => (l.length > b.length ? l : b), sh.loops[0]);
       P.draws.push((t) => blob(sh.loops, INK, t, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
