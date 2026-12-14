@@ -30,6 +30,7 @@ const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3;
 const NONE = 0xffffffff;
+const wrapD = (d, W) => d - W * Math.round(d / W);
 const hashU = (id) => (Math.imul(id, 2654435761) >>> 0) / 4294967296;
 // the most cells a shape about a crowd is built from at a look (a steady sample past it: ride)
 const RIDE_CAP = 1500;
@@ -1033,11 +1034,15 @@ export function createNoteView(g) {
     }, rgba(tone, 0.95), 1.4);
   }
   // TRAIL: where something has been (world points, oldest first), as a dotted line fading into the past
-  function trail(ws, tone, F) {
+  // (end: where the cell is now, in the world as the view has it: the trail is laid back from it a step at a time, each
+  // the short way round the world's wrap, so a cell that came round the wrap never trails a line across the view)
+  function trail(ws, tone, F, end = null) {
     if (ws.length < 2) return;
-    const a = g.globalAlpha;
+    const a = g.globalAlpha, [W, H] = F.world, un = new Array(ws.length), l = ws[ws.length - 1];
+    un[ws.length - 1] = end ? [end[0] + wrapD(l[0] - end[0], W), end[1] + wrapD(l[1] - end[1], H)] : l;
+    for (let i = ws.length - 2; i >= 0; i--) un[i] = [un[i + 1][0] + wrapD(ws[i][0] - ws[i + 1][0], W), un[i + 1][1] + wrapD(ws[i][1] - ws[i + 1][1], H)];
     for (let i = 1; i < ws.length; i++) {
-      const p = F.toScreen(ws[i - 1]), q = F.toScreen(ws[i]);
+      const p = F.toScreen(un[i - 1]), q = F.toScreen(un[i]);
       g.globalAlpha = a * (0.15 + 0.7 * (i / ws.length));
       g.setLineDash([2, 4]); g.lineWidth = 1.2; g.strokeStyle = rgba(tone, 0.9);
       g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
@@ -1389,7 +1394,7 @@ export function createNoteView(g) {
         // (its middle in the world, every quarter second, for the last four)
         const tl = (S.trail ||= []), w = F.toWorld(mid);
         if (!tl.length || F.now - tl.at > 0.25) { tl.push(w); tl.at = F.now; if (tl.length > 16) tl.shift(); }
-        P.draws.push(() => trail(tl, HOT, F));
+        P.draws.push(() => trail(tl, HOT, F, w));
         P.draws.push((t) => arrow(mid[0], mid[1], d.heading, clamp(d.lengths * 30, 36, 90), HOT, t - 0.3));
       }
       P.draws.push((t) => census(pts, 'plus', tone, t, an, clamp(F.radius(d.kind) * 0.18, 3, 6)));
@@ -1508,7 +1513,7 @@ export function createNoteView(g) {
       P.tone = HOT;
       const tl = (S.trail ||= []), w = F.toWorld(a);
       if (!tl.length || F.now - tl.at > 0.15) { tl.push(w); tl.at = F.now; if (tl.length > 20) tl.shift(); }
-      P.draws.push(() => trail(tl, HOT, F));
+      P.draws.push(() => trail(tl, HOT, F, w));
       P.draws.push((t) => lock(a[0], a[1], r, HOT, t));
       P.draws.push((t) => arrow(a[0], a[1], d.heading, clamp(r * 3, 30, 70), HOT, t - 0.3));
       lockBox(a, r);
@@ -1630,11 +1635,15 @@ export function createNoteView(g) {
       P.label = { tone: HOT, tag: tr('notes.deaths.tag', 'KILLING GROUND'), num: String(d.died), main: tr('notes.deaths.main', 'DIED HERE IN 30 S'), data: [top, tr('notes.deaths.share', '{pct} OF ALL THE DEATHS IN VIEW', { pct: pctUp(d.died / d.all) })] };
       P.keys.push({ glyph: 'square', text: tr('notes.key.most-died', 'WHERE MOST DIED'), tone: HOT });
     } else if (d.type === 'rich') {
-      // the richest water: where the most species live side by side, outlined where they are most
-      const loops = gridLoops((S.rich ||= {}), d.field, d.grid, d.level, M.view.sqIn, true);
-      if (!loops.length) return null;
-      P.draws.push((t) => blob(loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06] }));
-      P.anchor = onLoops(loops, topOf);
+      // the richest water: an outline about the cells found living there, riding with them (as a community's: the
+      // squares' counts in a sampled view jump from look to look, and their contour wandered), hung on the cell nearest
+      // their middle
+      const rows = viewRows('r', d.ids, (v) => { const rows = []; for (const id of d.ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
+      const sh = ride((S.ride ||= {}), rows, d.kinds[0] ?? -2, d.grid[2] * 0.7, 0.2);
+      if (sh) P.draws.push((t) => blob(sh.loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06], at: sh.at }));
+      const an = hang(0, [], -2, d.anchor);
+      if (!an) return null;
+      P.anchor = an;
       const most = d.kinds.map((k) => short(sp(k)?.name)).filter(Boolean).join(' · ');
       // i18n: Live annotations: the richest water in view: {n} species in one patch of it, {typical} in a typical patch, {all} in the whole view; the most common there by name (G. EPITHET · ...)
       P.label = { tone: CYAN, eye: tr('notes.rich.eye', 'RICHEST WATER'), num: String(d.species), main: tr('notes.rich.main', 'SPECIES SIDE BY SIDE'),
@@ -1661,12 +1670,15 @@ export function createNoteView(g) {
             : d.flow === 'across' ? tr('notes.migrate.across', 'SWIMMING ACROSS THE CURRENT') : tr('notes.migrate.still', 'THE WATER STILL: ITS OWN SWIMMING')] };
       P.keys.push({ glyph: 'ring', text: tr('notes.key.range', 'RANGE OF {name}', { name: nm(d.kind) }), tone: INK });
     } else if (d.type === 'hunters') {
-      // the hunters' ground: where the predators in view gather
-      const loops = gridLoops((S.hunt ||= {}), d.field, d.grid, d.level, M.view.sqIn, true);
-      if (!loops.length) return null;
+      // the hunters' ground: an outline about the predators found gathered there, riding with them (as the richest
+      // water's), hung on the one nearest their middle
+      const rows = viewRows('h', d.ids, (v) => { const rows = []; for (const id of d.ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
+      const sh = ride((S.ride ||= {}), rows, d.akind ?? -2, d.grid[2] * 0.7, 0.2);
       P.tone = HOT;
-      P.draws.push((t) => blob(loops, HOT, t, F, { dash: [7, 3], width: 1.4 }));
-      P.anchor = onLoops(loops, topOf);
+      if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { dash: [7, 3], width: 1.4, at: sh.at }));
+      const an = hang(0, [], d.akind ?? -2, d.anchor);
+      if (!an) return null;
+      P.anchor = an;
       // i18n: Live annotations: where the predators gather: {pct} of the predators in view in {area} of the water, {n} times as thick among the rest as across the view; {n} kills there in 30 s; the commonest predator by name
       P.label = { tone: HOT, tag: tr('notes.hunters.tag', 'HUNTING GROUND'), num: pctUp(d.share), main: tr('notes.hunters.main', 'OF THE PREDATORS IN VIEW'),
         data: [tr('notes.hunters.area', 'IN {area} OF THE WATER · {n}× THEIR SHARE ELSEWHERE', { area: pctUp(d.areaShare), n: d.dens.toFixed(1) }),
@@ -2120,14 +2132,33 @@ export function createNoteView(g) {
         let an = part.anchor;
         let st = lay.get(id);
         if (!st) lay.set(id, (st = { pick: null, lookAt: -1e9 }));
+        // (zoomed out past the world's size the world repeats across the view, so its anchor shows more than once: the
+        // label keeps to the repeat nearest it that shows, rather than reaching, or sliding, across the view to another
+        // as the anchor's place comes out on the far side of the world's wrap)
+        const shows2 = (p) => p[0] > F.open.l + 12 && p[0] < F.open.r - 12 && p[1] > F.open.t + 12 && p[1] < F.open.b - 12;
+        if (an && st.fix) {
+          const WX = F.world[0] * F.ppu, WY = F.world[1] * F.ppu, lx0 = st.fix[0] + (st.dir > 0 ? size.w / 2 : -size.w / 2);
+          const im = [an[0] + WX * Math.round((lx0 - an[0]) / WX), an[1] + WY * Math.round((st.fix[1] - an[1]) / WY)];
+          if ((im[0] !== an[0] || im[1] !== an[1]) && shows2(im)) an = [im[0], im[1], ...an.slice(2)];
+        }
         // what the label hangs from: its anchor's place in the world, the anchor's own small motions (a swimmer's
         // beat) smoothed away, then shown where the camera shows it now, so the label rides the view's pans and zooms
         // exactly; a jump (another cell) crossfades
         // (frozen, its cell lost from view: it holds where it was in the world)
-        const wa = frozen && st.w ? st.w : F.toWorld(an);
+        let wa = frozen && st.w ? st.w : F.toWorld(an);
+        // (and never eased the long way round the world)
+        if (st.w) wa = [st.w[0] + wrapD(wa[0] - st.w[0], F.world[0]), st.w[1] + wrapD(wa[1] - st.w[1], F.world[1])];
+        // (an anchor gone far at once, another cell, is not eased across the view: the label meets it there, below)
+        if (st.w && Math.hypot(wa[0] - st.w[0], wa[1] - st.w[1]) * F.ppu > 0.3 * Math.min(F.open.r - F.open.l, F.open.b - F.open.t)) st.w = wa;
         if (!st.w) st.w = wa;
         else { const f = 1 - Math.exp(-F.dt / STEADY.follow); st.w = [st.w[0] + (wa[0] - st.w[0]) * f, st.w[1] + (wa[1] - st.w[1]) * f]; }
-        const base = F.toScreen(st.w);
+        // (the view's own reference point comes round the world's wrap too, when the world is narrower than the view: the
+        // place it hangs from taken at its repeat nearest the label)
+        let base = F.toScreen(st.w);
+        if (st.fix) {
+          const WX = F.world[0] * F.ppu, WY = F.world[1] * F.ppu, lx0 = st.fix[0] + (st.dir > 0 ? size.w / 2 : -size.w / 2);
+          base = [base[0] + WX * Math.round((lx0 - base[0]) / WX), base[1] + WY * Math.round((st.fix[1] - base[1]) / WY)];
+        }
         let at = place(id, base, size, taken, F.open, allPts);
         // where it stands: put where its place about its anchor was when it first showed, and held still on the screen
         // there while its cell stays beside it (as a HUD's callout: its leader reaches to the cell as it moves, so it can
@@ -2155,7 +2186,10 @@ export function createNoteView(g) {
         if (!st.fix) st.fix = [at.x, at.y];
         else {
           const reach = clamp(STEADY.reach * Math.min(F.open.r - F.open.l, F.open.b - F.open.t), 60, 140), far = Math.hypot(at.x - st.fix[0], at.y - st.fix[1]);
-          if (far > reach) st.glide = true;
+          // (its cell gone far across the view, another cell or another repeat of it: rather than sliding the whole way
+          // across, the label fades out and in again beside it)
+          if (far > Math.max(2.5 * reach, 0.35 * Math.min(F.open.r - F.open.l, F.open.b - F.open.t))) { st.fix = [at.x, at.y]; st.glide = false; st.vis = Math.min(st.vis ?? 0, 0.2); }
+          else if (far > reach) st.glide = true;
           if (st.glide) {
             const f = reduced ? 1 : 1 - Math.exp(-F.dt / STEADY.glide);
             st.fix = [st.fix[0] + (at.x - st.fix[0]) * f, st.fix[1] + (at.y - st.fix[1]) * f];

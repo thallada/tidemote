@@ -598,10 +598,10 @@ function fakeCanvas() {
     save() {}, restore() {}, translate() {}, rotate() {}, clip() {}, fill() {}, setLineDash() {}, arc() {}, rect() {}, fillRect() {}, strokeText() {},
     beginPath() { path = []; cur = null; }, closePath() {},
     moveTo(x, y) { cur = [[x, y]]; path.push(cur); }, lineTo(x, y) { if (cur) cur.push([x, y]); },
-    stroke() { for (const p of path) if (p.length > 2) out.lines.push(p); },
+    stroke() { for (const p of path) { if (p.length > 2) out.lines.push(p); if (p.length > 1) (out.strokes ||= []).push(p); } },
     newPath: noopPath, hatch: () => '',
     measureText: (s) => ({ width: s.length * 8.5 }),
-    fillText(s, x, y) { out.texts.push({ s, x, y }); },
+    fillText(s, x, y) { out.texts.push({ s, x, y, a: this.globalAlpha }); },
   };
   return out;
 }
@@ -656,4 +656,39 @@ test('a label stays in the neighborhood of its cell as the view pans past it', a
   }
   // (held still while the cell stays beside it; drawn back beside it once it has gone; never across the view)
   assert.ok(worst > 0 && worst < 300, `the label lay ${worst.toFixed(0)} px from its cell`);
+});
+
+test('zoomed out past the world\'s size, a label keeps to the repeat of its cell nearest it, never reaching or sliding across the view', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 80, y: 50, kind: Wd }, { id: 2, x: 20, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  const note = { id: 1, type: 'sprint', born: 0, exitAt: null, readAt: 0, data: { type: 'sprint', actor: 1, akind: Wd, kind: Wd, speed: 0.5, times: 8, heading: 0 } };
+  // the world 600 px across in a view 1000 px wide: it shows more than once. The page shows a world point at its repeat
+  // nearest the view's middle, so as the view pans east the cell's place comes back round the world's wrap, and so does
+  // the view's own reference point (at x 50), at other moments
+  const shown = (x, pan) => { const d = (x - 50 - pan) * 6; return 500 + d - 600 * Math.round(d / 600); };
+  let last = null, worstStep = 0, worstReach = 0, longest = 0;
+  for (let f = 0; f < 240; f++) {
+    C.texts.length = 0; C.strokes = [];
+    const pan = f * 0.5, now = 1 + f / 60, sx = shown(80, pan);
+    view.draw({ now, dt: 1 / 60, ppu: 6, world: [100, 100], notes: [note], model: N,
+      species: () => ({ name: 'Yuskol Luvilix', guild: 'predator', col: '#cfe86a' }), project: (p) => [shown(p.x, pan), p.y * 6], radius: () => 5,
+      open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+    const t = C.texts.find((x) => x.s.includes('FASTEST'));
+    if (!t || f < 30) continue;
+    // (the longest line drawn: the leader, the rest being a lock, a trail and a short arrow)
+    for (const L of C.strokes) { let len = 0; for (let k = 1; k < L.length; k++) len += Math.hypot(L[k][0] - L[k - 1][0], L[k][1] - L[k - 1][1]); longest = Math.max(longest, len); }
+    // (the cell shows at sx and every 600 px from it)
+    const reach = Math.min(...[-3, -2, -1, 0, 1, 2, 3].map((k) => Math.abs(t.x - (sx + 600 * k))));
+    worstReach = Math.max(worstReach, reach);
+    // (where it can be read: once its cell has gone out of the view's edge it fades out, and in again beside the
+    // cell's repeat on the other side, rather than sliding over)
+    if (last != null && t.a >= 0.5) worstStep = Math.max(worstStep, Math.abs(t.x - last));
+    last = t.a >= 0.5 ? t.x : null;
+  }
+  assert.ok(longest < 350, `a leader ran ${longest.toFixed(0)} px`);
+  assert.ok(worstReach < 300, `the label lay ${worstReach.toFixed(0)} px from the nearest repeat of its cell`);
+  assert.ok(worstStep < 40, `the label moved ${worstStep.toFixed(0)} px in a frame`);
 });

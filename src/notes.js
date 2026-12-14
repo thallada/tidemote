@@ -767,6 +767,25 @@ export class Notes {
       if (nd >= 30 && hot.length <= 0.2 * inSq.length && inHot >= 0.5 * nd) out.push({ type: 'deaths', key: 'deaths', prio: 0.46, strength: inHot / 10,
         field: Array.from(dead), level: 0.35 * peak, grid: [...v.grid], died: Math.round(inHot), all: nd, causes });
 
+      // the cells of some squares, as a shape about them is drawn (riding with the cells, as a community's is, rather
+      // than the squares' own counts: a sampled view's counts by square jump from look to look, and an outline of them
+      // wandered over the view), and the one nearest their middle well inside the view, for the label to hang on
+      const cellsIn = (sqs, ok) => {
+        const set = new Set(sqs), rows = [];
+        let mx = 0, my = 0;
+        for (let i = 0; i < v.n; i++) if (sqOf[i] >= 0 && set.has(sqOf[i]) && ok(i)) { rows.push(i); mx += v.x[i] - Ww * Math.round((v.x[i] - v.x[rows[0]]) / Ww); my += v.y[i] - Hw * Math.round((v.y[i] - v.y[rows[0]]) / Hw); }
+        if (!rows.length) return null;
+        mx /= rows.length; my /= rows.length;
+        let anchor = -1, nd = Infinity;
+        for (const i of rows) {
+          if (v.cause[i] === CYST || !ctx.inner(v.x[i], v.y[i])) continue;
+          let dx = v.x[i] - mx, dy = v.y[i] - my;
+          dx -= Ww * Math.round(dx / Ww); dy -= Hw * Math.round(dy / Hw);
+          const dd = Math.hypot(dx, dy);
+          if (dd < nd) { nd = dd; anchor = i; }
+        }
+        return anchor < 0 ? null : { ids: rows.map((i) => v.id[i]), anchor: v.id[anchor] };
+      };
       // The richest water: where the most species live side by side (species a square, among squares with cells enough
       // to tell), against a typical square of the view.
       const rich = new Float32Array(G), kindsAt = new Map(), occ = [];
@@ -786,9 +805,10 @@ export class Notes {
           // (who lives there, most numerous first)
           const there = new Map();
           for (const k of sqs) for (const [kind, c] of kindsAt.get(k)) there.set(kind, (there.get(kind) || 0) + c);
-          const kinds = [...there].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([kind]) => kind);
-          out.push({ type: 'rich', key: 'rich', prio: 0.5, strength: most / Math.max(med, 1) * 3, species: most, typical: med,
-            all: [...S.by.keys()].filter((k) => name(k)).length, kinds, field: Array.from(rich), level, grid: [...v.grid] });
+          const kinds = [...there].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([kind]) => kind), at = cellsIn(sqs, (i) => !!name(v.kind[i]));
+          // (told as found: its cells, its figures; lock)
+          if (at) out.push({ type: 'rich', key: 'rich', prio: 0.5, strength: most / Math.max(med, 1) * 3, species: most, typical: med,
+            all: [...S.by.keys()].filter((k) => name(k)).length, kinds, grid: [...v.grid], ids: at.ids, anchor: at.anchor, track: [at.anchor], lock: true });
         }
       }
       // A species on the move: its swimmers heading one way together, against the water that carries the rest (each
@@ -837,9 +857,9 @@ export class Notes {
             if (e.t < t - W) break;
             if ((e.ev === 'kill' || e.ev === 'grazed') && sqSet.has(squareOf(v, e.x, e.y, [Ww, Hw]))) kills++;
           }
-          const top = [...hk].sort((a, b) => b[1] - a[1])[0];
-          out.push({ type: 'hunters', key: 'hunters', prio: 0.5, strength: share / Math.max(areaShare, 0.04), share, areaShare, dens, kills,
-            hunters: Math.round(hn * S.scale), akind: top[0], species: hk.size, field: Array.from(hf), level, grid: [...v.grid] });
+          const top = [...hk].sort((a, b) => b[1] - a[1])[0], at = cellsIn(sqs, (i) => v.cause[i] !== CYST && this.sp(v.kind[i])?.guild === 'predator');
+          if (at) out.push({ type: 'hunters', key: 'hunters', prio: 0.5, strength: share / Math.max(areaShare, 0.04), share, areaShare, dens, kills,
+            hunters: Math.round(hn * S.scale), akind: top[0], species: hk.size, grid: [...v.grid], ids: at.ids, anchor: at.anchor, track: [at.anchor], lock: true });
         }
       }
     }
