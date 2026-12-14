@@ -58,7 +58,7 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | bloom | 5+ births of one species in 20 s | census of the species |
 | dormant / waking | 4+ of one species encysted or woke in 20 s | census of its cysts / its cells |
 | starving | 3+ of one species starved in 20 s | crosses where they died |
-| heat | 3+ of a species scalded in 30 s with a fifth of its cells too warm, or 8+ and two fifths of them past 0.8 tolerances above its optimum (from afar, one story: the species it scalds most) | a hatched shape about its too-warm cells (from afar, the isotherm of what it bears) and squares on them, crosses on the scalded, its comfort band against the water's warmth, the gauge; beside it the most numerous species in the same water that bears it |
+| heat | 3+ of a species scalded in 30 s with a fifth of its cells too warm, or 8+ and two fifths of them past 0.8 tolerances above its optimum (from afar, one story: the species it scalds most, and only with 3+ scalded or 20+ and three fifths of it too warm: among thousands of cells some species is nearly always too warm somewhere, and the water's warmth was the story from afar far more often than any other) | a hatched shape about its too-warm cells (from afar, the isotherm of what it bears) and squares on them, crosses on the scalded, its comfort band against the water's warmth, the gauge; beside it the most numerous species in the same water that bears it |
 | cold | 30% of the living in view torpid, or 3+ froze | rings on the torpid, the share stilled, the water and its ice; the species still active |
 | drying | 3+ dried on the mud in 20 s | crosses |
 | body | an organism of 6+ cells bonded together (each cell's bonded partners, from the view; union–find once a look) | its cells, brackets about it with its size measured above them; its form (filament, mat, colony, cluster) |
@@ -70,7 +70,7 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | genus | 3+ species of one genus in view | each sister its own glyph; their names |
 | old | 3+ of one species died of age in 20 s | crosses where they died |
 | rot | 12+ husks rotted to silt in 30 s, 10+ in view | rings on the husks; sparks from silt, if any |
-| current | the water across the view moving 0.05 units a second or more | lines of flow from seeds fixed in the world, chevrons running along them; speed and heading |
+| current | the water across the view moving 0.05 units a second or more | lines of flow from seeds fixed in the world, chevrons running along them (each traced along the water's velocity for a fixed time, so as long as the water there is fast, and cut where it would turn hard: never a hook or a curl); speed and heading |
 | scavenging | a species that ate 4+ husks in 30 s | census of the scavengers; crosses where they ate |
 | sprint | the fastest cell in view, 4× the median speed and 0.25 units a second (about 15 µm/s) or more | lock, its heading, a trail of where it has been; how much faster than most |
 | beat | the biggest body in view whose beat plainly moves it: a tree or a body with tails of a species with a beat (a packed body without tails holds still whatever its beat gene), its cells moving about the body at 0.25 units a second or more, root mean square (`sway`, from the view's velocities: cells that do not beat jostle under 0.15 in nineteen bodies of twenty, beating trees reach 0.3–0.37 in half of theirs) | brackets and its size; its beat as an oscillograph at the genome's rate; whether it swims or beats in place, tail or not |
@@ -84,31 +84,36 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | frozen | 5+ torpid cells where the water has frozen (its squares' ice past half), two squares or more iced | the ice hatched, rings on the cells in it; how many froze |
 | shade | 8+ producers in duckweed's shade (the page's `duckShade` past 0.4) | the shade's shape, hatched in moss green; how much light the fronds take; how much less fed the shaded are |
 | rain | a raindrop fallen in view in the last moment and a half (`eng.drops`) | its ring wave as rings spreading from where it fell; how many fell in 30 s |
+| rich | the richest water: the squares with the most species (of those with 8+ cells), 5+ and 1.6× a typical square's, in a fifth of the view or less | the patch outlined, dashed in cyan; how many species there, in a typical square and in view; the commonest there |
+| migrate | a species on the move: 20+ swimmers (its genome's swim past 0.1) heading one way together, against the water (each cell's motion less the current's share that carries it, its `advect`: 0.04 units a second or more, aligned half or better) | its range riding with its cells, an arrow the way they head; its speed, heading, with, across or against the current |
+| hunters | the hunters' ground: 15+ predators in view, half of them in a quarter of the view or less, 1.4× as thick among the rest there as across the view | the ground outlined, dashed in hot; the share of the predators, how much thicker, kills there in 30 s, the commonest hunter |
 
 
 By zoom: from 50 CSS px a world unit, cells are pointed at one by one; below 18 the view is wide and tells only the
 whole view's stories (heat, as one story for the water; cold, drying, current, community, light, range, front, barren,
-killing grounds), drawn on the grid's squares, with only those events written to the ring (its
+killing grounds, the richest water, a species on the move, the hunters' ground), drawn on the grid's squares, with only those events written to the ring (its
 bites and births would crowd it; its deaths are written, for its killing grounds). Past 4× speed a single moment (a kill, a spark) passes too fast to follow and is
 not told.
 
 The budget (`TUNE`, real seconds, so a note reads the same at any speed): at most two notes at once (one on a phone or
 in a wide view), told one after another rather than together, one arriving at a time 6 s apart, each held at least 6 s and at most 16 (a single moment 9);
-the same story not again within 60 s nor the same kind within 18. A much stronger story may take the place of the
+the same story not again within 60 s nor the same kind within 30. A much stronger story may take the place of the
 weakest that has been read. The design study measured 4.3–8.6 new notes a minute with rules like these.
 
-A kind of story told in the last two minutes counts against another of its kind (its score divided by 1 + 0.5 for
-each), so the view's other stories get their turn.
+A kind of story told in the last three minutes counts against another of its kind (its score divided by 1 + 1 for
+each), and a kind not told in that time counts a quarter more, so the view's other stories get their turn (from afar,
+before, one story in two could be the water's warmth).
 
 So that nothing shows only to vanish: while the view is panned or zoomed, a note may begin if what it points at will
 still show two seconds on, with the cells' own motion and the camera's (its eased velocity; zooming in, only cells in
 the view's middle half); while the auto camera flies to its next shot, only
 a note about cells that show now and will show well inside where it goes (`ctx.dest`, the shot's target), and those
 already up about such cells stay with it, the rest fading as it leaves; nor with
-less than 5 s of the shot left (a single moment, 3 s); a story must have held 0.7 s (a single moment is told at
+less than 7 s of the shot left (a single moment too: its least, and a moment more, so the camera does not leave
+before it has been read); a story must have held 0.7 s (a single moment is told at
 once); what it points at must lie well inside the view (90 px or 12% of it in from the edges) and, at the pace its
 cells move, still be in view two seconds on. The auto camera setting off for another shot takes the notes with it,
-fading (slowly, over 1.2 s, when it has been up less than 3 s). Once shown, a note stays at least 3 s whatever
+fading (slowly, over 1.2 s, when it has been up less than 6 s). Once shown, a note stays at least 6 s whatever
 becomes of what it marks: a note whose cell has left the view keeps its label where it was last seen in the world
 (its marks and leader gone) until then, and goes after 0.6 s more; one whose label has found no room goes after 0.6 s.
 The same kind of story about the same species (another of its cells, another pair it grazes) waits 60 s. A note
@@ -120,11 +125,10 @@ counts what was shown, how long, and why any went within 2.5 s.
 ### Ideas not built yet
 
 Heat-makers keeping a colony warm in a cold snap (their genome's thermogenesis against the water); a species' fullness
-(the view reads it: how many are ready to divide); schools (cells of a species moving together, from velocity
-alignment); an invader (a species new to this stretch of the world); a tree's growth tip; cells fleeing a hunter into
+(the view reads it: how many are ready to divide); an invader (a species new to this stretch of the world); a tree's growth tip; cells fleeing a hunter into
 stone (the mind's flight, from `mindMain`, for the cells in view); the hand's own acts (the needle's cuts, the
 pipette's draws); the song (cells that sing in view, from the listening scan); from afar, a species' range moving
-(its middle over a minute), and the richest water (the most species a square).
+(its middle over a minute).
 
 ## How it is drawn (`src/noteview.js`)
 
@@ -203,13 +207,19 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   view, the note ends rather than hopping to another cell. Its place is chosen once, when it first shows (the best
   about where that cell shows, clear of text and the panels), and there it holds still on the screen, as a HUD's
   callout does: its leader reaches to the cell as the cell, or the camera, moves, meeting the label at whichever end
-  faces it, so the words can be read. Only when the cell has gone far from it (the leader past a third of the view)
-  does the label glide after it, slowly (1.5 s), to keep it in reach; it always keeps inside the view and never jumps
-  to another place.
+  faces it, so the words can be read. Once the cell has gone from beside it (12% of the view's shorter side, 60–140 px,
+  from where the label would sit about it: a pan, or the cell's own way) the label glides after it (eased over 0.45 s)
+  until it is beside it again, then holds once more: so it is always in its cell's neighborhood. (It used to hold until
+  its leader ran past a third of the view and then come only that close, slowly, so under the auto camera's pans a
+  label sat across the view from what it pointed at.) Should its place come to be covered (a newer label, the
+  caption), it looks again about its cell for a clear place and glides there rather than hiding. It always keeps
+  inside the view and never jumps. A label on a stretch of the water (a killing ground, the richest water, barren
+  water) hangs on a point of its outline; once the view has left that point behind, on the outline's point nearest it
+  that still shows, so the leader never runs off the view's edge; the current's, on a seed nearest where the last was.
 - A note's marks show only as its label does (never a zone or a line with nothing to say why); a label's plate is
   dark (80%), fades in as its text types on, and its corners are ticked (the auto camera's caption, `.caption` in
   `src/page.css`, sits on the same plate). A label with no room when it first would show waits hidden (its marks
-  too), so it never shows only to vanish; once shown it stays at least 3 s even if something comes to cover it; after
+  too), so it never shows only to vanish; once shown it stays at least 6 s even if something comes to cover it; after
   that, covered, it hides for good and its note ends: nothing blinks on and off. The audit counts any label readable
   for under 1.5 s (`blinks`, with what it said): there should be none.
 - The loupe magnifies the marks with the world: the marks under it are drawn again within its circle, their places
