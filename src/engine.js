@@ -851,17 +851,17 @@ class Engine {
       // cells without their insides: until the full pipelines land, and with insides left out (fx.interiors)
       pointLean: rpLive(this.drawModule, 'vsPoint', 'fsPointLive', 'triangle-strip', trail, true, { INTERIOR: 0 }),
       // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
-      recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, ARCH_MODE: 3 }, 'fsPointRec+big'), false, (p) => { this.main.recBig = p; }, true),
-      recTiny: rPipe(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, ARCH_MODE: 3 }, 'fsPointRec+tiny')),
-      recGranS: defer(rpRecDesc(2, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+granS'), false, (p) => { this.main.recGranS = p; }),
-      recLobeS: defer(rpRecDesc(3, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+lobeS'), false, (p) => { this.main.recLobeS = p; }),
-      recFlowS: defer(rpRecDesc(4, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+flowS'), false, (p) => { this.main.recFlowS = p; }),
-      recGranL: defer(rpRecDesc(5, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+granL'), false, (p) => { this.main.recGranL = p; }),
-      recLobeL: defer(rpRecDesc(6, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+lobeL'), false, (p) => { this.main.recLobeL = p; }),
-      recFlowL: defer(rpRecDesc(7, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+flowL'), false, (p) => { this.main.recFlowL = p; }),
-      recNeckGran: defer(rpRecDesc(8, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+neckGran'), false, (p) => { this.main.recNeckGran = p; }),
-      recNeckLobe: defer(rpRecDesc(9, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+neckLobe'), false, (p) => { this.main.recNeckLobe = p; }),
-      recNeckFlow: defer(rpRecDesc(10, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+neckFlow'), false, (p) => { this.main.recNeckFlow = p; }),
+      recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, BITE_FX: 1, ARCH_MODE: 3 }, 'fsPointRec+big'), false, (p) => { this.main.recBig = p; }, true),
+      recTiny: rPipe(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 3 }, 'fsPointRec+tiny')),
+      recGranS: defer(rpRecDesc(2, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+granS'), false, (p) => { this.main.recGranS = p; }),
+      recLobeS: defer(rpRecDesc(3, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+lobeS'), false, (p) => { this.main.recLobeS = p; }),
+      recFlowS: defer(rpRecDesc(4, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+flowS'), false, (p) => { this.main.recFlowS = p; }),
+      recGranL: defer(rpRecDesc(5, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+granL'), false, (p) => { this.main.recGranL = p; }),
+      recLobeL: defer(rpRecDesc(6, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+lobeL'), false, (p) => { this.main.recLobeL = p; }),
+      recFlowL: defer(rpRecDesc(7, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+flowL'), false, (p) => { this.main.recFlowL = p; }),
+      recBiteGran: defer(rpRecDesc(8, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 1, ARCH_MODE: 0 }, 'fsPointRec+biteGran'), false, (p) => { this.main.recBiteGran = p; }),
+      recBiteLobe: defer(rpRecDesc(9, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 1, ARCH_MODE: 1 }, 'fsPointRec+biteLobe'), false, (p) => { this.main.recBiteLobe = p; }),
+      recBiteFlow: defer(rpRecDesc(10, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 1, ARCH_MODE: 2 }, 'fsPointRec+biteFlow'), false, (p) => { this.main.recBiteFlow = p; }),
       line: rpLive(this.drawModule, 'vsLine', 'fsLine', 'line-list', trail, false),
       bridge: defer(rpLiveDesc(this.drawModule, 'vsBridge', 'fsBridge', 'triangle-strip', trail, false), false, (p) => { this.main.bridge = p; }, true),
       reproj: rpLive(this.postModule, 'vsFull', 'fsReproj', 'triangle-list', undefined, false),
@@ -1074,7 +1074,7 @@ class Engine {
           ['big', this.main.recBig], ['tiny', this.main.recTiny],
           ['granS', this.main.recGranS], ['lobeS', this.main.recLobeS], ['flowS', this.main.recFlowS],
           ['granL', this.main.recGranL], ['lobeL', this.main.recLobeL], ['flowL', this.main.recFlowL],
-          ['neckGran', this.main.recNeckGran], ['neckLobe', this.main.recNeckLobe], ['neckFlow', this.main.recNeckFlow],
+          ['biteGran', this.main.recBiteGran], ['biteLobe', this.main.recBiteLobe], ['biteFlow', this.main.recBiteFlow],
         ]) {
           if (pl && !this.recBG[k]) this.recBG[k] = mk.recBG(pl);
         }
@@ -1262,7 +1262,7 @@ class Engine {
       { binding: 3, resource: { buffer: b.intent } }, { binding: 5, resource: { buffer: b.focus } }, { binding: 6, resource: { buffer: b.bondsIn } },
       { binding: 8, resource: { buffer: b.touch } }, { binding: 9, resource: { buffer: b.sway } }, { binding: 11, resource: { buffer: b.thermal } },
       { binding: 15, resource: { buffer: b.quads } }, { binding: 38, resource: { buffer: b.pointRec } }, ...shapeAtlasOnly] });
-    this.recBG = { big: null, tiny: recBG(this.main.recTiny), granS: null, lobeS: null, flowS: null, granL: null, lobeL: null, flowL: null, neckGran: null, neckLobe: null, neckFlow: null };
+    this.recBG = { big: null, tiny: recBG(this.main.recTiny), granS: null, lobeS: null, flowS: null, granL: null, lobeL: null, flowL: null, biteGran: null, biteLobe: null, biteFlow: null };
     // each view's scene pass (the main view's, the loupe's, the close-up's: this.main's pipelines, at view k)
     this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, calcify: calcifyBG(view, k, this.main.calcify), pointLean: pointBG(view, k, this.main.pointLean), line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
     const bufs = (pipe, list, more = []) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
@@ -3393,7 +3393,7 @@ class Engine {
       draw();
       if (split && bg.point) { pass.setPipeline(pl.point); pass.setBindGroup(0, bg.point); draw(); }
       if (quads && v[22] < 0) {
-        // Compute-prepped cell draws (big, tiny, S-arch, L-arch, Neck-arch); overflow (if > POINT_REC_MAX) ran in draw() above.
+        // Compute-prepped cell draws (big, tiny, S-arch, L-arch, Bite-arch); overflow (if > POINT_REC_MAX) ran in draw() above.
         const rbg = this.recBG;
         pass.setPipeline(pl.recBig); pass.setBindGroup(0, rbg.big); pass.drawIndirect(quads, 16);
         pass.setPipeline(pl.recTiny); pass.setBindGroup(0, rbg.tiny); pass.drawIndirect(quads, 32);
@@ -3403,9 +3403,9 @@ class Engine {
         pass.setPipeline(pl.recGranL); pass.setBindGroup(0, rbg.granL); pass.drawIndirect(quads, 96);
         pass.setPipeline(pl.recLobeL); pass.setBindGroup(0, rbg.lobeL); pass.drawIndirect(quads, 112);
         pass.setPipeline(pl.recFlowL); pass.setBindGroup(0, rbg.flowL); pass.drawIndirect(quads, 128);
-        pass.setPipeline(pl.recNeckGran); pass.setBindGroup(0, rbg.neckGran); pass.drawIndirect(quads, 144);
-        pass.setPipeline(pl.recNeckLobe); pass.setBindGroup(0, rbg.neckLobe); pass.drawIndirect(quads, 160);
-        pass.setPipeline(pl.recNeckFlow); pass.setBindGroup(0, rbg.neckFlow); pass.drawIndirect(quads, 176);
+        pass.setPipeline(pl.recBiteGran); pass.setBindGroup(0, rbg.biteGran); pass.drawIndirect(quads, 144);
+        pass.setPipeline(pl.recBiteLobe); pass.setBindGroup(0, rbg.biteLobe); pass.drawIndirect(quads, 160);
+        pass.setPipeline(pl.recBiteFlow); pass.setBindGroup(0, rbg.biteFlow); pass.drawIndirect(quads, 176);
       }
       if (detail && bg.calcify) {
         pass.setPipeline(pl.calcify); pass.setBindGroup(0, bg.calcify);
@@ -3623,7 +3623,7 @@ class Engine {
     // otherwise each sprite in view is sized once and those drawn small take a slim pipeline (listMain); not until the
     // full and bare point pipelines have landed (_compileLate): the lean one drawing in their place would draw the
     // full one's count of a list it does not read, and none of the cells resolved past interiorLOD
-    const recReady = !!(this.recBG?.big && this.recBG?.tiny && this.recBG?.granS && this.recBG?.lobeS && this.recBG?.flowS && this.recBG?.granL && this.recBG?.lobeL && this.recBG?.flowL && this.recBG?.neckGran && this.recBG?.neckLobe && this.recBG?.neckFlow);
+    const recReady = !!(this.recBG?.big && this.recBG?.tiny && this.recBG?.granS && this.recBG?.lobeS && this.recBG?.flowS && this.recBG?.granL && this.recBG?.lobeL && this.recBG?.flowL && this.recBG?.biteGran && this.recBG?.biteLobe && this.recBG?.biteFlow);
     const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && recReady;
     // The stone cache: lit at once when the view or a setting leaves it stale; lit again where it is every so often
     // while the world runs, over three frames (the top bands, the rest and the edges, then the light), which the view
