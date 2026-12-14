@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+6b7a9a8de996", environment: "production", line: 2188, debugId: "92f4f05e-36ed-4fce-8f7e-1dd4ad1b266a" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+b0b293ceb9aa", environment: "production", line: 2188, debugId: "0bc969b3-5066-4cfc-aa26-4c01a4e817e2" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -37166,8 +37166,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     life: 16,
     // and at most this long (a single moment: lifeOne)
     lifeOne: 9,
-    exit: 0.6,
-    // its fade out
+    exit: 0.9,
+    // its fade out (and an area's withdrawing: noteview.js REVEAL)
     typeCool: 30,
     // before another note of the same type
     keyCool: 60,
@@ -39371,6 +39371,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     dial: [300, 15, 0.04, "normal"]
   };
   var GRAZE_REACH = 2.5;
+  var REVEAL = { mode: "sonar", dur: 1.1 };
   var STEADY = {
     settle: 0.12,
     // a cell's mark eases out a new sample's correction
@@ -39397,6 +39398,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     const marks2 = /* @__PURE__ */ new Map();
     const rosterSt = { at: -1e9, rows: [] }, modeSt = {};
     let A2 = null, owner = "", ref = null, stats = null;
+    let exitU = 0, revealFrom = null;
     let lastLabels = [], nextLabels = [];
     if (typeof document !== "undefined") document.fonts?.addEventListener?.("loadingdone", () => widths.clear());
     let cur = null;
@@ -40447,16 +40449,19 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     function blob(loops, tone, t, F2, o = {}) {
       if (!loops.length) return null;
-      const P3 = g2.newPath(), a = g2.globalAlpha;
+      const P3 = g2.newPath(), a0 = g2.globalAlpha, rv = REVEAL.mode;
+      const a = rv !== "fade" && exitU > 0 ? a0 / Math.max(0.05, 1 - exitU) * Math.min(1, 4 * (1 - exitU)) : a0;
       let top = null, n2 = 0;
-      const fIn = (reduced ? 1 : clamp9(t / 0.5, 0, 1)) * (o.vis ?? 1);
-      if (!(fIn > 0)) return null;
+      const u = reduced ? 1 : Math.min(clamp9(t / (rv === "fade" ? 0.5 : REVEAL.dur), 0, 1), 1 - exitU);
+      const fIn = (rv === "fade" ? u : 1) * (o.vis ?? 1);
+      if (!(fIn > 0) || !(u > 0)) return null;
       const mk = F2.marks || F2.open, bg = bendGrid(F2), k2 = F2.ppu, B2 = EDGE_BAND + EDGE_RAMP;
       const base = (LM ? F2.toScreenRaw : F2.toScreen)([0, 0]);
       const [W4, H4] = F2.world, c0 = F2.toWorld([(F2.open.l + F2.open.r) / 2, (F2.open.t + F2.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
+      const moving = rv !== "fade" && u < 1, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
       for (const L2 of loops) {
         const sx = o0[0] - W4 * Math.round((L2[0][0] + o0[0] - c0[0]) / W4), sy = o0[1] - H4 * Math.round((L2[0][1] + o0[1] - c0[1]) / H4);
-        const bx = base[0] + sx * k2, by = base[1] + sy * k2;
+        const bx = base[0] + sx * k2, by = base[1] + sy * k2, keep = moving ? [] : null;
         let lx = 0, ly = 0, drawn = 0;
         for (let i = 0; i < L2.length; i++) {
           let x2 = bx + L2[i][0] * k2, y = by + L2[i][1] * k2;
@@ -40467,38 +40472,157 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if (drawn) P3.lineTo(x2, y);
           else P3.moveTo(x2, y);
           if (!top || y < top[1]) top = [x2, y];
+          if (keep) {
+            keep.push([x2, y]);
+            bb.l = Math.min(bb.l, x2);
+            bb.r = Math.max(bb.r, x2);
+            bb.t = Math.min(bb.t, y);
+            bb.b = Math.max(bb.b, y);
+          }
           lx = x2;
           ly = y;
           drawn++;
         }
         P3.closePath();
+        if (keep && keep.length > 2) shown.push(keep);
         n2 += drawn;
       }
-      if (o.fill) {
-        g2.globalAlpha = a * fIn * o.fill[1];
-        g2.fillStyle = o.fill[0];
-        g2.fill(P3, "evenodd");
-      }
-      if (o.hatch) {
-        const o02 = F2.toScreen([0, 0]);
-        g2.globalAlpha = a * fIn * (o.hatchA ?? 0.7);
-        g2.fillStyle = hatchAt(tone, o02[0], o02[1]);
-        g2.fill(P3, "evenodd");
-      }
-      g2.globalAlpha = a * fIn;
-      g2.lineJoin = "round";
-      g2.lineWidth = 3;
-      g2.strokeStyle = HALO;
-      g2.stroke(P3);
-      g2.lineWidth = o.width || 1.2;
-      g2.strokeStyle = o.col || rgba2(tone, 0.9);
-      if (o.dash) g2.setLineDash(o.dash);
-      g2.stroke(P3);
-      g2.setLineDash([]);
-      g2.globalAlpha = a;
+      const paint = (fa2 = 1) => {
+        if (o.fill && fa2 > 0) {
+          g2.globalAlpha = a * fIn * fa2 * o.fill[1];
+          g2.fillStyle = o.fill[0];
+          g2.fill(P3, "evenodd");
+        }
+        if (o.hatch && fa2 > 0) {
+          const h0 = F2.toScreen([0, 0]);
+          g2.globalAlpha = a * fIn * fa2 * (o.hatchA ?? 0.7);
+          g2.fillStyle = hatchAt(tone, h0[0], h0[1]);
+          g2.fill(P3, "evenodd");
+        }
+        g2.globalAlpha = a * fIn;
+        g2.lineJoin = "round";
+        g2.lineWidth = 3;
+        g2.strokeStyle = HALO;
+        g2.stroke(P3);
+        g2.lineWidth = o.width || 1.2;
+        g2.strokeStyle = o.col || rgba2(tone, 0.9);
+        if (o.dash) g2.setLineDash(o.dash);
+        g2.stroke(P3);
+        g2.setLineDash([]);
+      };
+      if (!moving || !shown.length) paint();
+      else reveal(rv, shown, bb, ease3(u), u, tone, a * fIn, paint, o);
+      g2.globalAlpha = a0;
       if (stats) stats.edge = Math.max(stats.edge || 0, n2);
       if (A2 && top) A2.point("zone", owner, top[0], top[1]);
       return top;
+    }
+    function reveal(mode, loops, bb, e, u, tone, alpha, paint, o) {
+      const line2 = (x0, y0, x1, y1, w2, al2) => {
+        g2.globalAlpha = al2;
+        g2.lineWidth = w2;
+        g2.beginPath();
+        g2.moveTo(x0, y0);
+        g2.lineTo(x1, y1);
+        g2.stroke();
+      };
+      if (mode === "sonar") {
+        const from = revealFrom ? LM ? mp(revealFrom) : revealFrom : [(bb.l + bb.r) / 2, (bb.t + bb.b) / 2];
+        let far = 1;
+        for (const L2 of loops) for (const p2 of L2) far = Math.max(far, Math.hypot(p2[0] - from[0], p2[1] - from[1]));
+        const R2 = Math.max(0.5, (far + 6) * e);
+        g2.save();
+        g2.beginPath();
+        g2.arc(from[0], from[1], R2, 0, TAU3);
+        g2.clip();
+        paint();
+        g2.restore();
+        const fade = alpha * Math.min(1, 4 * (1 - e)) * 0.9;
+        g2.strokeStyle = HALO;
+        g2.lineWidth = 3;
+        g2.globalAlpha = fade;
+        g2.beginPath();
+        g2.arc(from[0], from[1], R2, 0, TAU3);
+        g2.stroke();
+        g2.strokeStyle = rgba2(tone, 0.95);
+        g2.lineWidth = 1.2;
+        g2.beginPath();
+        g2.arc(from[0], from[1], R2, 0, TAU3);
+        g2.stroke();
+        g2.setLineDash([2, 4]);
+        g2.globalAlpha = fade * 0.5;
+        g2.beginPath();
+        g2.arc(from[0], from[1], R2 * 0.82, 0, TAU3);
+        g2.stroke();
+        g2.setLineDash([]);
+        for (let q2 = 0; q2 < 4; q2++) {
+          const an2 = q2 * Math.PI / 2 + e * 0.6, c = Math.cos(an2), s2 = Math.sin(an2);
+          line2(from[0] + c * (R2 - 5), from[1] + s2 * (R2 - 5), from[0] + c * (R2 + 7), from[1] + s2 * (R2 + 7), 1.4, fade);
+        }
+      } else if (mode === "scan") {
+        const y = bb.t - 4 + (bb.b - bb.t + 8) * e, l = bb.l - 14, r = bb.r + 14;
+        g2.save();
+        g2.beginPath();
+        g2.rect(bb.l - 40, bb.t - 40, bb.r - bb.l + 80, y - bb.t + 40);
+        g2.clip();
+        paint();
+        g2.restore();
+        const fade = alpha * Math.min(1, 4 * (1 - e));
+        g2.strokeStyle = HALO;
+        line2(l, y, r, y, 3, fade * 0.9);
+        g2.strokeStyle = rgba2(tone, 0.95);
+        line2(l, y, r, y, 1.2, fade);
+        for (let q2 = 1; q2 <= 3; q2++) line2(l + 8, y - q2 * 4, r - 8, y - q2 * 4, 1, fade * 0.25 / q2);
+        line2(l, y - 6, l, y + 6, 1.4, fade);
+        line2(r, y - 6, r, y + 6, 1.4, fade);
+      } else {
+        const Pp = g2.newPath(), heads = [];
+        for (const L2 of loops) {
+          let i0 = 0;
+          for (let i = 1; i < L2.length; i++) if (L2[i][1] < L2[i0][1]) i0 = i;
+          let len2 = 0;
+          for (let i = 0; i < L2.length; i++) {
+            const p3 = L2[(i0 + i) % L2.length], q2 = L2[(i0 + i + 1) % L2.length];
+            len2 += Math.hypot(q2[0] - p3[0], q2[1] - p3[1]);
+          }
+          let left = len2 * e, p2 = L2[i0];
+          Pp.moveTo(p2[0], p2[1]);
+          for (let i = 0; i < L2.length && left > 0; i++) {
+            const q2 = L2[(i0 + i + 1) % L2.length], d = Math.hypot(q2[0] - p2[0], q2[1] - p2[1]);
+            if (d >= left) {
+              const f2 = left / Math.max(d, 1e-6);
+              p2 = [p2[0] + (q2[0] - p2[0]) * f2, p2[1] + (q2[1] - p2[1]) * f2];
+              Pp.lineTo(p2[0], p2[1]);
+              left = 0;
+              break;
+            }
+            Pp.lineTo(q2[0], q2[1]);
+            left -= d;
+            p2 = q2;
+          }
+          heads.push(p2);
+        }
+        const fa2 = clamp9((u - 0.7) / 0.3, 0, 1);
+        if (fa2 > 0) paint(fa2);
+        g2.globalAlpha = alpha;
+        g2.lineJoin = "round";
+        g2.lineWidth = 3;
+        g2.strokeStyle = HALO;
+        g2.stroke(Pp);
+        g2.lineWidth = (o.width || 1.2) + 0.2;
+        g2.strokeStyle = o.col || rgba2(tone, 0.95);
+        g2.stroke(Pp);
+        g2.fillStyle = rgba2(tone, 1);
+        for (const h2 of heads) {
+          g2.beginPath();
+          g2.rect(h2[0] - 2.5, h2[1] - 2.5, 5, 5);
+          g2.fill();
+          g2.strokeStyle = rgba2(tone, 0.6);
+          line2(h2[0] - 9, h2[1], h2[0] + 9, h2[1], 1, alpha * 0.6);
+          line2(h2[0], h2[1] - 9, h2[0], h2[1] + 9, 1, alpha * 0.6);
+        }
+      }
+      g2.globalAlpha = alpha;
     }
     const up = (s) => (s || "").toUpperCase();
     const guildUp = (g3) => tr("notes.guild", "{g, select, producer {PRODUCER} grazer {GRAZER} predator {PREDATOR} scavenger {SCAVENGER} other {}}", { g: g3 || "none" });
@@ -41717,6 +41841,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const shown = P3.panel ? 1 : lay.get(n2.id * 2)?.shown ?? 0;
         g2.globalAlpha = out * shown;
         owner = `n${n2.id}`;
+        exitU = n2.exitAt != null ? clamp9((F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 0;
+        revealFrom = P3.anchor;
         if (A2 && P3.anchor) A2.point("anchor", n2.id, P3.anchor[0], P3.anchor[1]);
         if (shown > 0.01) for (const d of P3.draws) d(t);
         g2.globalAlpha = 1;
@@ -41741,6 +41867,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             const shown = P3.panel ? 1 : lay.get(n2.id * 2)?.shown ?? 0, out = n2.exitAt != null ? clamp9(1 - (F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 1;
             if (shown <= 0.01) continue;
             g2.globalAlpha = out * shown;
+            exitU = n2.exitAt != null ? clamp9((F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 0;
+            revealFrom = P3.anchor;
             for (const d of P3.draws) d(F2.now - n2.born);
           }
         } finally {
@@ -41972,7 +42100,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (A2 && on2 === "reset") A2.reset();
       return !!A2;
     };
-    return { draw, audit, text: textOut, width: (k2, s) => {
+    const revealMode = (mode) => {
+      if (mode) REVEAL.mode = mode;
+      return REVEAL.mode;
+    };
+    return { draw, audit, reveal: revealMode, text: textOut, width: (k2, s) => {
       const w2 = width(k2, s);
       cur = null;
       return w2;

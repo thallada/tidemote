@@ -230,6 +230,12 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   never eased the long way round the world. A cell gone far at once (out of the view's edge, its repeat on the other
   side; another cell) is met by the label fading out and in again beside it rather than sliding across the view. A
   swimmer's or a sprinter's trail is laid back from where it is a step at a time, each the short way round the wrap.
+- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 1.1 s in, the note's 0.9 s exit
+  out), as a census's glyphs tick on in a sweep: `sonar` (a ring sweeping out from the note's anchor, the shape
+  shown inside it, ticked at its quarters), `scan` (a scanline running down it from its top, its ends ticked) or
+  `trace` (its outline drawn on from its top behind a bright head, its fill and hatching coming up as it closes);
+  `fade` as before. Going out, it withdraws at full strength and fades only at the last. `noteView.reveal(mode)`
+  switches it.
 - A note's marks show only as its label does (never a zone or a line with nothing to say why); a label's plate is
   dark (80%), fades in as its text types on, and its corners are ticked (the auto camera's caption, `.caption` in
   `src/page.css`, sits on the same plate). A label with no room when it first would show waits hidden (its marks
