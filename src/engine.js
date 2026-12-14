@@ -2190,7 +2190,7 @@ class Engine {
     if (!prof) pass.end();
     // the contacts kept for the cells in view carried through this step's sort (touchCarry), for the grid cells that do
     // not search next (contactGather); a step outside the frame's has every one search
-    if (prof) this._gatherKey = null;
+    if (prof) this._gatherGen = null;
     else if (this._carry) {
       const p = enc.beginComputePass();
       p.setPipeline(this.cpCarry); p.setBindGroup(0, this.inbondBG[3]); p.dispatchWorkgroups(...this._carry); p.end();
@@ -2264,6 +2264,7 @@ class Engine {
   _finishHalf() {
     if (!this.halfOwed) return;
     this.halfOwed = false;
+    this._gatherGen = null;
     const enc = this.device.createCommandEncoder();
     this._step(enc, this.dt, undefined, -1, null, 2);
     const job = this._censusCopy(enc);
@@ -2911,6 +2912,7 @@ class Engine {
     const tsEndAt1 = slot ? { querySet: tm.qs, endOfPassWriteIndex: 1 } : undefined;
     // whether the world itself is drawn this frame (not just the held image)
     const drew = !!target && (hold == null || hold || !this.holdCam);
+    if (!drew && (stepping || finishing)) this._gatherGen = null;
     if (target && hold == null) this._render(enc, { target, cam, time, dpr, selId, loupe, specimen, tsBegin, tsEnd: tsEndAt1 });
     else if (target) {
       if (drew) {
@@ -3746,18 +3748,21 @@ class Engine {
       // meal's, run on with the drawing, not by whole steps, so at 0.25x a lunge glides rather than jumping every fourth frame)
       u[16] = gw; u[17] = gh; new Float32Array(u.buffer)[18] = time; new Float32Array(u.buffer)[19] = (this.simTime + (this._shownLag ?? 0)) % 4096;
       // a share of the grid cells search for contacts each frame, in turn (fx.contactsEvery: half, or a quarter;
-      // contactGather), while the cells gathered stay those of the frame before (and the world the same); the rest
-      // take back theirs, kept by id and carried through the steps between (touchCarry, over these grid cells; u[11]
+      // contactGather), while the previous frame's touchCarry covered this view's grid dimensions (padded by 2 cells per
+      // axis so smooth panning and zoom-out stay covered without forcing a full search: newly-entered grid cells have
+      // keptSlot == NONE and search automatically); the rest take back theirs, carried through the steps between (u[11]
       // the time the last gathering's records hold), stepped or not
-      const key = `${u.subarray(0, 16).join()},${this.worldGeneration}`;
+      const wgX = Math.max(u[8], u[12]), wgY = Math.max(u[9], u[13]), wgZ = specLod ? 2 : 1;
+      const covered = this._gatherGen === this.worldGeneration && this._carry
+        && this._carry[0] >= wgX && this._carry[1] >= wgY && this._carry[2] >= wgZ;
       this._gatherN = ((this._gatherN ?? 0) + 1) % 4;
       u[2] = this._gatherN;
-      u[3] = key === this._gatherKey ? this.fx.contactsEvery : 0;
+      u[3] = covered ? this.fx.contactsEvery : 0;
       u[11] = this._gatherT ?? 0;
-      this._gatherKey = key; this._gatherT = u[18];
-      // (count[0].z: the rate the cells' own motion runs at, which contactGather's shape springs keep; outside the key)
+      this._gatherGen = this.worldGeneration; this._gatherT = u[18];
+      // (count[0].z: the rate the cells' own motion runs at, which contactGather's shape springs keep)
       new Float32Array(u.buffer)[10] = this._animRate ?? 1;
-      this._carry = [Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1];
+      this._carry = [Math.min(gw, wgX + 2), Math.min(gh, wgY + 2), wgZ];
       d.queue.writeBuffer(this.b.inbondU, 0, u);
       const maxPs = Math.max(mainDetail ? ps : 0, loupeLod ? new Float32Array(this.viewDataL)[7] : 0, specLod ? new Float32Array(this.viewDataS)[7] : 0);
       // Keep an observational view watch rect for procedural interaction FX when zoomed into detail
@@ -3804,7 +3809,7 @@ class Engine {
         this._flagOn = true;
       } else this._flagOn = false;
       pass.end();
-    } else { this._gatherKey = this._carry = null; this._flagOn = false; this._evOn = false; this._fxWatch.fill(0); }
+    } else { this._gatherGen = this._carry = null; this._flagOn = false; this._evOn = false; this._fxWatch.fill(0); }
     if (listed) {
       d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([
         4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0,
