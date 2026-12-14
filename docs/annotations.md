@@ -230,7 +230,7 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   never eased the long way round the world. A cell gone far at once (out of the view's edge, its repeat on the other
   side; another cell) is met by the label fading out and in again beside it rather than sliding across the view. A
   swimmer's or a sprinter's trail is laid back from where it is a step at a time, each the short way round the wrap.
-- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 1.1 s in, the note's 0.9 s exit
+- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 1.5 s in from when it is first drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the note's 0.9 s exit
   out), as a census's glyphs tick on in a sweep: `sonar` (a ring sweeping out from the note's anchor, the shape
   shown inside it, ticked at its quarters), `scan` (a scanline running down it from its top, its ends ticked) or
   `trace` (its outline drawn on from its top behind a bright head, its fill and hatching coming up as it closes);

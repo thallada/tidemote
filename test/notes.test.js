@@ -708,3 +708,30 @@ test('a stretch of the view is told as first found: the view panning over more o
   N.update(ctx(101, { ppu: 10 })); N.update(ctx(101.5, { ppu: 10 }));
   assert.equal(n.data.ids, ids);
 });
+
+test('an area comes in by its sweep from when it is first drawn, however late after its note began', async () => {
+  const { createNoteView, REVEAL } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  const arcs = [];
+  C.g.arc = (x, y, r) => arcs.push(r);
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  const G = NOTE_TG * NOTE_TG, field = new Array(G).fill(0);
+  for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) field[j * NOTE_TG + i] = Math.max(0, 12 - Math.hypot(((i + 0.5) * 100) / NOTE_TG - 40, ((j + 0.5) * 100) / NOTE_TG - 40));
+  // (a note begun long before its area is first drawn: its label waited on room, or its shape on its cells)
+  const note = { id: 7, type: 'deaths', born: 0, readAt: 0, exitAt: null, track: [], pins: [],
+    data: { type: 'deaths', field, level: 4, grid: [0, 0, 100 / NOTE_TG], died: 41, all: 60, causes: { kill: 22, scalded: 12, starved: 7 } } };
+  const radii = [];
+  for (let f = 0; f < 150; f++) {
+    arcs.length = 0;
+    view.draw({ now: 20 + f / 30, dt: 1 / 30, ppu: 10, world: [100, 100], notes: [note], model: N, species: () => null,
+      project: (p) => [p.x * 10, p.y * 10], radius: () => 5, open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+    radii.push(arcs.length ? Math.max(...arcs) : 0);
+  }
+  const first = radii.findIndex((r) => r > 0);
+  assert.ok(first >= 0 && first < 30, `the sweep begins as the area is first drawn (frame ${first})`);
+  assert.ok(radii.slice(first, first + 4).some((r) => r > 5 && r < Math.max(...radii) * 0.2), 'it begins small and grows');
+  const done = Math.ceil(REVEAL.dur * 30) + first + 2;
+  assert.ok(radii.slice(done).every((r) => r < 10), 'and is gone once the area is in (other marks draw small dots)');
+});
