@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+21a851c9d9c8", environment: "production", line: 2188, debugId: "4a5ca27b-3f45-40f2-989d-d66eaf735b94" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4", environment: "production", line: 2188, debugId: "94852468-0b3e-4aec-839d-9d27982bb0e0" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -2491,6 +2491,9 @@ struct U { peak: f32, w: f32, h: f32, _p: f32 }
   var G_WORDS = 56;
   var LITE_BYTES = 32;
   var SWAY_BYTES = 120;
+  var QUAD_HEAD = 56;
+  var POINT_REC_MAX = 65536;
+  var POINT_REC_BYTES = 208;
   var FLAG_SLOTS = 65536;
   var FLAG_BYTES = 48;
   var FLAG_MAX_DRAW = 16384;
@@ -7562,17 +7565,35 @@ fn cellRange(wg: vec3u) -> vec2u {
   return vec2u(cellStart[cell], cellStart[cell + 1u]);
 }
 
+fn liveRange(wg: vec3u) -> vec2u {
+  let v = wg.z;
+  if (any(wg.xy >= views.count[v].xy)) { return vec2u(0u); }
+  let g = vec2i(views.grid.xy);
+  let at = views.first[v].xy + vec2i(wg.xy);
+  if (v == 1u) {
+    let o = (at - views.first[0].xy) - g * vec2i(floor(vec2f(at - views.first[0].xy) / vec2f(g)));
+    if (all(vec2u(o) < views.count[0].xy)) { return vec2u(0u); }
+  }
+  let c = (at % g + g) % g;
+  let cell = u32(c.y) * views.grid.x + u32(c.x);
+  let s0 = cellStart[cell];
+  return vec2u(s0, min(s0 + cellStart[LIVE_AT + cell], cellStart[cell + 1u]));
+}
+
 @compute @workgroup_size(64)
 fn inbondReset(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) l: u32) {
-  let r = cellRange(wg);
+  let r = liveRange(wg);
+  if (r.x >= r.y) { return; }
+  let n = arrayLength(&parts);
   for (var i = r.x + l; i < r.y; i += 64u) {
-    if (parts[i].kind >= FIRST_LIFE) { atomicStore(&bondsIn[i * 5u], 0u); }
+    if (i < n) { atomicStore(&bondsIn[i * 5u], 0u); }
   }
 }
 
 @compute @workgroup_size(64)
 fn inbondGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) l: u32) {
-  let r = cellRange(wg);
+  let r = liveRange(wg);
+  if (r.x >= r.y) { return; }
   for (var i = r.x + l; i < r.y; i += 64u) {
     let k = parts[i].kind;
     if (k < FIRST_LIFE) { continue; }
@@ -7702,12 +7723,12 @@ fn nearAdd(j: u32, d: vec2f, size: f32, own: bool) {
 fn nearBin(d: vec2f) -> vec2i { return clamp(vec2i(floor((d + 1.125) / NEAR_BIN)), vec2i(0), vec2i(NEAR_BINS - 1)); }
 fn nearBinOf(e: u32) -> u32 { let b = nearBin(unpack2x16snorm(nearPos[e]) * 2.0); return u32(b.y * NEAR_BINS + b.x); }
 
-// 256 threads: a crowded grid cell's few hundred cells are worked through in a few rounds
-@compute @workgroup_size(256)
+// 64 threads (2 Apple/AMD warps): grid cells average ~5-15 living cells in view, avoiding idle warps and register pressure
+@compute @workgroup_size(64)
 fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) l: u32) {
   // no early returns: FXC (Dawn on D3D12) refuses barriers it can't prove every thread reaches, and an
   // empty grid cell's loops simply run no rounds
-  let r = cellRange(wg);
+  let r = liveRange(wg);
   let g = vec2i(views.grid.xy);
   let world = vec2f(g);
   // this grid cell (its particles were sorted into it before this step moved them)
@@ -7724,16 +7745,15 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
   let tile = select(u32(at.x + at.y) & 1u, u32(at.x & 1) + 2u * u32(at.y & 1), every == 4u);
   let turn = every <= 1u || (tile + u32(views.first[0].z)) % every == 0u;
   if (l == 0u) { atomicStore(&nearCount, 0u); atomicStore(&nearMaxSize, 0u); atomicStore(&stale, select(0u, 1u, turn)); }
-  for (var b = l; b < NEAR_EDGES; b += 256u) { atomicStore(&binAt[b], 0u); }
   workgroupBarrier();
-  for (var j = r.x + l; j < select(r.y, r.x, turn); j += 256u) {
+  for (var j = r.x + l; j < select(r.y, r.x, turn); j += 64u) {
     let q = parts[j];
     if (q.kind >= FIRST_LIFE && keptSlot(q.id) == NONE) { atomicStore(&stale, 1u); }
   }
   workgroupBarrier();
   if (l == 0u) { nearUniform = atomicLoad(&stale); }
   let search = workgroupUniformLoad(&nearUniform) != 0u;
-  for (var j = r.x + l; j < select(r.x, r.y, search); j += 256u) {
+  for (var j = r.x + l; j < select(r.x, r.y, search); j += 64u) {
     let q = parts[j];
     if (q.kind < FIRST_LIFE) { continue; }
     var d = q.pos - center;
@@ -7750,16 +7770,22 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     let cell = u32(c.y) * views.grid.x + u32(c.x);
     let end = cellStart[cell + 1u];
     let start = cellStart[cell] + select(0u, min(cellStart[LIVE_AT + cell], end - cellStart[cell]), k == 4u);
-    for (var j = start + l; j < end; j += 256u) {
-      let q = parts[j];
-      let isStone = q.kind == STONE || q.kind == FRAMBOID;
-      // (a dead cell's ghost too, while it is drawn: its neighbors' walls against it give way as it fades, vsPoint)
-      let ghost = q.kind == HUSK && q.age < WITHER_T * 1.6 && (q.info & 15u) != 11u;
-      let want = select(q.kind >= FIRST_LIFE || isStone || ghost, isStone || ghost, k == 4u);
-      if (!want) { continue; }
-      var d = q.pos - center;
+    for (var j = start + l; j < end; j += 64u) {
+      let kind = parts[j].kind;
+      let isStone = kind == STONE || kind == FRAMBOID;
+      let isHusk = kind == HUSK;
+      if (!select(kind >= FIRST_LIFE || isStone || isHusk, isStone || isHusk, k == 4u)) { continue; }
+      if (isHusk && (parts[j].age >= WITHER_T * 1.6 || (parts[j].info & 15u) == 11u)) { continue; }
+      var d = parts[j].pos - center;
       d -= world * round(d / world);
-      if (all(abs(d) <= vec2f(0.5 + NEAR_REACH))) { nearAdd(j, d, obstacleSize(q), false); }
+      if (all(abs(d) <= vec2f(0.5 + NEAR_REACH))) {
+        let sz = select(
+          (0.2 * select(0.8 + 0.4 * renderHash(parts[j].id + 77u), 0.5, kind == FRAMBOID)) * 0.88 / 0.085,
+          genomes[kind].size * (1.0 - 0.12 * f32(roleOf(parts[j].info))),
+          kind >= FIRST_LIFE
+        );
+        nearAdd(j, d, sz, false);
+      }
     }
   }
   workgroupBarrier();
@@ -7768,19 +7794,22 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
   // the counting sort: each one's place in its bin, the bins' starts, then the order (a few gathered
   // are compared with each other directly: all in bin 0)
   let binned = n > NEAR_FEW;
-  var rank: array<u32, NEAR_N / 256u>;
-  for (var t = 0u; t < NEAR_N / 256u; t++) {
-    let e = l + t * 256u;
+  let binClearN = select(0u, select(2u, NEAR_EDGES, binned), n > 0u);
+  for (var b = l; b < binClearN; b += 64u) { atomicStore(&binAt[b], 0u); }
+  workgroupBarrier();
+  var rank: array<u32, NEAR_N / 64u>;
+  for (var t = 0u; t < NEAR_N / 64u; t++) {
+    let e = l + t * 64u;
     if (e < n) { rank[t] = atomicAdd(&binAt[select(0u, nearBinOf(e), binned)], 1u); }
   }
   workgroupBarrier();
   if (l == 0u) {
     var at = 0u;
-    for (var b = 0u; b < select(2u, NEAR_EDGES, binned); b++) { let c = atomicLoad(&binAt[b]); atomicStore(&binAt[b], at); at += c; }
+    for (var b = 0u; b < binClearN; b++) { let c = atomicLoad(&binAt[b]); atomicStore(&binAt[b], at); at += c; }
   }
   workgroupBarrier();
-  for (var t = 0u; t < NEAR_N / 256u; t++) {
-    let e = l + t * 256u;
+  for (var t = 0u; t < NEAR_N / 64u; t++) {
+    let e = l + t * 64u;
     if (e < n) { nearSorted[atomicLoad(&binAt[select(0u, nearBinOf(e), binned)]) + rank[t]] = e; }
   }
   workgroupBarrier();
@@ -7788,9 +7817,9 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
   // This grid cell's own living cells, listed first, one a thread. A heap's few hundred are scattered
   // through its ten thousand grains: a thread a particle left one thread in 32 searching while the
   // rest waited, round after round (2.6 ms of one heap's view). Past NEAR_N + OWN_MORE, every particle.
-  // (not searching, none were gathered: every particle, the living kept)
+  // (not searching, none were gathered: liveRange covers only living cells)
   let listed = search && own <= NEAR_N + OWN_MORE;
-  for (var o = l; o < select(r.y - r.x, own, listed); o += 256u) {
+  for (var o = l; o < select(r.y - r.x, own, listed); o += 64u) {
     var i = r.x + o;
     if (listed) { i = select(ownMore[min(o - NEAR_N, OWN_MORE - 1u)], nearKey[min(o, NEAR_N - 1u)] >> 9u, o < NEAR_N); }
     let p = parts[i];
@@ -7805,26 +7834,32 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     let reach = 0.085 * 1.3 * (si + maxSize);
     let now = bitcast<f32>(views.grid.z);
     let slot = recordSlot(p.id, now);
+    let was = &sway[slot];
+    let mine = was.id == p.id;
     // (seen already this frame, by the other view)
-    if (sway[slot].id == p.id && sway[slot].time == now) { continue; }
+    if (mine && was.time == now) { continue; }
     let home = select(vec2i(0), nearBin(pd), binned);
     // (not searching, every cell's own from the last gathering, keptSlot found them all, carried through the sorts since
     // by touchCarry)
     // Its contacts as last kept (its own record's row): a search prefers them (each counted 15% nearer), so a cell between
     // two neighbors at about one distance does not trade one for the other with each jostle, a wall coming and going; and
     // each keeps its age (TOUCH_IDX)
-    let mine = sway[slot].id == p.id;
-    var prevI: array<u32, TOUCH_N>;
-    var prevA: array<u32, TOUCH_N>;
-    var prevL: array<bool, TOUCH_N>;
+    var prevT: array<u32, TOUCH_N>;
+    var steady = !search && mine;
+    var sawNone = false;
     for (var c = 0u; c < TOUCH_N; c++) {
       let t = select(NONE, touch[slot * TOUCH_N + c], mine);
-      prevI[c] = select(t & TOUCH_IDX, NONE, t == NONE);
-      prevA[c] = select(t >> 28u, 0u, t == NONE);
-      prevL[c] = t != NONE && (t & TOUCH_LEAVING) != 0u;
+      prevT[c] = t;
+      if (t == NONE) { sawNone = true; }
+      else if (sawNone || (t & TOUCH_LEAVING) != 0u || (t >> 28u) < TOUCH_AGE_MAX) { steady = false; }
     }
     // (not searching, the same contacts, the leaving ones among them)
-    if (!search) { for (var c = 0u; c < TOUCH_N; c++) { best[c] = select(prevI[c], NONE, prevL[c]); } }
+    if (!search) {
+      for (var c = 0u; c < TOUCH_N; c++) {
+        let t = prevT[c];
+        best[c] = select(t & TOUCH_IDX, NONE, t == NONE || (t & TOUCH_LEAVING) != 0u);
+      }
+    }
     for (var ring = 0; ring < select(0, select(1, NEAR_BINS, binned), search); ring++) {
       // every bin in this ring is at least ring - 1 bins away (a contact kept may win from up to 1/0.85 of the sixth's)
       if (f32(ring - 1) * NEAR_BIN >= min(key[TOUCH_N - 1u] / 0.85, 1.0) * reach) { break; }
@@ -7847,7 +7882,8 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
             let d = unpack2x16snorm(nearPos[e]) * 2.0 - pd;
             var k = length(d) / (0.085 * 1.3 * (si + f32(nearKey[e] & 511u) / 128.0));
             if (k >= 1.0) { continue; }
-            if (any(vec3u(prevI[0], prevI[1], prevI[2]) == vec3u(j)) || any(vec3u(prevI[3], prevI[4], prevI[5]) == vec3u(j))) { k *= 0.85; }
+            if (any((vec3u(prevT[0], prevT[1], prevT[2]) & vec3u(TOUCH_IDX)) == vec3u(j))
+              || any((vec3u(prevT[3], prevT[4], prevT[5]) & vec3u(TOUCH_IDX)) == vec3u(j))) { k *= 0.85; }
             if (k >= key[TOUCH_N - 1u]) { continue; }
             var c = TOUCH_N - 1u;
             for (; c > 0u && key[c - 1u] > k; c--) { key[c] = key[c - 1u]; best[c] = best[c - 1u]; }
@@ -7861,30 +7897,38 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     // and those no longer among them, falling a step (gone at 0). Six are kept, those furthest let in first (a new one
     // before a leaving one alike): where all six are full a leaving wall keeps its place over a new one not yet shown,
     // which waits for it to let go; one wall gives way to the other over the gatherings rather than in a frame.
-    var cand: array<u32, 12>;
-    var candA: array<u32, 12>;
-    var nc = 0u;
-    for (var c = 0u; c < TOUCH_N; c++) {
-      if (best[c] == NONE) { continue; }
-      var age = select(TOUCH_AGE_MAX, 0u, mine);
-      for (var q = 0u; q < TOUCH_N; q++) { if (prevI[q] == best[c]) { age = min(prevA[q] + 1u, TOUCH_AGE_MAX); } }
-      cand[nc] = best[c]; candA[nc] = age * 2u + 1u; nc++;
-    }
-    for (var q = 0u; q < TOUCH_N; q++) {
-      if (prevI[q] == NONE || prevA[q] <= 1u || prevI[q] >= arrayLength(&parts)) { continue; }
-      var kept = false;
-      for (var c = 0u; c < TOUCH_N; c++) { kept = kept || best[c] == prevI[q]; }
-      if (kept) { continue; }
-      cand[nc] = prevI[q] | TOUCH_LEAVING; candA[nc] = (prevA[q] - 1u) * 2u; nc++;
-    }
-    for (var c = 0u; c < TOUCH_N; c++) {
-      // the one let in furthest of those left (its rank: age, a new one ahead of a leaving one of the same age)
-      var bi = 12u;
-      var ba = 0u;
-      for (var e = 0u; e < nc; e++) { if (cand[e] != NONE && (bi == 12u || candA[e] > ba)) { bi = e; ba = candA[e]; } }
-      var t = NONE;
-      if (bi < 12u) { t = cand[bi] | ((candA[bi] >> 1u) << 28u); cand[bi] = NONE; }
-      touch[slot * TOUCH_N + c] = t;
+    if (!steady) {
+      var cand: array<u32, 12>;
+      var candA: array<u32, 12>;
+      var nc = 0u;
+      for (var c = 0u; c < TOUCH_N; c++) {
+        if (best[c] == NONE) { continue; }
+        var age = select(TOUCH_AGE_MAX, 0u, mine);
+        for (var q = 0u; q < TOUCH_N; q++) {
+          let pt = prevT[q];
+          if (pt != NONE && (pt & TOUCH_IDX) == best[c]) { age = min((pt >> 28u) + 1u, TOUCH_AGE_MAX); }
+        }
+        cand[nc] = best[c]; candA[nc] = age * 2u + 1u; nc++;
+      }
+      for (var q = 0u; q < TOUCH_N; q++) {
+        let pt = prevT[q];
+        let pi = pt & TOUCH_IDX;
+        let pa = pt >> 28u;
+        if (pt == NONE || pa <= 1u || pi >= arrayLength(&parts)) { continue; }
+        var kept = false;
+        for (var c = 0u; c < TOUCH_N; c++) { kept = kept || best[c] == pi; }
+        if (kept) { continue; }
+        cand[nc] = pi | TOUCH_LEAVING; candA[nc] = (pa - 1u) * 2u; nc++;
+      }
+      for (var c = 0u; c < TOUCH_N; c++) {
+        // the one let in furthest of those left (its rank: age, a new one ahead of a leaving one of the same age)
+        var bi = 12u;
+        var ba = 0u;
+        for (var e = 0u; e < nc; e++) { if (cand[e] != NONE && (bi == 12u || candA[e] > ba)) { bi = e; ba = candA[e]; } }
+        var t = NONE;
+        if (bi < 12u) { t = cand[bi] | ((candA[bi] >> 1u) << 28u); cand[bi] = NONE; }
+        touch[slot * TOUCH_N + c] = t;
+      }
     }
 
     let simNow = bitcast<f32>(views.grid.w);
@@ -7892,7 +7936,6 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     // held through the whole of what follows, most of this kernel's registers on a phone)
     let g = &genomes[p.kind];
     let radius = 0.085 * si;
-    let was = &sway[slot];
     var dt = now - was.time;
     if (dt < 0.0) { dt += SIM_WRAP; } // real time reaches the GPU modulo SIM_WRAP too
 
@@ -8084,16 +8127,29 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     // the energy kept as last seen: a drop a bite or a birth makes, seen without searching, is left for the next
     // frame, which searches, to judge with contacts of its own (a newborn is never among the frame before's)
     var seenE = p.energy;
-    // the nearest newborn of its kind it touches (perhaps its own daughter), and the nearest stranger
+    // the nearest newborn of its kind it touches (perhaps its own daughter), the nearest stranger, and tissue kin weight
     var young = NONE;
     var stranger = NONE;
+    var kinW = 0.0;
     for (var c = 0u; c < TOUCH_N; c++) {
       let j = best[c];
       if (j == NONE) { break; }
       let q = parts[j];
       if (q.kind < FIRST_LIFE) { continue; }
-      if (q.kind == p.kind || budKin(*g, genomes[q.kind])) { if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; } }
-      else if (stranger == NONE) { stranger = j; }
+      if (q.kind == p.kind) {
+        if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; }
+        var d = q.pos - p.pos;
+        d -= world * round(d / world);
+        let sq = g.size * (1.0 - 0.12 * f32(roleOf(q.info)));
+        kinW += 1.0 - smoothstep(0.85, 1.2, length(d) / (0.085 * (si + sq)));
+      } else {
+        let qg = &genomes[q.kind];
+        if (g.serial == qg.serial || g.parent == qg.serial || qg.parent == g.serial) {
+          if (young == NONE && (q.info & 15u) == 9u && q.age < 0.25) { young = j; }
+        } else if (stranger == NONE) {
+          stranger = j;
+        }
+      }
     }
     if (same) {
       let e = unpack2x16float(was.ev);
@@ -8248,20 +8304,7 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     } else if (!same) {
       actInfo = 0u; actAge = 0.0; actDur = 0.0; actTarget = vec2f(0.0);
     }
-    // How far it is drawn as tissue (vsPoint's tile.x, times its species' tightness): each kin contact counts as it nears,
-    // whole by the time they press (0.85 of their radii's sum) and none from 1.2 (vsPoint's reach, where a cut no longer
-    // shows), eased over a fifth of a second of the motion's clock, so a cell that loses or gains its last kin neighbor
-    // (one dying, one drifting past, a list of six taken by a closer stranger) eases between its own shape and the wall's
-    var kinW = 0.0;
-    for (var c = 0u; c < TOUCH_N; c++) {
-      let j = best[c];
-      if (j == NONE) { break; }
-      let q = parts[j];
-      if (q.kind != p.kind) { continue; }
-      var d = q.pos - p.pos;
-      d -= world * round(d / world);
-      kinW += 1.0 - smoothstep(0.85, 1.2, length(d) / (0.085 * (si + drawnSize(q))));
-    }
+    // How far it is drawn as tissue (vsPoint's tile.x, times its species' tightness): kinW computed in the contact loop above.
     let tightT = min(kinW, 1.0);
     let dtE = min(dt * bitcast<f32>(views.count[0].z), 0.5);
     let tight = select(tightT, mix(unpack2x16float(was.ease).x, tightT, 1.0 - exp(-dtE / 0.2)), same && recent && !born);
@@ -8407,12 +8450,24 @@ struct View {
 // Each cell's bend along its path and squash from knocks (INBOND_WGSL contactGather), by ID.
 @group(0) @binding(9) var<storage, read> sway: array<Sway>;
 ${SWAY_SLOTS}
+// The slot holding this cell's record, if either does (else NONE).
+fn swaySlotOf(id: u32) -> u32 {
+  let n = arrayLength(&sway);
+  let a = id % n;
+  if (sway[a].id == id) { return a; }
+  let b = swaySlot2(id, n);
+  if (sway[b].id == id) { return b; }
+  return NONE;
+}
 // The slot holding this cell's record, if either does (else the first).
 fn swayAt(id: u32) -> Sway {
   let n = arrayLength(&sway);
   let st = sway[id % n];
   if (st.id == id) { return st; }
   return sway[swaySlot2(id, n)];
+}
+fn swayFresh(st: Sway, id: u32) -> bool {
+  return st.id == id && abs(fract((view.time - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP <= 0.2;
 }
 // The water's temperature per grid cell (heatMain), for how heat shows on a cell.
 @group(0) @binding(11) var<storage, read> heatField: array<f32>;
@@ -8463,18 +8518,24 @@ override INTERIOR: bool = true;
 // outline by at most a quarter of its blend, 0.03 of the radius), and tissue's (fill, tile.x over a half, meets its
 // partners at shared walls, never a neck); never a newborn budding (a bud's neck is drawn whole from its side).
 override NECKS: bool = true;
+// Which precomputed point-record draw list vsPointRec reads (0 big, 1 tiny, 2..4 S-arch, 5..7 L-arch, 8..10 Neck-arch).
+override REC_LIST: u32 = 0u;
+// Lossless compile-time detail tier matching cellColor's existing radius gates (3 full, 2 <= 22 px, 0 < 7.5 px).
+override DETAIL_TIER: u32 = 3u;
+// false when pointPrep confirmed the cell has no ghost, active interaction, bite wound, novel sparkle, fresh meal or newborn glow.
+override SPECIAL_FX: bool = true;
+// Lossless compile-time interior architecture specialization (0: granular/jewel 0,1; 1: lobes/lipid/hyaline 2,3,5; 2: flow/foam 4,6; 3: all).
+override ARCH_MODE: u32 = 3u;
 // the plain pipeline (neither insides nor necks), whose cells listMain keeps under PLAIN_UNTIL: what a cell shows only
 // larger (fineLOD's hairs, tail and teeth) is left out of it. (A function, not an override initialized from the
 // other two: Safari cannot evaluate an override's initializer that names other overrides, "Failed to evaluate
 // override value"; both are pipeline constants, so the compiler folds it all the same.)
-fn small() -> bool { return !INTERIOR && !NECKS; }
-// the quad list of listMain's four lists (pointAt, calcAt): their draw arguments (the full pipeline's, the plain one's,
-// the bare one's: with insides, without necks, and calcifying cells), then the full one's particles from the start of a
-// block of n and the bare one's from its end, then the plain one's from the start of a second block of n and calcifying
-// cells from its end; splatMain's list is the full one's, from word 8.
-// Until the main view's full and bare pipelines land, the lean one draws its cells unlisted, as the full one would;
-// with insides left out it draws the full list, and listMain gives the plain one what the bare one would draw.
-const QUAD_HEAD = 16u;
+fn small() -> bool { return (!INTERIOR && !NECKS) || DETAIL_TIER < 3u; }
+fn allowMatter() -> bool { return DETAIL_TIER == 0u || SPECIAL_FX; }
+// the quad list header (QUAD_HEAD words): 13 indirect draw arg slots (overflow, 11 rec lists, calc)
+// plus listMain's prep counters [prepFullN, prepBareN, recTotal, 0].
+const QUAD_HEAD = ${QUAD_HEAD}u;
+const POINT_REC_MAX = ${POINT_REC_MAX}u;
 // listMain's slim sprites up to this radius in pixels, past vsPoint's 2.8: to 3.1 a cell's shape is under 3% of how it
 // is drawn (detailLOD) and the step unseen, while the resolved path's pixels for it cost the view of the whole world a
 // tenth of its scene pass (most of its quads are cells just past 2.8; docs/performance.md)
@@ -8484,21 +8545,13 @@ const SPRITE_UNTIL = 3.1;
 // outline by under a pixel (0.03 of the radius)
 const PLAIN_UNTIL = 24.0;
 fn pointAt(ii: u32) -> u32 {
-  if (view.splat < 0.0) {
-    let n = (arrayLength(&quadR) - QUAD_HEAD) / 2u;
-    if (NECKS) { return quadR[QUAD_HEAD + ii]; }
-    if (INTERIOR) { return quadR[QUAD_HEAD + n - 1u - ii]; }
-    return quadR[QUAD_HEAD + n + ii];
-  }
+  if (view.splat < 0.0) { return quadR[QUAD_HEAD + ii]; }
   if (view.splat != 0.0) { return quadR[8u + ii]; }
   if (view.culled == 1u) { return cullIndex(ii); }
   return ii;
 }
 fn calcAt(ii: u32) -> u32 {
-  if (view.splat < 0.0) {
-    let n = (arrayLength(&quadR) - QUAD_HEAD) / 2u;
-    return quadR[QUAD_HEAD + 2u * n - 1u - ii];
-  }
+  if (view.splat < 0.0) { return quadR[QUAD_HEAD + arrayLength(&parts) - 1u - ii]; }
   if (view.splat != 0.0) { return quadR[8u + ii]; }
   if (view.culled == 1u) { return cullIndex(ii); }
   return ii;
@@ -8600,6 +8653,18 @@ fn localPoint(v: vec2f, dir: vec2f) -> vec2f {
 fn choosePlan(g: Genome, role: u32) -> u32 {
   let gene = (u32(g.shape) + role * 5u) % 12u;
   // Only a minority are trait-biased; every plan remains available to every guild.
+  if (renderHash(g.serial ^ g.sig[0].x) > 0.28) { return gene; }
+  if (g.calcify > 0.55) { return select(7u, 4u, gene % 2u == 0u); }
+  if (g.adhesion > 0.7) { return select(10u, 3u, gene % 2u == 0u); }
+  if (g.advect < 0.18 && g.swim < 0.25) { return 9u; }
+  if (g.photo > 0.6) { return select(3u, 11u, gene % 2u == 0u); }
+  if (g.dFlesh > 0.6) { return select(1u, 2u, gene % 2u == 0u); }
+  if (g.swim > 0.6) { return select(5u, 6u, gene % 2u == 0u); }
+  return gene;
+}
+fn choosePlanAt(k: u32, role: u32) -> u32 {
+  let g = &genomes[k];
+  let gene = (u32(g.shape) + role * 5u) % 12u;
   if (renderHash(g.serial ^ g.sig[0].x) > 0.28) { return gene; }
   if (g.calcify > 0.55) { return select(7u, 4u, gene % 2u == 0u); }
   if (g.adhesion > 0.7) { return select(10u, 3u, gene % 2u == 0u); }
@@ -8758,6 +8823,7 @@ fn latticeSD(q: vec2f, s: vec2f, calcify: f32) -> f32 {
 }
 // a species' variation within its plans (PO.morph, bodySD's s)
 fn morphOf(g: Genome) -> vec2f { return vec2f(renderHash(g.serial ^ g.sig[0].y), renderHash(g.serial ^ g.sig[1].x ^ 917u)); }
+fn morphOfAt(k: u32) -> vec2f { let g = &genomes[k]; return vec2f(renderHash(g.serial ^ g.sig[0].y), renderHash(g.serial ^ g.sig[1].x ^ 917u)); }
 fn bodySD(q: vec2f, shape: u32, s: vec2f, time: f32, calcify: f32) -> f32 {
   switch (shape) {
     case 1u: { return radiateSD(q, s, true, calcify); }
@@ -8874,7 +8940,8 @@ fn cellOutline(uv: vec2f, dir: vec2f, radius: f32, seed: f32,
   // Dragged through the water a cell is blunt in front and drawn out thin behind, by as much,
   // so its area holds (to second order in pace), plus n=3 viscoelastic pear/impact asymmetry.
   let taperX = clamp(motion.x, -1.0, 1.0);
-  motion.y *= exp(pc * 0.35 * (smoothstep(0.0, -0.9, motion.x) - smoothstep(0.0, 0.9, motion.x)) - pear.x * 0.55 * taperX);
+  let taperScale = pc * 0.35 * (smoothstep(0.0, -0.9, motion.x) - smoothstep(0.0, 0.9, motion.x)) - pear.x * 0.55 * taperX;
+  if (taperScale != 0.0) { motion.y *= exp(taperScale); }
   motion.x += pear.y * 0.24 * (motion.y * motion.y - 0.25);
   // Area-preserving shears, with each cell's own phase (held where it lies still).
   let give = 1.0 - traits.z * 0.7;
@@ -8882,10 +8949,14 @@ fn cellOutline(uv: vec2f, dir: vec2f, radius: f32, seed: f32,
   let held = seed * TAU;
   var q = motion;
   let shearA = mix(0.055, 0.088, give);
-  q.x += shearA * mix(sin(q.y * 3.8 + flowing), sin(q.y * 3.8 + held), rest.x) + (s.y - 0.5) * 0.18 * q.y;
-  q.y += (shearA * 0.88) * mix(sin(q.x * 4.2 + flowing * 1.3), sin(q.x * 4.2 + held * 1.3), rest.x);
+  var sx = sin(q.y * 3.8 + flowing);
+  if (rest.x > 0.0) { sx = mix(sx, sin(q.y * 3.8 + held), rest.x); }
+  q.x += shearA * sx + (s.y - 0.5) * 0.18 * q.y;
+  var sy = sin(q.x * 4.2 + flowing * 1.3);
+  if (rest.x > 0.0) { sy = mix(sy, sin(q.x * 4.2 + held * 1.3), rest.x); }
+  q.y += (shearA * 0.88) * sy;
   // and a moving one ripples, a wave running back along its body and growing toward the rear
-  q.y += pc * 0.085 * give * sin(q.x * 4.2 + seed * 40.0 + view.anim * 5.0) * (0.3 + 0.7 * smoothstep(0.5, -0.8, q.x));
+  if (pc > 0.0) { q.y += pc * 0.085 * give * sin(q.x * 4.2 + seed * 40.0 + view.anim * 5.0) * (0.3 + 0.7 * smoothstep(0.5, -0.8, q.x)); }
   let a = atan2z(q.y, q.x);
   let ripple = 0.016 * sin(a * 5.0 + seed * 23.0 + view.anim * 0.6 * give * (1.0 - rest.x)) * smoothstep(0.1, 0.4, length(q));
   // (teeth only where fine detail shows: elsewhere their pow was taken to be multiplied by 0)
@@ -8915,33 +8986,45 @@ fn touchRow(p: Particle) -> u32 {
   return select(swaySlot2(p.id, n), p.id % n, sway[p.id % n].id == p.id) * 6u;
 }
 // Heading as contactGather keeps it (turning only as the cell travels), so jostling doesn't spin the cell.
-fn cellDirection(p: Particle) -> vec2f {
-  let st = swayOf(p);
-  let v = select(p.vel, unpack2x16float(st.face), st.id == p.id);
+fn cellDirectionWith(p: Particle, st: Sway, hasSt: bool) -> vec2f {
+  let v = select(p.vel, unpack2x16float(st.face), hasSt);
   let a = select(renderHash(p.id) * TAU, atan2z(v.y, v.x), dot(v, v) > 0.000001);
   return vec2f(cos(a), sin(a));
 }
+fn cellDirection(p: Particle) -> vec2f {
+  let st = swayOf(p);
+  return cellDirectionWith(p, st, st.id == p.id);
+}
 // A tree's cell (or a tail's) faces along its branch, away from its mother; any other faces where it swims.
-fn bodyDirection(ii: u32, p: Particle) -> vec2f {
-  let g = genomes[p.kind];
+fn bodyDirectionWith(ii: u32, p: Particle, st: Sway, hasSt: bool) -> vec2f {
+  let g = &genomes[p.kind];
   let m = intent[ii].z;
-  if ((g.dev.x >= 0x80000000u || tailCell(g, p.info)) && g.adhesion > ${f(DEFAULT_K.adhMin)} && m < arrayLength(&parts) && m != ii && parts[m].kind == p.kind) {
+  if ((g.dev.x >= 0x80000000u || tailCell(*g, p.info)) && g.adhesion > ${f(DEFAULT_K.adhMin)} && m < arrayLength(&parts) && m != ii && parts[m].kind == p.kind) {
     let d = wrapd(p.pos - parts[m].pos);
     if (dot(d, d) > 1e-10) { return normalize(d); }
   }
-  return cellDirection(p);
+  return cellDirectionWith(p, st, hasSt);
+}
+fn bodyDirection(ii: u32, p: Particle) -> vec2f {
+  let st = swayOf(p);
+  return bodyDirectionWith(ii, p, st, st.id == p.id);
 }
 // A resolved cell is drawn no larger than the room its living neighbors leave it, so a dense body
 // reads as packed tissue rather than a stack of overlapping cells. The sim records a kernel density
 // of living neighbors within LINK_R (sum of (1 - r/L)^2, i.e. pi L^2 rho / 6), smoothed by contactGather
 // (Sway.pack); a hexagonal packing of that density has spacing L * sqrt(0.6046 / pack). Distant sprites
 // keep their size.
+fn packFitWith(p: Particle, index: u32, size: f32, st: Sway, hasSt: bool) -> f32 {
+  if (detailLOD(view.pointSize * size) <= 0.0) { return 1.0; }
+  if (hasSt) { return packRoom(st.pack, size); }
+  let it = intent[index];
+  if ((it.x & 3u) == 2u) { return 1.0; }
+  return packRoom(bitcast<f32>(it.y), size);
+}
 fn packFit(p: Particle, index: u32, size: f32) -> f32 {
   if (detailLOD(view.pointSize * size) <= 0.0) { return 1.0; }
-  let it = intent[index];
   let st = swayOf(p);
-  if (st.id != p.id && (it.x & 3u) == 2u) { return 1.0; }
-  return packRoom(select(bitcast<f32>(it.y), st.pack, st.id == p.id), size);
+  return packFitWith(p, index, size, st, st.id == p.id);
 }
 fn packRoom(pack: f32, size: f32) -> f32 {
   let lod = detailLOD(view.pointSize * size);
@@ -8954,10 +9037,9 @@ fn packRoom(pack: f32, size: f32) -> f32 {
 // fullness (eased, so giving birth or being bitten dims it smoothly), a bite out of its side (its size
 // and world angle) and the swell of a meal.
 struct Anim { grow: f32, sleep: f32, fed: f32, mark: f32, markAt: f32, gulp: f32, ate: f32, novel: f32, born: bool, seen: bool };
-fn animOf(p: Particle, g: Genome) -> Anim {
-  var a = Anim(1.0, select(0.0, 1.0, (p.info & 15u) == CYST), p.energy / max(g.reproE, 0.01), 0.0, 0.0, 0.0, 99.0, 0.0, false, false);
-  let st = swayOf(p);
-  if (st.id != p.id) { return a; }
+fn animOfWith(p: Particle, reproE: f32, st: Sway, hasSt: bool) -> Anim {
+  var a = Anim(1.0, select(0.0, 1.0, (p.info & 15u) == CYST), p.energy / max(reproE, 0.01), 0.0, 0.0, 0.0, 99.0, 0.0, false, false);
+  if (!hasSt) { return a; }
   a.seen = true;
   let bDur = birthDur(p.id);
   a.born = (st.look & LOOK_BORN) != 0u && p.age < bDur;
@@ -8974,6 +9056,10 @@ fn animOf(p: Particle, g: Genome) -> Anim {
   a.ate = ev.y;
   if ((st.look & LOOK_NOVEL) != 0u) { a.novel = max(0.0, 1.0 - p.age / NOVEL_T); }
   return a;
+}
+fn animOf(p: Particle, g: Genome) -> Anim {
+  let st = swayOf(p);
+  return animOfWith(p, g.reproE, st, st.id == p.id);
 }
 // a newborn starts at 0.3 of its size; a gulp swells a cell a tenth
 fn animScale(a: Anim) -> f32 { return mix(0.3, 1.0, a.grow) * (1.0 + 0.1 * a.gulp); }
@@ -9026,10 +9112,9 @@ fn deathOffset(p: Particle, st: Sway) -> vec2f {
   return off * ease;
 }
 // where a cell is drawn: a newborn buds from its mother's side, plus smooth visual follow-through & interaction lunge
-fn drawnPos(p: Particle) -> vec2f {
+fn drawnPosWith(p: Particle, st: Sway, hasSt: bool) -> vec2f {
   if (p.kind >= FIRST_LIFE) {
-    let st = swayOf(p);
-    if (st.id == p.id) {
+    if (hasSt) {
       var pos = p.pos + unpack2x16float(st.visOff) + actLungeOffset(p, st);
       // (a bud's shift, let go over the last of its budding rather than at its end)
       let bd = birthDur(p.id);
@@ -9037,16 +9122,25 @@ fn drawnPos(p: Particle) -> vec2f {
       return pos;
     }
   } else if (p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) {
-    let st = swayAt(p.id);
     if (st.id == p.id && (st.look & 1023u) >= FIRST_LIFE) { return p.pos + deathOffset(p, st) + actLungeOffset(p, st); }
   } else if (p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T) {
     // a carcass eaten, drawn into its eater (its place kept in the record by eventSync, actInfo 8), as far as it is eaten
-    let st = swayAt(p.id);
     if (st.id == p.id && (st.actInfo & 15u) == 8u) {
       let d = wrapd(st.actTarget - p.pos);
       let dist = length(d);
       if (dist < 0.75) { return p.pos + d * (0.85 * smoothstep(0.0, 1.0, p.age / EATEN_GHOST_T) * (1.0 - smoothstep(0.6, 0.75, dist))); }
     }
+  }
+  return p.pos;
+}
+fn drawnPos(p: Particle) -> vec2f {
+  if (p.kind >= FIRST_LIFE) {
+    let st = swayOf(p);
+    return drawnPosWith(p, st, st.id == p.id);
+  }
+  if ((p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) || (p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T)) {
+    let st = swayAt(p.id);
+    return drawnPosWith(p, st, false);
   }
   return p.pos;
 }
@@ -9128,9 +9222,11 @@ fn dryShown(p: Particle) -> f32 {
   return smoothstep(0.0, 0.012, blockAt(${MAX_CELLS}u, p.pos) - view.level);
 }
 // Match vsPoint's living-cell radius, including a stranded cell's shrivelling, focus and unresolved highlights.
-fn cellRadius(p: Particle, g: Genome, index: u32) -> f32 {
-  var size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
-  size *= packFit(p, index, size) * animScale(animOf(p, g));
+fn cellRadiusWith(p: Particle, gSize: f32, gReproE: f32, index: u32, st: Sway, hasSt: bool) -> f32 {
+  var size = gSize * (1.0 - 0.12 * f32(roleOf(p.info)));
+  let close = detailLOD(view.pointSize * size);
+  size *= packFitWith(p, index, size, st, hasSt);
+  if (close > 0.0) { size *= animScale(animOfWith(p, gReproE, st, hasSt)); }
   size *= 1.0 - 0.22 * dryShown(p);
   let grow = 1.0 - detailLOD(view.pointSize * size);
   if (!focusPass(p, index)) { size *= 0.7; }
@@ -9138,6 +9234,10 @@ fn cellRadius(p: Particle, g: Genome, index: u32) -> f32 {
   if (view.memberN > 0u && p.kind == view.memberKind && isMember(p.id)) { size *= 1.0 + 0.15 * grow; }
   if (p.id == view.selId) { size = mix(size, max(size, 1.2) * 1.5, grow); }
   return max(view.pointSize * size, 0.9);
+}
+fn cellRadius(p: Particle, g: Genome, index: u32) -> f32 {
+  let st = swayOf(p);
+  return cellRadiusWith(p, g.size, g.reproE, index, st, st.id == p.id);
 }
 fn smoothUnion(a: f32, b: f32, k: f32) -> f32 {
   let h = max(k - abs(a - b), 0.0) / k;
@@ -9194,7 +9294,7 @@ fn huskCol(p: Particle) -> vec3f {
   let h = unpack4x8unorm(p.col).rgb;
   return mix(h * 0.6, vec3f(0.42, 0.28, 0.16), 0.55) * (0.25 + p.energy * 0.6) * view.matterGain * 1.4;
 }
-fn spriteOf(p: Particle, ii: u32) -> Sprite {
+fn spriteOfWith(p: Particle, ii: u32, st: Sway, hasSt: bool) -> Sprite {
   let k = p.kind;
   var size = 1.0;
   var col: vec3f;
@@ -9225,8 +9325,8 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
       size *= 1.0 - smoothstep(0.0, 1.0, gh.eat);
       a.fed = gh.fed;
     } else {
-      size *= packFit(p, ii, size);
-      if (close > 0.0) { a = animOf(p, g); }
+      size *= packFitWith(p, ii, size, st, hasSt);
+      if (close > 0.0) { a = animOfWith(p, g.reproE, st, hasSt); }
       size *= animScale(a);
     }
     // a dormant cell (a cyst) sleeps: no swimming or pulse, dimmed and grayed (curling up and waking by degrees)
@@ -9346,6 +9446,15 @@ fn spriteOf(p: Particle, ii: u32) -> Sprite {
   if (p.id == view.selId) { col = col * 1.5 + vec3f(0.5); live = live * 1.5 + vec3f(0.5); size = mix(size, max(size, 1.2) * 1.5, grow); }
   return Sprite(col, shape, max(view.pointSize * size, 0.9), swim, kind, live, a, gh);
 }
+fn spriteOf(p: Particle, ii: u32) -> Sprite {
+  var st: Sway;
+  var hasSt = false;
+  if (p.kind >= FIRST_LIFE) {
+    st = swayAt(p.id);
+    hasSt = swayFresh(st, p.id);
+  }
+  return spriteOfWith(p, ii, st, hasSt);
+}
 
 // Sprites of a pixel or so (the main view from afar) are added straight into the image, as their light
 // spread over the four nearest pixels, rather than drawn as quads: millions of near-pixel quads cost
@@ -9418,6 +9527,32 @@ fn splatOne(i: u32) -> u32 {
 @group(0) @binding(18) var<storage, read_write> smallArgs: array<atomic<u32>>;
 @group(0) @binding(19) var<storage, read_write> smallW: array<vec4u>;
 @group(0) @binding(20) var<storage, read> smallR: array<vec4u>;
+// Precomputed per-cell vertex record (13 vec4 = 208 bytes), computed once per resolved cell in pointPrep
+// instead of four times per quad corner in vsPoint, and read lazily by vsPointRec/fsPointRec.
+struct PointRec {
+  quad: vec4f,      // xy: center d (px), z: px * extent (half-size), w: extent (<= 0: culled)
+  colPad: vec4f,    // xyz: col, w: unused
+  geom: vec4f,      // px, area+edge, dir.x, dir.y
+  morph: vec4f,     // species.xy, pear.zw
+  squash: vec4f,    // squash.xy, mealCol, act/ghost bits
+  jelly: vec4f,     // swell, pace, bend.x, bend.y
+  tile: vec4f,      // tileFill, ate, torp, sunV
+  neck: vec4f,      // neck0, neck1, neck2, fed
+  fx: vec4f,        // sleep/-novel, ghostHow+t, bite, biteAt/strikeAt
+  bonds0: vec4u,    // bondOffset.xyz, shape
+  bonds1: vec4u,    // bondFrame.xyz, index
+  contacts0: vec4u, // contact.xyz, bondSeeds.x
+  contacts1: vec4u, // contact2.xyz, bondSeeds.y
+};
+struct PointCellOut {
+  rec: PointRec,
+  // bit 0: specialFx, bit 1: alive, bit 2: hasNecks, bits 3..4: archMode (0 gran, 1 lobe, 2 flow)
+  flags: u32,
+};
+@group(0) @binding(38) var<storage, read_write> pointRecW: array<PointRec>;
+@group(0) @binding(39) var<storage, read> pointRecR: array<PointRec>;
+@group(0) @binding(40) var<storage, read_write> prepArgsW: array<u32, 8>;
+
 var<workgroup> smallN: atomic<u32>;
 var<workgroup> smallBase: u32;
 var<workgroup> plainN: atomic<u32>;
@@ -9428,13 +9563,12 @@ var<workgroup> calcN: atomic<u32>;
 var<workgroup> calcBase: u32;
 @compute @workgroup_size(256)
 fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) l: u32) {
-  if (l == 0u) { atomicStore(&quadN, 0u); atomicStore(&smallN, 0u); atomicStore(&plainN, 0u); atomicStore(&bareN, 0u); atomicStore(&calcN, 0u); }
+  if (l == 0u) { atomicStore(&quadN, 0u); atomicStore(&smallN, 0u); atomicStore(&bareN, 0u); atomicStore(&calcN, 0u); }
   workgroupBarrier();
   // (every particle, or a culled view's: those of the grid rows in view)
   let culled = view.culled == 1u;
   var i = gid.x;
   var big = NONE;
-  var plain = NONE;
   var bare = NONE;
   var calc = NONE;
   var small = NONE;
@@ -9444,62 +9578,118 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
     if (culled) { i = cullIndex(i); }
     let p = parts[i];
     if ((p.kind != STONE || stoneGhost(p)) && p.kind != FRAMBOID) {
-      let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
-      // (as vsPoint culls an unresolved sprite)
-      if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
-        let sp = spriteOf(p, i);
-        if (sp.px <= 0.0) {
-          // (not drawn: a grain crumbling that the stone cache still shows whole)
-        } else if (sp.px <= SPRITE_UNTIL || view.detail == 0u) {
-          let footprint = select(1.0, 0.85, sp.kind >= FIRST_LIFE);
-          ra = vec4f(d, sp.px * footprint, footprint);
-          rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE));
-          small = atomicAdd(&smallN, 1u);
-        } else if (p.kind == STONE) {
-          // resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify)
-          calc = atomicAdd(&calcN, 1u);
-        } else if (sp.anim.born) {
-          // (a newborn budding draws the neck to its mother, whole: the full pipeline)
-          big = atomicAdd(&quadN, 1u);
-        } else {
-          // no neck to draw: matter, or tissue (cellColor's tile.x over a half, as vsPoint finds it among its kin)
-          var neckless = p.kind < FIRST_LIFE;
-          if (!neckless) {
-            let g = genomes[p.kind];
-            neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
+      let dRaw = wrapd(p.pos - view.cam) * view.ppu;
+      if (all(abs(dRaw) <= view.res * 0.5 + vec2f(max(view.ppu * 4.5, 160.0)))) {
+        if (p.kind >= FIRST_LIFE && view.detail != 0u) {
+          // Fast living-cell sizing: single sway probe, skipping thermal/color/pulse unless drawn as a small sprite.
+          let st = swayAt(p.id);
+          let hasSt = swayFresh(st, p.id);
+          let g = &genomes[p.kind];
+          var size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
+          let close = detailLOD(view.pointSize * size);
+          size *= packFitWith(p, i, size, st, hasSt);
+          var born = false;
+          var novel = 0.0;
+          if (close > 0.0) {
+            let an = animOfWith(p, g.reproE, st, hasSt);
+            born = an.born;
+            novel = an.novel;
+            size *= animScale(an);
           }
-          // the plain pipeline under PLAIN_UNTIL (NECKS, small()); past it the insides' (and a new species' sparkle),
-          // without necks for tissue and matter (with insides left out, interiorFrom past every cell, the full one)
-          if (sp.px < PLAIN_UNTIL && sp.anim.novel <= 0.0) {
-            plain = atomicAdd(&plainN, 1u);
-          } else if (neckless && (sp.px >= view.interiorFrom || sp.anim.novel > 0.0)) {
-            bare = atomicAdd(&bareN, 1u);
+          if (view.level < 1.0) { size *= 1.0 - 0.22 * dryShown(p); }
+          let grow = 1.0 - detailLOD(view.pointSize * size);
+          if (!focusPass(p, i)) { size *= 0.7; }
+          else if (view.focusOn == 1u) { size *= 1.0 + 0.12 * grow; }
+          if (view.memberN > 0u && p.kind == view.memberKind && isMember(p.id)) { size *= 1.0 + 0.15 * grow; }
+          if (p.id == view.selId) { size = mix(size, max(size, 1.2) * 1.5, grow); }
+          let px = max(view.pointSize * size, 0.9);
+          if (px <= SPRITE_UNTIL) {
+            let d = wrapd(drawnPosWith(p, st, hasSt) - view.cam) * view.ppu;
+            if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
+              let sp = spriteOfWith(p, i, st, hasSt);
+              if (sp.px > 0.0) {
+                ra = vec4f(d, sp.px * 0.85, 0.85);
+                rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | 256u);
+                small = atomicAdd(&smallN, 1u);
+              }
+            }
           } else {
-            big = atomicAdd(&quadN, 1u);
+            let neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
+            if (born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
+              big = atomicAdd(&quadN, 1u);
+            } else {
+              bare = atomicAdd(&bareN, 1u);
+            }
+          }
+        } else {
+          let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
+          // (as vsPoint culls an unresolved sprite)
+          if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
+            let sp = spriteOf(p, i);
+            if (sp.px <= 0.0) {
+              // (not drawn: a grain crumbling that the stone cache still shows whole)
+            } else if (sp.px <= SPRITE_UNTIL || view.detail == 0u) {
+              let footprint = select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+              ra = vec4f(d, sp.px * footprint, footprint);
+              rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE));
+              small = atomicAdd(&smallN, 1u);
+            } else if (p.kind == STONE) {
+              // resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify)
+              calc = atomicAdd(&calcN, 1u);
+            } else {
+              bare = atomicAdd(&bareN, 1u);
+            }
           }
         }
       }
     }
   }
   workgroupBarrier();
+  let n = arrayLength(&parts);
+  let recCap = min(n, POINT_REC_MAX);
+  let fn0 = atomicLoad(&quadN);
   if (l == 0u) {
-    quadBase = atomicAdd(&quadW[1], atomicLoad(&quadN));
-    plainBase = atomicAdd(&quadW[5], atomicLoad(&plainN));
-    bareBase = atomicAdd(&quadW[9], atomicLoad(&bareN));
-    calcBase = atomicAdd(&quadW[13], atomicLoad(&calcN));
+    let bn0 = atomicLoad(&bareN);
+    let want = fn0 + bn0;
+    let r0 = atomicAdd(&quadW[54], want);
+    if (r0 + want <= recCap) {
+      quadBase = atomicAdd(&quadW[52], fn0);
+      bareBase = atomicAdd(&quadW[53], bn0);
+      plainBase = 0u;
+    } else {
+      quadBase = atomicAdd(&quadW[1], want);
+      plainBase = 1u;
+    }
+    calcBase = atomicAdd(&quadW[49], atomicLoad(&calcN));
     smallBase = atomicAdd(&smallArgs[1], atomicLoad(&smallN));
   }
   let qb = workgroupUniformLoad(&quadBase);
-  let pb = workgroupUniformLoad(&plainBase);
   let bb = workgroupUniformLoad(&bareBase);
+  let ovf = workgroupUniformLoad(&plainBase);
   let cb = workgroupUniformLoad(&calcBase);
   let sb = workgroupUniformLoad(&smallBase);
-  let n = (arrayLength(&quadW) - QUAD_HEAD) / 2u;
-  if (big != NONE) { atomicStore(&quadW[QUAD_HEAD + qb + big], i); }
-  if (bare != NONE) { atomicStore(&quadW[QUAD_HEAD + n - 1u - (bb + bare)], i); }
-  if (plain != NONE) { atomicStore(&quadW[QUAD_HEAD + n + pb + plain], i); }
-  if (calc != NONE) { atomicStore(&quadW[QUAD_HEAD + 2u * n - 1u - (cb + calc)], i); }
+  if (ovf == 0u) {
+    if (big != NONE) { atomicStore(&quadW[QUAD_HEAD + n + qb + big], i); }
+    if (bare != NONE) { atomicStore(&quadW[QUAD_HEAD + n + recCap - 1u - (bb + bare)], i); }
+  } else {
+    if (big != NONE) { atomicStore(&quadW[QUAD_HEAD + qb + big], i); }
+    if (bare != NONE) { atomicStore(&quadW[QUAD_HEAD + qb + fn0 + bare], i); }
+  }
+  if (calc != NONE) { atomicStore(&quadW[QUAD_HEAD + n - 1u - (cb + calc)], i); }
   if (small != NONE) { smallW[2u * (sb + small)] = bitcast<vec4u>(ra); smallW[2u * (sb + small) + 1u] = rb; }
+}
+@compute @workgroup_size(1)
+fn pointPrepArgs() {
+  let nFull = quadR[52];
+  let nBare = quadR[53];
+  prepArgsW[0] = (nFull + 63u) / 64u;
+  prepArgsW[1] = 1u;
+  prepArgsW[2] = 1u;
+  prepArgsW[3] = 0u;
+  prepArgsW[4] = (nBare + 63u) / 64u;
+  prepArgsW[5] = 1u;
+  prepArgsW[6] = 1u;
+  prepArgsW[7] = 0u;
 }
 struct SmallPO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) @interpolate(flat) shape: u32 };
 @vertex fn vsPointSmall(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> SmallPO {
@@ -9561,53 +9751,96 @@ struct PO {
   @location(15) @interpolate(flat) fx: vec4f,
 };
 
-@vertex fn vsPoint(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> PO {
+// Five diet-guild blending weights (tpProd, tpPred, tpTest, tpScav; tpGraz = 1 - sum), shared by pointCell and cellColor.
+fn dietWeights(photo: f32, dFlesh: f32, dHusk: f32, calcify: f32, tileX: f32) -> vec4f {
+  let wProd = clamp(photo * 1.45, 0.0, 1.0);
+  let wPred = clamp(dFlesh * 1.65, 0.0, 1.0) * (1.0 - 0.7 * wProd);
+  let wTest = clamp(max(calcify * 1.35, tileX * 0.90), 0.0, 1.0);
+  let wScav = clamp(dHusk * 1.45, 0.0, 1.0) * (1.0 - 0.6 * wProd) * (1.0 - 0.5 * wPred);
+  let wGraz = max(0.0, 1.0 - max(max(wProd, wPred), max(wScav, wTest)));
+  let wSum = max(wProd + wPred + wTest + wScav + wGraz, 1e-4);
+  return vec4f(wProd, wPred, wTest, wScav) / wSum;
+}
+fn unpackPO(rec: PointRec, pos: vec4f, uv: vec2f) -> PO {
   var o: PO;
-  let ii = pointAt(inst);
-  o.bondSeeds = vec2u(0u, 0x7fffu);
-  o.jelly = vec4f(1.0, 0.0, 0.0, 0.0);
-  o.squash = vec4f(0.0);
-  o.morph = vec4f(0.0);
+  o.pos = pos;
+  o.uv = uv;
+  o.col = rec.colPad.xyz;
+  o.shape = rec.bonds0.w;
+  o.index = rec.bonds1.w;
+  o.geom = rec.geom;
+  o.morph = rec.morph;
+  o.bondOffset = rec.bonds0.xyz;
+  o.bondFrame = rec.bonds1.xyz;
+  o.bondSeeds = vec2u(rec.contacts0.w, rec.contacts1.w);
+  o.contact = rec.contacts0.xyz;
+  o.contact2 = rec.contacts1.xyz;
+  o.squash = rec.squash;
+  o.jelly = rec.jelly;
+  o.tile = rec.tile;
+  o.neck = rec.neck;
+  o.fx = rec.fx;
+  return o;
+}
+
+fn pointCell(ii: u32) -> PointCellOut {
+  var rec: PointRec;
+  rec.quad = vec4f(0.0, 0.0, 0.0, -1.0);
+  rec.contacts0 = vec4u(0u, 0u, 0u, 0u);
+  rec.contacts1 = vec4u(0u, 0u, 0u, 0x7fffu);
+  rec.jelly = vec4f(1.0, 0.0, 0.0, 0.0);
+  rec.squash = vec4f(0.0);
+  rec.morph = vec4f(0.0);
+  rec.tile = vec4f(0.0);
+  rec.fx = vec4f(0.0);
   let p = parts[ii];
   // stone is drawn as one field of boulders (vsStone), not grain by grain
-  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { return PointCellOut(rec, 0u); }
+  let alive = p.kind >= FIRST_LIFE;
+  var stSlot = NONE;
+  var st: Sway;
+  var hasSt = false;
+  if (alive) {
+    stSlot = swaySlotOf(p.id);
+    if (stSlot != NONE) {
+      st = sway[stSlot];
+      hasSt = swayFresh(st, p.id);
+    }
+  } else if ((p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) || (p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T)) {
+    stSlot = swaySlotOf(p.id);
+    if (stSlot != NONE) { st = sway[stSlot]; }
+  }
   // (a newborn is drawn budding from its mother's side)
-  let at = drawnPos(p);
+  let at = drawnPosWith(p, st, hasSt);
   let d = wrapd(at - view.cam) * view.ppu;
   // Avoid genome/partner reads for offscreen distant sprites.
-  if (view.pointSize <= 6.0 && any(abs(d) > view.res * 0.5 + vec2f(60.0))) {
-    o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
-    return o;
-  }
-  let sp = spriteOf(p, ii);
-  if (sp.px <= 0.0) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  if (view.pointSize <= 6.0 && any(abs(d) > view.res * 0.5 + vec2f(60.0))) { return PointCellOut(rec, 0u); }
+  let sp = spriteOfWith(p, ii, st, hasSt);
+  if (sp.px <= 0.0) { return PointCellOut(rec, 0u); }
   // (a view drawing its cells twice, Engine._drawScene's split: the lean pipeline each but a new species' sparkling
   // cells, the full one those alone, as listMain sorts the main view's)
-  if (view.interiorFrom < 0.0 && (sp.anim.novel > 0.0) != INTERIOR) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  if (view.interiorFrom < 0.0 && (sp.anim.novel > 0.0) != INTERIOR) { return PointCellOut(rec, 0u); }
   // the kind drawn: a dead cell's ghost is drawn as the cell it was
   let k = sp.kind;
-  let alive = p.kind >= FIRST_LIFE;
   let gh = sp.ghost;
   let ghost = gh.kind != 0u;
   let col = sp.col;
   var shape = sp.shape;
   let swim = sp.swim;
   let px = sp.px;
-  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
-  o.col = col;
-  o.shape = shape;
-  o.index = ii;
-  o.geom = vec4f(px, 1.0, 1.0, 0.0);
+  rec.colPad = vec4f(col, 0.0);
+  rec.bonds0.w = shape;
+  rec.bonds1.w = ii;
+  rec.geom = vec4f(px, 1.0, 1.0, 0.0);
   // Keep the whole unresolved view cheap, including its few oversized cells.
   if (px <= 2.8 || view.detail == 0u) {
     let footprint = select(1.0, 0.85, k >= FIRST_LIFE);
-    o.pos = toClip(d + corner * px * footprint);
-    o.uv = corner * footprint;
-    o.geom.x = min(px, 2.8);
-    return o;
+    rec.quad = vec4f(d, px * footprint, footprint);
+    rec.geom.x = min(px, 2.8);
+    return PointCellOut(rec, select(0u, 2u, alive));
   }
   // Resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify).
-  if (p.kind == STONE) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  if (p.kind == STONE) { return PointCellOut(rec, 0u); }
   let fine = fineLOD(px);
   // Physics flagella draw in their own slim ribbon pass (FLAGELLA_WGSL), so swimmer quads no longer need tail padding
   var extent = 1.35 + select(fine * swim * 0.65, 0.0, SHAPE_ATLAS);
@@ -9619,20 +9852,19 @@ struct PO {
   if (alive) {
     // radii per second through the water (vel excludes the flow, smoothed once contactGather keeps it);
     // shells barely give; a cyst holds still
-    let st = swayOf(p);
-    let radii = length(select(p.vel, unpack2x16float(st.vel), st.id == p.id)) * view.ppu / px;
+    let radii = length(select(p.vel, unpack2x16float(st.vel), hasSt)) * view.ppu / px;
     let give = 1.0 - 0.72 * min(genomes[k].calcify, 1.0);
-    let rawPace = select(1.0 - exp(-radii * 0.25), unpack2x16float(st.faceW).y, st.id == p.id);
+    let rawPace = select(1.0 - exp(-radii * 0.25), unpack2x16float(st.faceW).y, hasSt);
     pace = clamp(rawPace, 0.0, 1.0) * give * (1.0 - an.sleep);
-    if (st.id == p.id) {
+    if (hasSt) {
       let bScale = give * (1.0 - an.sleep);
-      o.jelly.z = unpack2x16float(st.bend).x * bScale;
-      o.jelly.w = unpack2x16float(st.bend2).x * bScale;
+      rec.jelly.z = unpack2x16float(st.bend).x * bScale;
+      rec.jelly.w = unpack2x16float(st.bend2).x * bScale;
       // the squash's axis, its length the amount
       let q = unpack2x16float(st.squash) * give;
       let axis = 0.5 * atan2z(q.y, q.x);
-      o.squash = vec4f(vec2f(cos(axis), sin(axis)) * length(q), bitcast<f32>(st.mealCol), 0.0);
-      o.morph = vec4f(0.0, 0.0, unpack2x16float(st.pear) * bScale);
+      rec.squash = vec4f(vec2f(cos(axis), sin(axis)) * length(q), bitcast<f32>(st.mealCol), 0.0);
+      rec.morph = vec4f(0.0, 0.0, unpack2x16float(st.pear) * bScale);
       let m = st.actInfo & 15u;
       let aT = unpack2x16float(st.actTime);
       if (m >= 1u && m <= 4u && aT.y > 0.01 && aT.x < aT.y) {
@@ -9648,247 +9880,339 @@ struct PO {
         }
       }
     }
-    extent *= (1.0 + 0.3 * pace) * (1.0 + 0.52 * max(abs(o.jelly.z), abs(o.jelly.w))) * exp(length(o.squash.xy) + 0.35 * length(o.morph.zw));
+    extent *= (1.0 + 0.3 * pace) * (1.0 + 0.52 * max(abs(rec.jelly.z), abs(rec.jelly.w))) * exp(length(rec.squash.xy) + 0.35 * length(rec.morph.zw));
   }
   if (ghost) {
     // room for the husk it becomes, scalded membrane blebs, and lytic cytoplasmic rupture
     extent = max(extent, 1.35 * max(view.pointSize * 0.62, 0.9) / px);
     if (gh.how == 1u) { extent = max(extent, 1.55); }
     if (gh.cause == 8u) { extent = max(extent, 1.75); }
-    o.fx.y = 1.0 + f32(gh.how) + min(gh.t, 0.999);
+    rec.fx.y = 1.0 + f32(gh.how) + min(gh.t, 0.999);
   }
   // room for a crumbling grain's shards as they slump apart, and their dust
   if (shape == 14u) { extent = max(extent, 2.2 * crumbleR(p) / px); }
-  if (any(abs(d) > view.res * 0.5 + vec2f(px * extent))) {
-    o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
-    return o;
-  }
-  o.pos = toClip(d + corner * px * extent);
-  o.uv = corner * extent;
+  if (any(abs(d) > view.res * 0.5 + vec2f(px * extent))) { return PointCellOut(rec, 0u); }
+  var qExtent = extent;
   let seed = renderHash(p.id);
   // cells face where they swim (a ghost as it last did); matter keeps its own orientation (its motion
   // is mostly Brownian)
   var dir = vec2f(cos(seed * TAU), sin(seed * TAU));
-  if (alive) { dir = bodyDirection(ii, p); }
+  if (alive) { dir = bodyDirectionWith(ii, p, st, hasSt); }
   else if (ghost && dot(gh.face, gh.face) > 1e-6) { dir = normalize(gh.face); }
-  o.geom = vec4f(px, extent, dir);
-  o.neck = vec4f(0.12, 0.12, 0.12, an.fed);
+  rec.geom = vec4f(px, extent, dir);
+  rec.neck = vec4f(0.12, 0.12, 0.12, an.fed);
+  var hasNecks = false;
+  var archMode = 0u;
   if (k >= FIRST_LIFE) {
-    let g = genomes[k];
-    shape = choosePlan(g, select(roleOf(p.info), gh.role, ghost));
+    let g = &genomes[k];
+    shape = choosePlanAt(k, select(roleOf(p.info), gh.role, ghost));
     // the plan, and in the bits above it the kind it is drawn as
-    o.shape = shape | (k << 8u);
-    let species = morphOf(g);
-    o.morph = vec4f(species, o.morph.zw);
+    rec.bonds0.w = shape | (k << 8u);
+    let species = morphOfAt(k);
+    rec.morph = vec4f(species, rec.morph.zw);
     // (a tree's cell hanging from its mother, or a tail's, trails no flagellum: it would run down the stalk or strand
     // beside it, docs/look.md, Hypha and stalk; its cilia stay. Said by a negative pace, which every other use takes as
     // 0: an anchored cell does not stretch as a swimmer does)
-    // (read only for a tree's or a tail's cell: every cell's vertices run this)
     var hung = false;
-    if (alive && (g.dev.x >= 0x80000000u || tailCell(g, p.info))) {
+    if (alive && (g.dev.x >= 0x80000000u || tailCell(*g, p.info))) {
       let mom = intent[ii].z;
       hung = mom < arrayLength(&parts) && mom != ii && parts[mom].kind == k;
     }
-    o.jelly.y = select(pace, -pace - 1e-6, hung);
-    o.geom.y = bodyArea(shape, species) + bodyEdge(shape);
+    rec.jelly.y = select(pace, -pace - 1e-6, hung);
+    rec.geom.y = bodyArea(shape, species) + bodyEdge(shape);
     // (a new species' sparkle, in place of sleep, which a newborn never is: negative)
-    o.fx.x = select(an.sleep, -an.novel, an.novel > 0.0);
+    rec.fx.x = select(an.sleep, -an.novel, an.novel > 0.0);
     if (an.novel > 0.0) { extent = max(extent, 1.5); }
-    o.tile.y = an.ate;
+    rec.tile.y = an.ate;
     // Hoist per-cell heatField & sunlight reads from fragment to vertex (runs once per cell instead of per pixel)
     if ((view.flags & 1u) != 0u && px >= 4.0) {
-      let thV = ${shownThermal("g", "waterTempAt(p.pos)")};
-      o.tile.z = select(0.0, 1.0, thV.torpid);
-      o.tile.w = select(0.0, sunAt(p.pos), g.photo > 0.15);
+      let thV = ${shownThermal("*g", "waterTempAt(p.pos)")};
+      rec.tile.z = select(0.0, 1.0, thV.torpid);
+      rec.tile.w = select(0.0, sunAt(p.pos), g.photo > 0.15);
     }
     if (ghost) {
-      o.neck.w = gh.fed;
-      o.fx.w = gh.strikeAt - atan2z(dir.y, dir.x);
-      o.squash.w = bitcast<f32>((gh.cause & 15u) | select(0u, 16u, gh.engulfed));
+      rec.neck.w = gh.fed;
+      rec.fx.w = gh.strikeAt - atan2z(dir.y, dir.x);
+      rec.squash.w = bitcast<f32>((gh.cause & 15u) | select(0u, 16u, gh.engulfed));
     } else if (actMode != 0u) {
       let localAng = actWorldAng - atan2z(dir.y, dir.x);
       let uByte = u32(clamp(actU * 255.0, 0.0, 255.0));
       let aByte = u32(fract(localAng / TAU) * 256.0) & 255u;
       // Bits 20..31 stay zero so float exponent never hits 0xFF (NaN/Inf)
-      o.squash.w = bitcast<f32>((actMode & 15u) | (uByte << 4u) | (aByte << 12u));
+      rec.squash.w = bitcast<f32>((actMode & 15u) | (uByte << 4u) | (aByte << 12u));
     }
-    if (!ghost && an.mark > 0.0) { o.fx.z = an.mark; o.fx.w = an.markAt - atan2z(dir.y, dir.x); }
-    // All partner storage reads and frame setup happen per vertex, never per pixel.
+    if (!ghost && an.mark > 0.0) { rec.fx.z = an.mark; rec.fx.w = an.markAt - atan2z(dir.y, dir.x); }
+    // All partner storage reads and frame setup happen once per cell, never per pixel.
     var plans = 0x7fffu;
     var seeds = vec3f(0.0);
     if (alive && detailLOD(min(px, view.pointSize)) > 0.0) {
-      // Fuse with every body partner, either way round: the bonds this cell keeps, then those
-      // other cells keep to it (gathered by INBOND_WGSL), up to three within reach.
-      let it = intent[ii];
-      let inN = min(bondsIn[ii * 5u], 4u);
       var used = 0u;
       var picked = vec2u(NONE);
-      // (the kind its bonds to its kin are drawn as, for those that fuse a neck: neckKind)
-      var own = BOND_JELLY;
-      if (px >= 6.0 && NECKS) { own = bondKind(p, p); }
-      // (only from 6 px, where fsPoint starts drawing the fused neck)
-      for (var c = 0u; c < 6u && used < 3u && px >= 6.0 && NECKS; c++) {
-        var index = NONE;
-        if (c < 2u) { index = select(it.z, it.w, c == 1u); }
-        else if (c - 2u < inN) { index = bondsIn[ii * 5u + c - 1u]; }
-        if (index == NONE || index == ii || index == picked.x || index == picked.y) { continue; }
-        let partner = parts[index];
-        if (partner.kind != k || !neckKind(own, k, partner)) { continue; }
-        let ratio = cellRadius(partner, g, index) / px;
-        let offset = wrapd(drawnPos(partner) - at) * view.ppu / px;
-        let reach = 1.65 * (1.0 + ratio) + 0.12 * min(1.0, ratio);
-        if (dot(offset, offset) > reach * reach) { continue; }
-        let dir = bodyDirection(index, partner);
-        plans = (plans & ~(31u << (5u * used))) | (choosePlan(g, roleOf(partner.info)) << (5u * used));
-        o.bondOffset[used] = pack2x16float(offset);
-        o.bondFrame[used] = pack2x16float(vec2f(ratio, atan2z(dir.y, dir.x)));
-        seeds[used] = renderHash(partner.id);
-        if (used == 0u) { picked.x = index; } else if (used == 1u) { picked.y = index; }
-        used++;
+      if (NECKS && px >= 6.0) {
+        let it = intent[ii];
+        let inN = min(bondsIn[ii * 5u], 4u);
+        let own = bondKind(p, p);
+        for (var c = 0u; c < 6u && used < 3u; c++) {
+          var index = NONE;
+          if (c < 2u) { index = select(it.z, it.w, c == 1u); }
+          else if (c - 2u < inN) { index = bondsIn[ii * 5u + c - 1u]; }
+          if (index == NONE || index == ii || index == picked.x || index == picked.y) { continue; }
+          let partner = parts[index];
+          if (partner.kind != k || !neckKind(own, k, partner)) { continue; }
+          let pst = swayAt(partner.id);
+          let hasPst = swayFresh(pst, partner.id);
+          let ratio = cellRadiusWith(partner, g.size, g.reproE, index, pst, hasPst) / px;
+          let offset = wrapd(drawnPosWith(partner, pst, hasPst) - at) * view.ppu / px;
+          let reach = 1.65 * (1.0 + ratio) + 0.12 * min(1.0, ratio);
+          if (dot(offset, offset) > reach * reach) { continue; }
+          let pdir = bodyDirectionWith(index, partner, pst, hasPst);
+          plans = (plans & ~(31u << (5u * used))) | (choosePlanAt(k, roleOf(partner.info)) << (5u * used));
+          rec.bonds0[used] = pack2x16float(offset);
+          rec.bonds1[used] = pack2x16float(vec2f(ratio, atan2z(pdir.y, pdir.x)));
+          seeds[used] = renderHash(partner.id);
+          if (used == 0u) { picked.x = index; } else if (used == 1u) { picked.y = index; }
+          used++;
+        }
       }
       var buds = vec3u(NONE);
       var budN = 0u;
-      // A newborn and the cell it buds from are joined by a wide neck that pinches off as it grows:
-      // the newborn to the nearest of its kind it touches, as contactGather placed it, and a cell to any
-      // newborn of its kind touching it.
-      // (its contacts, kept beside its record: none without one of just now)
-      let row = touchRow(p);
-      for (var c = 0u; c < 6u && used < 3u && px >= 6.0 && NECKS; c++) {
-        let tRaw = select(touch[row + c], NONE, row == NONE);
-        if (tRaw == NONE) { break; }
-        let index = tRaw & TOUCH_IDX;
-        if (index >= arrayLength(&parts) || index == picked.x || index == picked.y) { continue; }
-        let q = parts[index];
-        if (q.kind < FIRST_LIFE) { continue; }
-        let qg = genomes[q.kind];
-        if (!budKin(g, qg)) { continue; }
-        let qa = animOf(q, qg);
-        // two newborns side by side are sisters, not mother and daughter
-        if (an.born == qa.born) { continue; }
-        let childId = select(q.id, p.id, an.born);
-        let t = select(q.age, p.age, an.born) / birthDur(childId);
-        let neck = 0.55 * (1.0 - smoothstep(0.2, 0.95, t));
-        if (neck > 0.01) {
-          let ratio = cellRadius(q, qg, index) / px;
-          let offset = wrapd(drawnPos(q) - at) * view.ppu / px;
-          let dir = bodyDirection(index, q);
-          plans = (plans & ~(31u << (5u * used))) | (choosePlan(qg, roleOf(q.info)) << (5u * used));
-          o.bondOffset[used] = pack2x16float(offset);
-          o.bondFrame[used] = pack2x16float(vec2f(ratio, atan2z(dir.y, dir.x)));
-          seeds[used] = renderHash(q.id);
-          o.neck[used] = 0.12 + neck;
-          extent = max(extent, 1.2 + neck);
-          used++;
-          buds[budN] = index;
-          budN++;
+      // (its contacts, kept beside its record: already found via stSlot!)
+      let row = select(NONE, stSlot * 6u, stSlot != NONE && st.time == view.time);
+      if (NECKS && px >= 6.0 && row != NONE) {
+        for (var c = 0u; c < 6u && used < 3u; c++) {
+          let tRaw = touch[row + c];
+          if (tRaw == NONE) { break; }
+          let index = tRaw & TOUCH_IDX;
+          if (index >= arrayLength(&parts) || index == picked.x || index == picked.y) { continue; }
+          let q = parts[index];
+          if (q.kind < FIRST_LIFE) { continue; }
+          let qg = &genomes[q.kind];
+          if (!(g.serial == qg.serial || g.parent == qg.serial || qg.parent == g.serial)) { continue; }
+          let qst = swayAt(q.id);
+          let hasQst = swayFresh(qst, q.id);
+          let qa = animOfWith(q, qg.reproE, qst, hasQst);
+          if (an.born == qa.born) { continue; }
+          let childId = select(q.id, p.id, an.born);
+          let t = select(q.age, p.age, an.born) / birthDur(childId);
+          let neck = 0.55 * (1.0 - smoothstep(0.2, 0.95, t));
+          if (neck > 0.01) {
+            let ratio = cellRadiusWith(q, qg.size, qg.reproE, index, qst, hasQst) / px;
+            let offset = wrapd(drawnPosWith(q, qst, hasQst) - at) * view.ppu / px;
+            let qdir = bodyDirectionWith(index, q, qst, hasQst);
+            plans = (plans & ~(31u << (5u * used))) | (choosePlanAt(q.kind, roleOf(q.info)) << (5u * used));
+            rec.bonds0[used] = pack2x16float(offset);
+            rec.bonds1[used] = pack2x16float(vec2f(ratio, atan2z(qdir.y, qdir.x)));
+            seeds[used] = renderHash(q.id);
+            rec.neck[used] = 0.12 + neck;
+            extent = max(extent, 1.2 + neck);
+            used++;
+            buds[budN] = index;
+            budN++;
+          }
+          if (an.born) { break; }
         }
-        if (an.born) { break; }
       }
-      // Pressed cells meet along their radical axis, as in a foam: each is cut flat there, the cut
-      // softened in fsPoint, with a hair of gap for the two membranes. The outline reaches about
-      // 0.8 of the radius. What the cuts take is given back by swelling, so a squeezed cell bulges
-      // out its free sides.
       var lost = 0.0;
       var n = 0u;
       var kinTouch = 0.0;
-      // (its own outline's stretch, as fsPoint's cellOutline draws it out by its pace)
       let ownAspect = bodyAspect(species, g.swim, max(pace, 0.0));
-      for (var c = 0u; c < 6u; c++) {
-        let tRaw = select(touch[row + c], NONE, row == NONE);
-        if (tRaw == NONE) { break; }
-        let index = tRaw & TOUCH_IDX;
-        // (a contact newly kept presses in over TOUCH_AGE_MAX gatherings, about a quarter of a second)
-        let gain = smoothstep(0.0, 1.0, f32(tRaw >> 28u) / f32(TOUCH_AGE_MAX));
-        if (index >= arrayLength(&parts)) { continue; }
-        let other = parts[index];
-        // (a grain of stone still drawn as the cell calcifying into it is met as that cell's ghost)
-        let calcG = other.kind == STONE && stoneGhost(other) && ghostOf(other).kind != 0u;
-        let isStone = (other.kind == STONE || other.kind == FRAMBOID) && !calcG;
-        // (a bud and its mother share the neck between them, not a wall)
-        if (any(buds == vec3u(index))) { continue; }
-        // A dead cell's ghost keeps its wall as it fades into its husk, the wall drawn back as the ghost gives way (its
-        // radius shrunk with it), so a neighbor's flat side rounds out over the dying rather than at once
-        var otherKind = other.kind;
-        var ratio = 0.0;
-        if (isStone) { ratio = grainRadius(other.id, other.kind == FRAMBOID) * 0.88 * view.ppu / px; }
-        else if (other.kind >= FIRST_LIFE) { ratio = cellRadius(other, genomes[other.kind], index) / px; }
-        else {
-          let gh = ghostOf(other);
-          if (gh.kind == 0u) { continue; }
-          let keep = 1.0 - ghostFade(gh.how, gh.t);
-          if (keep <= 0.02) { continue; }
-          otherKind = gh.kind;
-          let gs = genomes[gh.kind].size * (1.0 - 0.12 * f32(gh.role));
-          var gr = gs * packRoom(gh.pack, gs);
-          if (gh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) * 0.88 / 0.085, smoothstep(0.0, 1.0, calcStage(gh.t).x)); }
-          ratio = view.pointSize * gr * keep / px;
-        }
-        let offset = wrapd(select(drawnPos(other), other.pos, isStone) - at) * view.ppu / px;
-        let dist = length(offset);
-        if (dist > 2.6 * (1.0 + ratio) || dist < 1e-3) { continue; }
-        let kin = !isStone && otherKind == k;
-        // (kin within reach count as they near, whole once pressed: as contactGather eases them, tightEased)
-        if (dist <= 1.25 * (1.0 + ratio)) { kinTouch += select(0.0, 1.0 - smoothstep(0.85, 1.2, dist / (1.0 + ratio)), kin) * gain; }
-        // Where each outline reaches toward the other (outlineReach: a long cell's side lies far nearer its middle than
-        // its ends, and a circle of 0.8 of its radius cut its neighbors where nothing of it was), the wall on the
-        // radical axis of those reaches; none where the outlines do not meet (the wall would stand at or beyond the
-        // outline, and comes in from there as they do). Stone keeps its grain's circle.
-        let u = offset / dist;
-        let e1 = outlineReach(k, shape, species, ownAspect, dir, u, g.calcify);
-        var e2 = 0.8 * ratio;
-        if (!isStone) {
-          var h2 = vec2f(1.0, 0.0);
-          var pace2 = 0.0;
-          var role2 = roleOf(other.info);
-          if (other.kind >= FIRST_LIFE) {
-            h2 = bodyDirection(index, other);
-            let st2 = swayOf(other);
-            pace2 = select(0.0, unpack2x16float(st2.faceW).y, st2.id == other.id) * (1.0 - 0.72 * min(genomes[otherKind].calcify, 1.0));
+      if (row != NONE) {
+        for (var c = 0u; c < 6u; c++) {
+          let tRaw = touch[row + c];
+          if (tRaw == NONE) { break; }
+          let index = tRaw & TOUCH_IDX;
+          let gain = smoothstep(0.0, 1.0, f32(tRaw >> 28u) / f32(TOUCH_AGE_MAX));
+          if (index >= arrayLength(&parts)) { continue; }
+          let other = parts[index];
+          let calcG = other.kind == STONE && stoneGhost(other) && ghostOf(other).kind != 0u;
+          let isStone = (other.kind == STONE || other.kind == FRAMBOID) && !calcG;
+          if (any(buds == vec3u(index))) { continue; }
+          var otherKind = other.kind;
+          var ratio = 0.0;
+          var ost: Sway;
+          var hasOst = false;
+          var ogh: Ghost;
+          if (isStone) {
+            ratio = grainRadius(other.id, other.kind == FRAMBOID) * 0.88 * view.ppu / px;
+          } else if (other.kind >= FIRST_LIFE) {
+            ost = swayAt(other.id);
+            hasOst = swayFresh(ost, other.id);
+            let og = &genomes[other.kind];
+            ratio = cellRadiusWith(other, og.size, og.reproE, index, ost, hasOst) / px;
           } else {
-            let gh2 = ghostOf(other);
-            h2 = dirz(gh2.face);
-            role2 = gh2.role;
+            ogh = ghostOf(other);
+            if (ogh.kind == 0u) { continue; }
+            let keep = 1.0 - ghostFade(ogh.how, ogh.t);
+            if (keep <= 0.02) { continue; }
+            otherKind = ogh.kind;
+            let gs = genomes[ogh.kind].size * (1.0 - 0.12 * f32(ogh.role));
+            var gr = gs * packRoom(ogh.pack, gs);
+            if (ogh.how == 3u) { gr = mix(gr, grainRadius(other.id, false) * 0.88 / 0.085, smoothstep(0.0, 1.0, calcStage(ogh.t).x)); }
+            ratio = view.pointSize * gr * keep / px;
+            ost = swayAt(other.id);
           }
-          let g2 = genomes[otherKind];
-          let s2 = morphOf(g2);
-          e2 = outlineReach(otherKind, choosePlan(g2, role2), s2, bodyAspect(s2, g2.swim, max(pace2, 0.0)), h2, -u, g2.calcify) * ratio;
+          let oPos = select(drawnPosWith(other, ost, hasOst), other.pos, isStone);
+          let offset = wrapd(oPos - at) * view.ppu / px;
+          let dist = length(offset);
+          if (dist > 2.6 * (1.0 + ratio) || dist < 1e-3) { continue; }
+          let kin = !isStone && otherKind == k;
+          if (dist <= 1.25 * (1.0 + ratio)) { kinTouch += select(0.0, 1.0 - smoothstep(0.85, 1.2, dist / (1.0 + ratio)), kin) * gain; }
+          let u = offset / dist;
+          let e1 = outlineReach(k, shape, species, ownAspect, dir, u, g.calcify);
+          var e2 = 0.8 * ratio;
+          if (!isStone) {
+            var h2 = vec2f(1.0, 0.0);
+            var pace2 = 0.0;
+            var role2 = roleOf(other.info);
+            let g2 = &genomes[otherKind];
+            if (other.kind >= FIRST_LIFE) {
+              h2 = bodyDirectionWith(index, other, ost, hasOst);
+              pace2 = select(0.0, unpack2x16float(ost.faceW).y, hasOst) * (1.0 - 0.72 * min(g2.calcify, 1.0));
+            } else {
+              h2 = dirz(ogh.face);
+              role2 = ogh.role;
+            }
+            let s2 = morphOfAt(otherKind);
+            e2 = outlineReach(otherKind, choosePlanAt(otherKind, role2), s2, bodyAspect(s2, g2.swim, max(pace2, 0.0)), h2, -u, g2.calcify) * ratio;
+          }
+          if (dist >= 1.05 * (e1 + e2)) { continue; }
+          let tFull = max(select(0.5, 0.44, kin) * e1, (dist * dist + e1 * e1 - e2 * e2) / (2.0 * dist) - 0.012);
+          let t = mix(max(tFull, e1 + 0.4), tFull, gain);
+          let foot = contactWord(u, t, max(e1 - t, 0.0), kin);
+          if (n < 3u) { rec.contacts0[n] = foot; } else { rec.contacts1[n - 3u] = foot; }
+          n++;
+          let x = min(t / max(e1, 0.15), 1.0);
+          lost += (acos(x) - x * sqrt(1.0 - x * x)) * (2.0 / TAU);
         }
-        if (dist >= 1.05 * (e1 + e2)) { continue; }
-        // (its wall let in from beyond the outline and the tissue's fill toward it to where it lies)
-        // (a soft cell squeezes to half its reach at most; past that the two overlap)
-        let tFull = max(select(0.5, 0.44, kin) * e1, (dist * dist + e1 * e1 - e2 * e2) / (2.0 * dist) - 0.012);
-        let t = mix(max(tFull, e1 + 0.4), tFull, gain);
-        let foot = contactWord(u, t, max(e1 - t, 0.0), kin);
-        if (n < 3u) { o.contact[n] = foot; } else { o.contact2[n - 3u] = foot; }
-        n++;
-        let x = min(t / max(e1, 0.15), 1.0);
-        lost += (acos(x) - x * sqrt(1.0 - x * x)) * (2.0 / TAU);
       }
-      // a tight species' cells among their kin fill out to their shared walls: tissue
       if (g.adhesion > ${f(DEFAULT_K.adhMin)}) {
-        // (eased by contactGather where it keeps the cell's record: a cell losing its last kin neighbor eases to its own
-        // shape rather than snapping)
-        let stE = swayOf(p);
-        let tightK = select(min(1.0, kinTouch), unpack2x16float(stE.ease).x, stE.id == p.id);
-        o.tile.x = clamp((g.adhesion - view.tightFrom) / view.tightSpan, 0.0, 1.0) * tightK;
+        let tightK = select(min(1.0, kinTouch), unpack2x16float(st.ease).x, hasSt);
+        rec.tile.x = clamp((g.adhesion - view.tightFrom) / view.tightSpan, 0.0, 1.0) * tightK;
       }
-      o.jelly.x = 1.0 / sqrt(1.0 - 0.7 * min(lost, 0.45));
-      extent *= o.jelly.x;
-      o.pos = toClip(d + corner * px * extent);
-      o.uv = corner * extent;
+      hasNecks = used > 0u && (rec.tile.x < 0.65 || max(rec.neck.x, max(rec.neck.y, rec.neck.z)) > 0.12);
+      rec.jelly.x = 1.0 / sqrt(1.0 - 0.7 * min(lost, 0.45));
+      extent *= rec.jelly.x;
+      qExtent = extent;
     }
-    o.bondSeeds = vec2u(pack2x16unorm(seeds.xy), (plans & 0xffffu) | (u32(seeds.z * 65535.0 + 0.5) << 16u));
-    // a ghost resolves as the cell it was, then fades into its husk itself (pointColor)
-    if (ghost) { o.col = sp.live; }
+    rec.contacts0.w = pack2x16unorm(seeds.xy);
+    rec.contacts1.w = (plans & 0xffffu) | (u32(seeds.z * 65535.0 + 0.5) << 16u);
+    if (ghost) { rec.colPad = vec4f(sp.live, 0.0); }
+    if (px >= 7.5) {
+      let photoC = clamp(g.photo, 0.0, 1.0);
+      let spHashC = pcgHash(g.serial ^ 0x2c1b3c6du);
+      var archC = spHashC % 7u;
+      if (photoC > 0.45) {
+        let pPick = spHashC % 5u;
+        archC = select(select(select(select(0u, 1u, pPick == 1u), 2u, pPick == 2u), 3u, pPick == 3u), 6u, pPick == 4u);
+      } else if (g.dFlesh > 0.35) {
+        let hPick = spHashC % 5u;
+        archC = select(select(select(select(0u, 1u, hPick == 1u), 3u, hPick == 2u), 4u, hPick == 3u), 5u, hPick == 4u);
+      }
+      archMode = select(select(0u, 1u, archC == 2u || archC == 3u || archC == 5u), 2u, archC == 4u || archC == 6u);
+    }
   }
+  let hasMeal = alive && px >= 7.5 && an.ate > 0.0 && an.ate < DIGEST_T * cellTempo(p.id);
+  let isNewborn = alive && px >= 7.5 && p.age < 0.10;
+  let specialFx = ghost || actMode != 0u || (!ghost && an.mark > 0.0) || an.novel > 0.0 || hasMeal || isNewborn;
+  let flags = select(0u, 1u, specialFx) | select(0u, 2u, alive) | select(0u, 4u, hasNecks) | (archMode << 3u);
+  rec.quad = vec4f(d, px * qExtent, qExtent);
+  return PointCellOut(rec, flags);
+}
+
+@compute @workgroup_size(64)
+fn pointPrep(@builtin(global_invocation_id) gid: vec3u) {
+  let idx = gid.x;
+  let count = atomicLoad(&quadW[select(53u, 52u, NECKS)]);
+  if (idx >= count) { return; }
+  let n = arrayLength(&parts);
+  let recCap = arrayLength(&pointRecW);
+  let recSlot = select(recCap - 1u - idx, idx, NECKS);
+  let ii = atomicLoad(&quadW[QUAD_HEAD + n + recSlot]);
+  let out = pointCell(ii);
+  if (out.rec.quad.w <= 0.0) { return; }
+  pointRecW[recSlot] = out.rec;
+  let specialFx = (out.flags & 1u) != 0u;
+  let alive = (out.flags & 2u) != 0u;
+  let hasNecks = (out.flags & 4u) != 0u;
+  let archMode = (out.flags >> 3u) & 3u;
+  let px = out.rec.geom.x;
+  var listId = 0u;
+  if (specialFx) { listId = 0u; }
+  else if (hasNecks) { listId = 8u + archMode; }
+  else if (!alive || px < 7.5 || (view.interiorFrom >= 1e8 && px < 30.0)) { listId = 1u; }
+  else if (px <= 22.0) { listId = 2u + archMode; }
+  else { listId = 5u + archMode; }
+  let pos = atomicAdd(&quadW[5u + listId * 4u], 1u);
+  atomicStore(&quadW[QUAD_HEAD + n + recCap + listId * recCap + pos], recSlot);
+}
+
+struct RecPO {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) @interpolate(flat) rec: u32,
+};
+
+@vertex fn vsPointRec(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> RecPO {
+  let n = arrayLength(&parts);
+  let recCap = arrayLength(&pointRecR);
+  let recSlot = quadR[QUAD_HEAD + n + recCap + REC_LIST * recCap + inst];
+  let q = pointRecR[recSlot].quad;
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  var o: RecPO;
+  o.pos = toClip(q.xy + corner * q.z);
+  o.uv = corner * q.w;
+  o.rec = recSlot;
   return o;
+}
+
+@fragment fn fsPointRec(r: RecPO) -> PointOut {
+  let rec = &pointRecR[r.rec];
+  var o: PO;
+  o.pos = r.pos;
+  o.uv = r.uv;
+  o.col = rec.colPad.xyz;
+  o.shape = rec.bonds0.w;
+  o.index = rec.bonds1.w;
+  o.geom = rec.geom;
+  o.morph = rec.morph;
+  if (NECKS) {
+    o.bondOffset = rec.bonds0.xyz;
+    o.bondFrame = rec.bonds1.xyz;
+    o.bondSeeds = vec2u(rec.contacts0.w, rec.contacts1.w);
+    o.neck = rec.neck;
+  } else {
+    o.bondOffset = vec3u(0u);
+    o.bondFrame = vec3u(0u);
+    o.bondSeeds = vec2u(0u, 0x7fffu);
+    o.neck = vec4f(0.12, 0.12, 0.12, rec.neck.w);
+  }
+  o.contact = rec.contacts0.xyz;
+  o.contact2 = rec.contacts1.xyz;
+  if (SPECIAL_FX) {
+    o.squash = rec.squash;
+    o.fx = rec.fx;
+  } else {
+    o.squash = vec4f(rec.squash.xy, 0.0, 0.0);
+    o.fx = vec4f(rec.fx.x, 0.0, 0.0, 0.0);
+  }
+  o.jelly = rec.jelly;
+  o.tile = rec.tile;
+  return pointLiveOut(o);
+}
+
+@vertex fn vsPoint(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> PO {
+  let rec = pointCell(pointAt(inst)).rec;
+  var o: PO;
+  if (rec.quad.w <= 0.0) { o.pos = vec4f(2.0, 2.0, 0.0, 1.0); return o; }
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  return unpackPO(rec, toClip(rec.quad.xy + corner * rec.quad.z), corner * rec.quad.w);
 }
 
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { return pointColor(i); }
 // Every view also gathers the living alone (location 1), so its scene lays cells over the matter and stone
 // beneath them rather than averaging them in (overCells).
 struct PointOut { @location(0) all: vec4f, @location(1) live: vec4f };
-@fragment fn fsPointLive(i: PO) -> PointOut {
+fn pointLiveOut(i: PO) -> PointOut {
   let c = pointColor(i);
   // With trails (view.flags' high half: a frame's share of the history, 1 - trails) the scene keeps a living cell drawn
   // resolved whole (from 6 px) as its even fill, its line and insides only in the living alone, which the composite
@@ -9905,6 +10229,7 @@ struct PointOut { @location(0) all: vec4f, @location(1) live: vec4f };
   if (smear) { return PointOut(vec4f(i.col * (LIVING_MEAN / fract(i.geom.y)) * c.a + cellWhite(i.col) * cellHairs, c.a) * ts, c); }
   return PointOut(c, c * share);
 }
+@fragment fn fsPointLive(i: PO) -> PointOut { return pointLiveOut(i); }
 // A resolved cell's even fill where cellColor drew it with coverage a (its alpha, the sprite's eased into the cell's:
 // how much of the pixel the cell covers is worked back out of it), and that coverage
 fn evenFill(i: PO, a: f32) -> vec4f {
@@ -9917,8 +10242,8 @@ fn evenFill(i: PO, a: f32) -> vec4f {
 // as it becomes its husk.
 fn liveShare(i: PO) -> f32 {
   if (i.geom.x <= 2.8) { return select(0.0, 1.0, parts[i.index].kind >= FIRST_LIFE); }
-  if ((i.shape >> 8u) < FIRST_LIFE) { return 0.0; }
-  if (i.fx.y <= 0.0) { return 1.0; }
+  if (allowMatter() && (i.shape >> 8u) < FIRST_LIFE) { return 0.0; }
+  if (!SPECIAL_FX || i.fx.y <= 0.0) { return 1.0; }
   return 1.0 - ghostFade(u32(i.fx.y - 1.0), fract(i.fx.y));
 }
 // The pipette's bore (the page's drawBore): what it holds drawn as the cells they are, inside its glass over the
@@ -10050,42 +10375,40 @@ fn pointColor(i: PO) -> vec4f {
   if (i.geom.x <= 2.8) { return vec4f(i.col * far, far * SPRITE_COVER); }
   let p = parts[i.index];
   let kind = i.shape >> 8u;
-  if (kind < FIRST_LIFE) { return matterColor(i, p, far); }
-  if (i.fx.y <= 0.0) {
-    var c = cellColor(i, p, kind, far);
-    // a new species: a few fine sparks twinkle about its rim, one after another, drifting out as they fade
-    if (INTERIOR && i.fx.x < 0.0) {
-      let t = 1.0 + i.fx.x;
-      let lod = detailLOD(min(i.geom.x, view.pointSize));
-      let w = max(0.065, 1.4 / i.geom.x);
-      var light = 0.0;
-      for (var j = 0u; j < 9u; j++) {
-        let h = renderHash(p.id * 9u + j + 311u);
-        let h2 = renderHash(p.id * 9u + j + 733u);
-        // each spark lives a third of the while, the first at once, the last two thirds in
-        let life = (t - 0.6 * (f32(j) + h) / 9.0) / 0.33;
-        if (life <= 0.0 || life >= 1.0) { continue; }
-        let ang = h2 * TAU + 0.4 * life;
-        let at = vec2f(cos(ang), sin(ang)) * (0.65 + 0.2 * h + 0.35 * life);
-        let d = i.uv - at;
-        // a point of light with four fine rays, twinkling
-        let core = exp(-dot(d, d) / (w * w * 0.25));
-        let ax = d.x * d.x / (w * w);
-        let ay = d.y * d.y / (w * w);
-        let rays = exp(-ax * 16.0 - ay * 0.6) + exp(-ay * 16.0 - ax * 0.6);
-        let twinkle = 0.65 + 0.35 * sin(view.time * (9.0 + 6.0 * h) + h2 * 40.0);
-        light += (core + 0.4 * rays) * sin(3.14159265 * life) * twinkle;
-      }
-      let glint = min(light, 1.5) * lod;
-      c += vec4f((i.col * 0.35 + vec3f(0.65) * view.pointGain) * glint * 1.2, min(glint, 1.0) * 0.4);
+  if (allowMatter() && kind < FIRST_LIFE) { return matterColor(i, p, far); }
+  var c = cellColor(i, p, kind, far);
+  if (SPECIAL_FX && i.fx.y > 0.0) { return ghostFinish(c, i, p); }
+  // a new species: a few fine sparks twinkle about its rim, one after another, drifting out as they fade
+  if (INTERIOR && SPECIAL_FX && i.fx.x < 0.0) {
+    let t = 1.0 + i.fx.x;
+    let lod = detailLOD(min(i.geom.x, view.pointSize));
+    let w = max(0.065, 1.4 / i.geom.x);
+    var light = 0.0;
+    for (var j = 0u; j < 9u; j++) {
+      let h = renderHash(p.id * 9u + j + 311u);
+      let h2 = renderHash(p.id * 9u + j + 733u);
+      // each spark lives a third of the while, the first at once, the last two thirds in
+      let life = (t - 0.6 * (f32(j) + h) / 9.0) / 0.33;
+      if (life <= 0.0 || life >= 1.0) { continue; }
+      let ang = h2 * TAU + 0.4 * life;
+      let at = vec2f(cos(ang), sin(ang)) * (0.65 + 0.2 * h + 0.35 * life);
+      let d = i.uv - at;
+      // a point of light with four fine rays, twinkling
+      let core = exp(-dot(d, d) / (w * w * 0.25));
+      let ax = d.x * d.x / (w * w);
+      let ay = d.y * d.y / (w * w);
+      let rays = exp(-ax * 16.0 - ay * 0.6) + exp(-ay * 16.0 - ax * 0.6);
+      let twinkle = 0.65 + 0.35 * sin(view.time * (9.0 + 6.0 * h) + h2 * 40.0);
+      light += (core + 0.4 * rays) * sin(3.14159265 * life) * twinkle;
     }
-    return c;
+    let glint = min(light, 1.5) * lod;
+    c += vec4f((i.col * 0.35 + vec3f(0.65) * view.pointGain) * glint * 1.2, min(glint, 1.0) * 0.4);
   }
-  return ghostColor(i, p, kind, far);
+  return c;
 }
 // A dead cell's last moments: the cell it was (cellColor, withering or flaring), what a burst one
 // spills, and its husk fading in, in the husk's own frame, as it is drawn once the ghost is gone.
-fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
+fn ghostFinish(cIn: vec4f, i: PO, p: Particle) -> vec4f {
   let how = u32(i.fx.y - 1.0);
   let t = fract(i.fx.y);
   let lod = detailLOD(min(i.geom.x, view.pointSize));
@@ -10093,7 +10416,7 @@ fn ghostColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
   let ghBits = bitcast<u32>(i.squash.w);
   let dc = ghBits & 15u;
   let engulfed = (ghBits & 16u) != 0u;
-  var c = cellColor(i, p, kind, far);
+  var c = cIn;
   let v = localPoint(i.uv, i.geom.zw);
   let strikeDir = vec2f(cos(i.fx.w), sin(i.fx.w));
   if (how == 1u) {
@@ -10255,12 +10578,13 @@ fn dfScatterCell(q: vec2f, hWorld: f32, zWorld: f32, rPx: f32, rWorld: f32, lam:
   let lod = floor(max(0.0, log2(4.0 / max(hPx0, 1e-4))));
   if (lodOld > 4.0) { return vec2f(0.0); }
   let lodSc = exp2(lod);
+  let lodOldSc = exp2(lodOld);
   let hSp = hBase * lodSc;
-  let gainLod = exp2(2.0 * (lod - lodOld));
+  let gainLod = sqr(lodSc / lodOldSc);
   let zTrue = max(zBase * (1.0 + 0.30 * lodOld), 0.54 / max(rPx, 1.0));
   let zEff = max(zTrue, 0.75 / max(rPx, 1.0));
   // (a granule's light goes as its drawn radius squared, dfGrainCell's maxR: as it was drawn, against as it is now)
-  let rOld = min(zTrue * 2.10, hBase * exp2(lodOld) * 0.25);
+  let rOld = min(zTrue * 2.10, hBase * lodOldSc * 0.25);
   let pxK = (rOld * rOld) / max(sqr(min(zEff * 2.10, hSp * 0.34)), 1e-12);
   let still = 1.0 - smoothstep(1.2, 3.5, zEff * rPx * 2.1);
   let vis = clamp((zBase * rPx * (1.0 + 0.28 * lodOld) - 0.12) / 0.34, 0.0, 1.0);
@@ -10275,14 +10599,18 @@ fn dfScatterCell(q: vec2f, hWorld: f32, zWorld: f32, rPx: f32, rWorld: f32, lam:
   let rG = min(zEff * 2.10, hSp * 0.34);
   let sharp = smoothstep(0.9, 2.2, rG * rPx);
   let meanAmp = 0.97 + (6.8 * tailGain + 8.5 * sparklePow) / 11.0;
-  var meanL = vis * energyGain * keepLam * meanAmp * 0.7854 * rG * rG / (hSp * hSp);
+  let meanScale = vis * energyGain * meanAmp * 0.7854 * rG * rG / (hSp * hSp);
+  var meanL = meanScale * keepLam;
   var out = vec2f(0.0);
-  if (sharp > 0.0) { out = dfGrainCell(q / hSp, hSp, zEff, vis, keepLam, energyGain, tailGain, tSec, su, spread, sparklePow, still); }
+  if (sharp > 0.0) {
+    out = dfGrainCell(q / hSp, hSp, zEff, vis, keepLam, energyGain, tailGain, tSec, su, spread, sparklePow, still);
+  }
   if (twoLayer) {
-    meanL += vis * energyGain * min(rawLam * 0.50, 0.88) * meanAmp * 0.7854 * rG * rG / (hSp * hSp);
+    let keepLam2 = min(rawLam * 0.50, 0.88);
+    meanL += meanScale * keepLam2;
     if (sharp > 0.0) {
-      let q2 = vec2f(q.x * 0.7986355 - q.y * 0.6018150, q.x * 0.6018150 + q.y * 0.7986355) / hSp + vec2f(0.37, 0.61);
-      out += dfGrainCell(q2, hSp, zEff, vis, min(rawLam * 0.50, 0.88), energyGain, tailGain, tSec * 1.07, su ^ 0x85ebca6bu, spread, sparklePow, still);
+      let q2 = vec2f(q.x * 0.7986355 - q.y * 0.6018150, q.x * 0.6018150 + q.y * 0.7986355);
+      out += dfGrainCell(q2 / hSp + vec2f(0.37, 0.61), hSp, zEff, vis, keepLam2, energyGain, tailGain, tSec * 1.07, su ^ 0x85ebca6bu, spread, sparklePow, still);
     }
   }
   return out * sharp + vec2f(meanL * (1.0 - sharp), 0.0);
@@ -10295,7 +10623,7 @@ fn dfOrganicFlow(qDeep: vec2f, qCort: vec2f, sc: f32, su: u32, wXY: vec2f) -> ve
   let n2 = dfValNoise(qw2, su ^ 0x9e3779b9u);
   let r1 = 1.0 - abs(2.0 * n1 - 1.0);
   let r2 = 1.0 - abs(2.0 * n2 - 1.0);
-  let strand = pow(r1, 3.0) * 0.72 + pow(r2, 3.4) * 0.42;
+  let strand = (r1 * r1 * r1) * 0.72 + pow(r2, 3.4) * 0.42;
   let node = pow(r1 * r2, 1.9);
   let nMix = 0.64 * n1 + 0.36 * n2;
   let pocket = smoothstep(0.58, 0.22, nMix);
@@ -10322,7 +10650,7 @@ fn dfOrgLobeLayer(u: vec2f, lightV: vec2f, su: u32, keepP: f32, isLipid: bool, t
   let t = max(0.0, 1.0 - rn * rn);
   let lobe = pow(t, select(1.40, 1.20, isLipid)) * (0.68 + 0.55 * hy);
   let nDir = wv / max(length(wv), 1e-4);
-  let litArc = pow(clamp(dot(nDir, lightV), 0.0, 1.0), 2.0);
+  let litArc = sqr(clamp(dot(nDir, lightV), 0.0, 1.0));
   let crescent = smoothstep(0.42, 0.82, rn) * (1.0 - smoothstep(0.82, 1.05, rn)) * litArc * (0.60 + 0.45 * hw);
   let sd = (wv - lightV * (r * 0.30)) / (r * 0.27);
   let s2 = dot(sd, sd);
@@ -10333,11 +10661,10 @@ fn dfOrgLobeLayer(u: vec2f, lightV: vec2f, su: u32, keepP: f32, isLipid: bool, t
   return vec4f(lobe, crescent, glint, belly);
 }
 fn dfOrgLobes(qDeep: vec2f, qCort: vec2f, sc: f32, lightV: vec2f, su: u32, keepP: f32, isLipid: bool, wXY: vec2f, tSec: f32) -> vec4f {
-  let u1 = qDeep * sc + wXY * 0.34;
-  let u2 = vec2f(qCort.x * 0.7986355 - qCort.y * 0.6018150, qCort.x * 0.6018150 + qCort.y * 0.7986355) * (sc * 1.18) - wXY * 0.24 + vec2f(0.41, 0.67);
-  let a = dfOrgLobeLayer(u1, lightV, su, keepP, isLipid, tSec);
-  let b = dfOrgLobeLayer(u2, lightV, su ^ 0x6c8e9cf5u, keepP * 0.82, isLipid, tSec * 1.09);
-  return vec4f(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z), max(a.w, b.w));
+  let r1 = dfOrgLobeLayer(qDeep * sc + wXY * 0.34, lightV, su, keepP, isLipid, tSec);
+  let q2 = vec2f(qCort.x * 0.7986355 - qCort.y * 0.6018150, qCort.x * 0.6018150 + qCort.y * 0.7986355);
+  let r2 = dfOrgLobeLayer(q2 * (sc * 1.18) - wXY * 0.24 + vec2f(0.41, 0.67), lightV, su ^ 0x6c8e9cf5u, keepP * 0.82, isLipid, tSec * 1.09);
+  return max(r1, r2);
 }
 // How far out in the nucleus a point of the cell's frame q lies (1 its edge), its edge wavering by the cell's seed,
 // pinched in two while a bud is still joined to the cell (its widest neck, vsPoint's 0.12 and up to 0.55 more)
@@ -10361,18 +10688,18 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
   // by it, so stacked cells and matter average into one translucent layer instead of summing
   var cover = 0.0;
   {
-    let g = genomes[kind];
+    let g = &genomes[kind];
     // curled up into a cyst (0..1); dead and withering (0..1); a bite out of it
     let sleep = max(i.fx.x, 0.0);
     // a new species, just born
-    let novel = max(-i.fx.x, 0.0);
-    let dying = select(0.0, fract(i.fx.y), i.fx.y > 0.0);
-    let burst = i.fx.y >= 2.0 && i.fx.y < 3.0;
-    let sqBits = bitcast<u32>(i.squash.w);
-    let ghHow = select(0u, u32(i.fx.y - 1.0), i.fx.y > 0.0);
-    let ghCause = select(0u, sqBits & 15u, i.fx.y > 0.0);
-    let ghEngulf = i.fx.y > 0.0 && (sqBits & 16u) != 0u;
-    let actMode = select(sqBits & 15u, 0u, i.fx.y > 0.0);
+    let novel = select(0.0, max(-i.fx.x, 0.0), SPECIAL_FX);
+    let dying = select(0.0, fract(i.fx.y), SPECIAL_FX && i.fx.y > 0.0);
+    let burst = SPECIAL_FX && i.fx.y >= 2.0 && i.fx.y < 3.0;
+    let sqBits = select(0u, bitcast<u32>(i.squash.w), SPECIAL_FX);
+    let ghHow = select(0u, u32(i.fx.y - 1.0), SPECIAL_FX && i.fx.y > 0.0);
+    let ghCause = select(0u, sqBits & 15u, SPECIAL_FX && i.fx.y > 0.0);
+    let ghEngulf = SPECIAL_FX && i.fx.y > 0.0 && (sqBits & 16u) != 0u;
+    let actMode = select(0u, select(sqBits & 15u, 0u, i.fx.y > 0.0), SPECIAL_FX);
     let still = max(sleep, min(1.0, dying * 4.0));
     let s = i.morph.xy;
     let pear = i.morph.zw;
@@ -10390,7 +10717,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // the widest neck to a partner: the outline reaches no farther past the membrane
     let neckMax = max(0.12, max(i.neck.x, max(i.neck.y, i.neck.z)));
     var own = i.uv / swell;
-    if (burst && ghEngulf) {
+    if (SPECIAL_FX && burst && ghEngulf) {
       // Prey being swallowed whole: squeezes narrow & stretches down the predator's gullet along strikeDir
       let sAng = i.fx.w + atan2z(i.geom.w, i.geom.z);
       let sAx = vec2f(cos(sAng), sin(sAng));
@@ -10490,7 +10817,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let qL = outline.q;
         let a = atan2z(qL.y, qL.x);
         // Microscope-authentic whole-body membrane mechanics during biological interactions (NO cartoon protruding mouths/arms!)
-        if (actMode != 0u) {
+        if (SPECIAL_FX && actMode != 0u) {
           let actU = f32((sqBits >> 4u) & 255u) / 255.0;
           let actAng = f32((sqBits >> 12u) & 255u) / 256.0 * TAU;
           let cA = cos(actAng); let sA = sin(actAng);
@@ -10533,8 +10860,8 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           }
         }
         // Death membrane mechanics sculpted directly into the cell's own outline (O(1), zero loops)
-        if (dying > 0.0) {
-          if (burst && ghEngulf) {
+        if (SPECIAL_FX && dying > 0.0) {
+          if (SPECIAL_FX && burst && ghEngulf) {
             // Engulfed prey rounds up and condenses smoothly into a compact spherical food vacuole inside the predator
             let cond = smoothstep(0.05, 0.55, dying);
             osd = mix(osd, length(qL) - 0.66, cond);
@@ -10566,7 +10893,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           }
         }
         // Living producer turgor depression: subtle soft membrane sag where cytoplasm was drained (no Pac-Man apple-bite!)
-        if (i.fx.z > 0.0) {
+        if (SPECIAL_FX && i.fx.z > 0.0) {
           let at = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.96;
           let r = 0.17 * i.fx.z + 0.016 * i.fx.z * i.fx.z * sin(a * 13.0 + seed * 41.0);
           osd = -smoothUnion(-osd, length(qL - at) - r, 0.18);
@@ -10600,10 +10927,10 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // cells on either side of a seam agree on it. It is found only where the nearest plane can reach the
     // pixel (the wander is at most 0.09). It fades in from 12 pixels, where it is under a pixel.
     var pressed = -1.0;
-    let wanders = smoothstep(12.0, 24.0, i.geom.x);
+    let wanders = select(0.0, smoothstep(12.0, 24.0, i.geom.x), DETAIL_TIER >= 2u);
     if (!whole && plane + 0.09 >= min(sd - planeSoft, -0.15)) {
       var wander = 0.0;
-      if (wanders > 0.0) {
+      if (DETAIL_TIER >= 2u && wanders > 0.0) {
         let seamAt = (p.pos + i.uv * i.geom.x / view.ppu) * (6.0 / view.linkR);
         wander = (0.06 * cellGrain(seamAt, 0u) + 0.03 * cellGrain(seamAt * 2.7, 1u)) * wanders;
       }
@@ -10639,7 +10966,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // (Cheap on purpose: a normalized flank and a second wave along it cost 4% of the scene pass on an RTX 2080.)
     let dim = 1.0 - 0.55 * dying;
     let photo = clamp(g.photo, 0.0, 1.0);
-    let insides = select(0.0, 1.0, INTERIOR || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
+    let insides = select(0.0, 1.0, (INTERIOR && SPECIAL_FX) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
     let shown = smoothstep(10.0, 28.0, i.geom.x) * inside;
     let nucleus = smoothstep(6.0, 13.0, i.geom.x) * insides;
     let given = max(shown, 0.36 * smoothstep(5.0, 13.0, i.geom.x)) * insides;
@@ -10662,7 +10989,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           let mn = dfNoise4(q * 3.8 + rip, suRim);
           along = clamp(0.24 + 0.98 * mn.r + 0.24 * (mn.a - 0.5), 0.10, 1.38);
           microBead = mn.a;
-          memWob = (mn.r - 0.5) * 0.0085 * smoothstep(14.0, 42.0, i.geom.x) * (1.0 - 0.55 * g.calcify);
+          memWob = select(0.0, (mn.r - 0.5) * 0.0085 * smoothstep(14.0, 42.0, i.geom.x) * (1.0 - 0.55 * g.calcify), DETAIL_TIER >= 2u);
         } else {
           along = abs(fract(dot(q, vec2f(1.9, 2.3)) + seed * 3.1) * 2.0 - 1.0);
         }
@@ -10678,7 +11005,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let code = floor(i.geom.y);
       let e8 = floor(code * (1.0 / 64.0));
       let edge = mix(e8, code - 64.0 * e8, smoothstep(8.0, 18.0, i.geom.x)) * 0.04;
-      let closeMem = smoothstep(14.0, 38.0, i.geom.x) * insides;
+      let closeMem = select(0.0, smoothstep(14.0, 38.0, i.geom.x) * insides, DETAIL_TIER >= 2u);
       let take = RIM_TAKE * edge * wm * rimType * (1.0 + closeMem * (0.14 + 0.18 * wallStiff));
       // (a cell a few pixels across, just resolved from its sprite, is mostly its ring of light, as a darkfield shows it; the
       // ring hands its light back to the fill by 7 px, where the cell is seen whole, so a mat at a middle zoom keeps its
@@ -10716,7 +11043,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
       let edgeD = clamp(-sd, 0.0, 1.0);
       let su = pcgHash(p.id ^ (g.serial * 0x9e3779b9u));
 
-      if (rpx < 7.5) {
+      if (DETAIL_TIER == 0u || rpx < 7.5) {
         let shareS = max(haze - bodyFloor, 0.0) * given;
         let cphS = seed * TAU;
         let qS = gq * 2.6 + vec2f(sin(view.anim * 0.55 + cphS), cos(view.anim * 0.48 - cphS)) * (0.18 * calm);
@@ -10729,32 +11056,13 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         lt += (spkS * 0.22 - (1.0 - hollow) * 0.12);
       } else {
         let full = clamp(i.neck.w, 0.0, 1.2);
-        let isNewborn = 1.0 - smoothstep(0.0, 0.10, p.age);
+        let isNewborn = select(0.0, 1.0 - smoothstep(0.0, 0.10, p.age), SPECIAL_FX);
         let ageOld = clamp(p.age * 0.025, 0.0, 1.0);
-        let wProd = clamp(photo * 1.45, 0.0, 1.0);
-        let wPred = clamp(g.dFlesh * 1.65, 0.0, 1.0) * (1.0 - 0.7 * wProd);
-        let wTest = clamp(max(g.calcify * 1.35, i.tile.x * 0.90), 0.0, 1.0);
-        let wScav = clamp(g.dHusk * 1.45, 0.0, 1.0) * (1.0 - 0.6 * wProd) * (1.0 - 0.5 * wPred);
-        let wGraz = max(0.0, 1.0 - max(max(wProd, wPred), max(wScav, wTest)));
-        let wSum = max(wProd + wPred + wTest + wScav + wGraz, 1e-4);
-        let tpProd = wProd / wSum; let tpPred = wPred / wSum;
-        let tpTest = wTest / wSum; let tpScav = wScav / wSum; let tpGraz = wGraz / wSum;
-
-        // Scale type tint by the cell's own chroma so neutral grey species stay pure grey & hues stay true
-        let cMax = max(i.col.r, max(i.col.g, i.col.b));
-        let cMin = min(i.col.r, min(i.col.g, i.col.b));
-        let colSat = (cMax - cMin) / max(cMax, 1e-4);
-        typeTint = tpGraz * vec3f(1.0, 0.96, 0.88) + tpProd * vec3f(0.88, 1.0, 0.68)
-                 + tpPred * vec3f(0.92, 0.97, 1.0) + tpScav * vec3f(0.98, 0.82, 0.66)
-                 + tpTest * vec3f(1.0, 0.86, 0.62);
-        typeTintK = clamp((tpGraz * 0.16 + tpProd * 0.35 + tpPred * 0.20 + tpScav * 0.32 + tpTest * 0.35) * colSat, 0.0, 0.38);
-
         let torp = i.tile.z;
-        let sunV = i.tile.w;
         let coldSlow = (1.0 - 0.90 * torp) * (1.0 - 0.95 * sleep) * (1.0 - 0.85 * dying);
-        let digT = DIGEST_T * cellTempo(p.id);
-        let mealAmt = select(0.0, smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.45, 1.0, i.tile.y / digT)), i.tile.y < digT);
-        let bite = clamp(i.fx.z, 0.0, 1.0);
+        let digT = select(1.0, DIGEST_T * cellTempo(p.id), SPECIAL_FX);
+        let mealAmt = select(0.0, select(0.0, smoothstep(0.0, 0.08, i.tile.y) * (1.0 - smoothstep(0.45, 1.0, i.tile.y / digT)), i.tile.y < digT), SPECIAL_FX);
+        let bite = select(0.0, clamp(i.fx.z, 0.0, 1.0), SPECIAL_FX);
         let metab = (0.48 + 0.52 * full + 0.48 * clamp(pace, 0.0, 1.0) + 0.55 * mealAmt) * coldSlow;
 
         let cph = seed * TAU;
@@ -10763,7 +11071,6 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let lightRot = vec2f(TO_LIGHT.x * crA - TO_LIGHT.y * srA, TO_LIGHT.x * srA + TO_LIGHT.y * crA);
         let tSim = view.anim * (0.10 + 0.90 * coldSlow);
         let s8 = sin(tSim * 0.58 + cph);
-        let c8 = cos(tSim * 0.58 + cph);
         let swAng = (0.42 * metab * s8 + 0.30 * mealAmt * cos(tSim * 2.1 + cph)) * (1.0 - rho);
         let csW = cos(swAng); let snW = sin(swAng);
         let scLive = (1.0 + 0.35 * isNewborn) / (1.0 + 0.28 * dying) * (1.0 + 0.05 * bite * sin(tSim * 14.0 + cph));
@@ -10772,51 +11079,27 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         let flow2 = vec2f(cos(qRot.y * 4.4 - tSim * 0.92 - cph * 1.3), sin(qRot.x * 4.4 + tSim * 0.85 + cph * 1.3)) * (0.084 * metab + 0.035 * mealAmt);
         let qDeep = qSwirl + lightRot * (0.032 * edgeD) + flow1;
         let qCort = qRot - lightRot * (0.022 * edgeD) + flow2;
-        let breath = 1.0 + 0.14 * c8 * coldSlow;
+        let seamFade = smoothstep(0.006, 0.048, edgeD);
 
-        let cFreq = 4.5 * (tpGraz * 1.0 + tpProd * 1.0 + tpPred * 1.0 + tpScav * 0.52 + tpTest * 1.0);
-        let nD = dfNoise4(qDeep * cFreq, su);
-        let fDeep = nD.r;
-        let fCort = dfNoise4(qCort * (cFreq * 1.35), su ^ 0x2468ace1u).a;
-        let gradD = nD.gb * 2.0 - 1.0;
-        let relief3D = select(0.0, clamp(-dot(gradD, lightRot) * 0.85, -0.55, 0.65) * smoothstep(14.0, 26.0, rpx), rpx > 14.0);
-        let nClump = 0.64 * fDeep + 0.36 * fCort;
-        let wXY = vec2f(fDeep - 0.5, fCort - 0.5);
-
-        let cExp = (tpGraz * 2.0 + tpProd * 0.25 + tpPred * 1.0 + tpScav * 1.8 + tpTest * 1.0) * (1.0 + 2.0 * dying);
-        let clump = pow(clamp(0.18 + 2.05 * nClump, 0.12, 2.25), cExp);
-
-        let rWorld = max(rpx / max(view.ppu, 1e-4), 0.004);
-        var vac = vec2f(1.0, 0.0);
-        if (rpx > 12.0 && sleep < 0.7) {
-          let vScale = clamp(rWorld / 0.08, 0.60, 2.2) * (tpGraz * 1.45 + tpProd * 0.52 + tpPred * 0.85 + tpScav * 1.25 + tpTest * 0.45) * (0.65 + 0.45 * full);
-          let rVacLo = tpGraz * 0.045 + tpProd * 0.055 + tpPred * 0.10 + tpScav * 0.055 + tpTest * 0.045;
-          let rVacHi = tpGraz * 0.11 + tpProd * 0.095 + tpPred * 0.19 + tpScav * 0.13 + tpTest * 0.09;
-          let vacSwell = clamp(1.55 - 0.55 * full, 0.85, 1.60) * (1.0 + 1.5 * dying);
-          vac = dfVacuoles(qDeep, vScale, rVacLo, rVacHi, su ^ 0x5a5a5a5au, vacSwell);
+        let tp = dietWeights(photo, g.dFlesh, g.dHusk, g.calcify, i.tile.x);
+        let tpProd = tp.x; let tpPred = tp.y; let tpTest = tp.z; let tpScav = tp.w;
+        let tpGraz = max(0.0, 1.0 - (tpProd + tpPred + tpTest + tpScav));
+        {
+          let cMax = max(i.col.r, max(i.col.g, i.col.b));
+          let cMin = min(i.col.r, min(i.col.g, i.col.b));
+          let colSat = (cMax - cMin) / max(cMax, 1e-4);
+          typeTint = tpGraz * vec3f(1.0, 0.96, 0.88) + tpProd * vec3f(0.88, 1.0, 0.68)
+                   + tpPred * vec3f(0.92, 0.97, 1.0) + tpScav * vec3f(0.98, 0.82, 0.66)
+                   + tpTest * vec3f(1.0, 0.86, 0.62);
+          typeTintK = clamp((tpGraz * 0.16 + tpProd * 0.35 + tpPred * 0.20 + tpScav * 0.32 + tpTest * 0.35) * colSat, 0.0, 0.38);
         }
-        let vacVis = smoothstep(12.0, 22.0, rpx);
-        let vacHole = mix(1.0, vac.x, vacVis);
-        let vacRim = vac.y * vacVis;
-
-        // Energy-balanced Beer-Lambert glass floor: preserves integrated cell light from 8..60+ px while keeping velvety dark cavities!
-        let share = max(haze - bodyFloor, 0.0) * given;
-        let interiorType = tpGraz * 1.0 + tpProd * 1.0 + tpPred * 0.68 + tpScav * 0.92 + tpTest * 0.82;
-        let stateBody = mix(1.0, (0.84 + 0.22 * full) * (1.0 - 0.30 * isNewborn) * interiorType, shown) * (1.0 - 0.45 * dying);
-        let glassDepth = 1.0 - 0.38 * smoothstep(16.0, 90.0, rpx) * (1.0 - 0.30 * rho2);
-        let hz = (haze - share) * glassDepth * clamp(stateBody, 0.35, 1.20);
-        let pale = (1.0 - photo) * 0.52 * shown;
-
-        var hole = 0.0;
-        if (nucleus > 0.0) {
-          let nr = nucleusAt(q, s, seed, myPlan, neckMax);
-          hole = nucleus * (1.0 - smoothstep(0.65, 1.10 + aa * 3.0, nr)) * (0.36 + 0.24 * tpProd);
-        }
-
-        // 7 per-species interior architectures (0 granular, 1 jewel sparkle, 2 plastid lobes, 3 lipid droplets, 4 ER ribbons, 5 hyaline jelly, 6 alveolar foam)
+        let cFreq = 4.5 * (tpGraz + tpProd + tpPred + tpScav * 0.52 + tpTest);
+        let cExp = (tpGraz * 2.0 + tpProd * 0.25 + tpPred + tpScav * 1.8 + tpTest) * (1.0 + 2.0 * dying);
+        let interiorType = tpGraz + tpProd + tpPred * 0.68 + tpScav * 0.92 + tpTest * 0.82;
         let spHash = pcgHash(g.serial ^ 0x2c1b3c6du);
         let spRnd = f32(spHash & 0xffffu) * (1.0 / 65536.0);
         let cellScale = 0.86 + 0.30 * fract(seed * 17.31);
+        let breath = 1.0 + 0.14 * cos(tSim * 0.58 + cph) * coldSlow;
         let cellRich = (0.86 + 0.30 * fract(seed * 31.73)) * (1.0 - 0.28 * ageOld) * breath;
         let spScale = (0.78 + 0.44 * f32((spHash >> 16u) & 0xffffu) * (1.0 / 65536.0)) * cellScale;
         var arch = spHash % 7u;
@@ -10827,17 +11110,59 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           let hPick = spHash % 5u;
           arch = select(select(select(select(0u, 1u, hPick == 1u), 3u, hPick == 2u), 4u, hPick == 3u), 5u, hPick == 4u);
         }
+        let densType = tpGraz * 1.15 + tpProd * 0.95 + tpPred * 0.42 + tpScav * 0.86 + tpTest * 0.95;
+        let tailType = tpGraz + tpProd * 0.85 + tpPred * 4.2 + tpScav * 0.65 + tpTest * 0.90;
+        let coarseCntX = tpGraz * 0.85 + tpProd * 2.8 + tpPred * 0.65 + tpScav * 1.60 + tpTest * 1.40;
+        let coarseSzX = tpGraz * 0.90 + tpProd * 2.1 + tpPred * 1.35 + tpScav * 1.45 + tpTest * 1.20;
+        let fineAmpX = tpGraz * 1.20 + tpProd * 0.42 + tpPred * 0.48 + tpScav * 0.85 + tpTest;
+        let spK = 0.76 + 0.48 * spRnd;
+        let stateDens = (0.55 + 0.95 * full) * (1.0 - 0.55 * isNewborn);
+        let densBase = densType * spK * stateDens;
+
+        let nD = dfNoise4(qDeep * cFreq, su);
+        let fCort = dfNoise4(qCort * (cFreq * 1.35), su ^ 0x2468ace1u).a;
+        let gradD = nD.gb * 2.0 - 1.0;
+        let relief3D = select(0.0, clamp(-dot(gradD, lightRot) * 0.85, -0.55, 0.65) * smoothstep(14.0, 26.0, rpx), DETAIL_TIER >= 2u && rpx > 14.0);
+        let nClump = 0.64 * nD.r + 0.36 * fCort;
+        let wXY = vec2f(nD.r - 0.5, fCort - 0.5);
+
+        let clump = pow(clamp(0.18 + 2.05 * nClump, 0.12, 2.25), cExp);
+
+        let rWorld = max(rpx / max(view.ppu, 1e-4), 0.004);
+        var vac = vec2f(1.0, 0.0);
+        if (DETAIL_TIER >= 2u && rpx > 12.0 && sleep < 0.7) {
+          let vScale = clamp(rWorld / 0.08, 0.60, 2.2) * (tpGraz * 1.45 + tpProd * 0.52 + tpPred * 0.85 + tpScav * 1.25 + tpTest * 0.45) * (0.65 + 0.45 * full);
+          let rVacLo = tpGraz * 0.045 + tpProd * 0.055 + tpPred * 0.10 + tpScav * 0.055 + tpTest * 0.045;
+          let rVacHi = tpGraz * 0.11 + tpProd * 0.095 + tpPred * 0.19 + tpScav * 0.13 + tpTest * 0.09;
+          let vacSwell = clamp(1.55 - 0.55 * full, 0.85, 1.60) * (1.0 + 1.5 * dying);
+          vac = dfVacuoles(qDeep, vScale, rVacLo, rVacHi, su ^ 0x5a5a5a5au, vacSwell);
+        }
+        let vacVis = select(0.0, smoothstep(12.0, 22.0, rpx), DETAIL_TIER >= 2u);
+        let vacHole = mix(1.0, vac.x, vacVis);
+        let vacRim = vac.y * vacVis;
+
+        // Energy-balanced Beer-Lambert glass floor: preserves integrated cell light from 8..60+ px while keeping velvety dark cavities!
+        let share = max(haze - bodyFloor, 0.0) * given;
+        let stateBody = mix(1.0, (0.84 + 0.22 * full) * (1.0 - 0.30 * isNewborn) * interiorType, shown) * (1.0 - 0.45 * dying);
+        let glassDepth = select(1.0, 1.0 - 0.38 * smoothstep(16.0, 90.0, rpx) * (1.0 - 0.30 * rho2), DETAIL_TIER >= 2u);
+        let hz = (haze - share) * glassDepth * clamp(stateBody, 0.35, 1.20);
+        let pale = (1.0 - photo) * 0.52 * shown;
+
+        var hole = 0.0;
+        if (nucleus > 0.0) {
+          let nr = nucleusAt(q, s, seed, i.shape & 255u, neckMax);
+          hole = nucleus * (1.0 - smoothstep(0.65, 1.10 + aa * 3.0, nr)) * (0.36 + 0.24 * tpProd);
+        }
 
         let vacDark = mix(0.45, 1.0, vacHole);
         let bodyMod = clamp(0.84 + 0.36 * (nClump - 0.5) + relief3D * 0.34, 0.55, 1.38);
         // Fresh bite wound on a producer: locally empties/pales plastids behind the notch with a faint crisp rim
         var woundPale = 0.0;
-        if (bite > 0.02) {
+        if (SPECIAL_FX && bite > 0.02) {
           let wAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.78;
           woundPale = exp(-dot(q - wAt, q - wAt) / 0.16) * bite;
         }
         var hzn = dim * hz * vacDark * bodyMod * (1.0 - 0.36 * hole) * (1.0 - 0.62 * ectoFade) * (1.0 - 0.35 * sleep * clamp(1.0 - rho / 0.7, 0.0, 1.0)) * (1.0 - 0.42 * woundPale);
-        let seamFade = smoothstep(0.006, 0.048, edgeD);
         let vitSc = dim * (1.0 - 0.72 * sleep) * (1.0 - 0.42 * dying) * mix(1.0, 0.78 + 0.36 * full, shown);
         let gk = vitSc * share * seamFade * (1.0 - 0.32 * hole);
         let heroVis = smoothstep(7.0, 18.0, rpx);
@@ -10851,61 +11176,123 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         var sparkleBoost = 0.28;
         if (gk > 0.001) {
           let gGain = gk * (0.72 + 0.48 * shown) * heroVis * cellRich;
-          switch (arch) {
-            case 1u: {
+          if (ARCH_MODE == 0u) {
+            if (arch == 1u) {
               hzn *= (0.62 + 0.34 * (1.0 - rho2) + 0.25 * relief3D);
               lc += max(relief3D, 0.0) * 0.42 * gGain;
               lw += max(relief3D, 0.0) * 0.20 * gGain;
               scWeight = 1.65; sparkleBoost = 1.55;
+            } else {
+              hzn *= (0.90 + 0.26 * relief3D);
+              scWeight = 1.48; sparkleBoost = 0.45;
             }
-            case 2u: {
-              let sp = dfOrgLobes(qDeep, qCort, 2.75 * spScale, lightRot, su ^ 0x41c64e6du, clamp(0.50 + 0.24 * full, 0.32, 0.82), false, wXY, tSim);
-              let lobeMask = sp.x * (0.76 + 0.48 * nClump);
+          } else if (ARCH_MODE == 1u) {
+            var veil = 0.0;
+            if (arch == 5u) { veil = smoothstep(0.24, 0.78, 0.62 * (wXY.x + 0.5) + 0.38 * (wXY.y + 0.5)) * (1.0 - 0.26 * rho2); }
+            let lSc = select(select(2.75, 4.25, arch == 3u), 6.0, arch == 5u) * spScale;
+            let lSalt = select(select(0x41c64e6du, 0x5deece6du, arch == 3u), 0x94d049bbu, arch == 5u);
+            let lKeep = select(
+              select(clamp(0.50 + 0.24 * full, 0.32, 0.82), clamp(0.22 + 0.68 * smoothstep(0.30, 0.78, nClump) * (0.65 + 0.45 * full), 0.14, 0.86), arch == 3u),
+              clamp(0.18 + 0.40 * veil, 0.12, 0.56),
+              arch == 5u
+            );
+            let lb = dfOrgLobes(qDeep, qCort, lSc, lightRot, su ^ lSalt, lKeep, arch != 2u, wXY, tSim);
+            if (arch == 2u) {
+              let lobeMask = lb.x * (0.76 + 0.48 * nClump);
               hzn *= (0.66 + 0.56 * lobeMask);
-              lc += (lobeMask * 1.15 + sp.y * 0.88 + sp.z * 0.42) * gGain;
-              lw += (sp.y * 0.42 + sp.z * 0.75) * gGain;
-              lt += (sp.z * 0.62 - sp.y * 0.18 + relief3D * 0.22) * gGain;
+              lc += (lobeMask * 1.15 + lb.y * 0.88 + lb.z * 0.42) * gGain;
+              lw += (lb.y * 0.42 + lb.z * 0.75) * gGain;
+              lt += (lb.z * 0.62 - lb.y * 0.18 + relief3D * 0.22) * gGain;
               scWeight = 0.72; sparkleBoost = 0.45;
-            }
-            case 3u: {
-              let clustKeep = clamp(0.22 + 0.68 * smoothstep(0.30, 0.78, nClump) * (0.65 + 0.45 * full), 0.14, 0.86);
-              let lp = dfOrgLobes(qDeep, qCort, 4.25 * spScale, lightRot, su ^ 0x5deece6du, clustKeep, true, wXY, tSim);
-              hzn *= mix(1.0, 0.48, lp.w * 0.72) * (0.84 + 0.28 * (1.0 - rho2));
-              lc += (lp.x * 0.58 + lp.y * 0.92) * gGain;
-              lw += (lp.y * 0.38 + lp.z * 1.35) * gGain;
-              lt += (lp.z * 1.10 + lp.y * 0.36) * gGain;
+            } else if (arch == 3u) {
+              hzn *= mix(1.0, 0.48, lb.w * 0.72) * (0.84 + 0.28 * (1.0 - rho2));
+              lc += (lb.x * 0.58 + lb.y * 0.92) * gGain;
+              lw += (lb.y * 0.38 + lb.z * 1.35) * gGain;
+              lt += (lb.z * 1.10 + lb.y * 0.36) * gGain;
               scWeight = 0.88; sparkleBoost = 0.68;
+            } else {
+              hzn *= (0.50 + 0.74 * veil);
+              lc += (veil * 0.98 + lb.y * 0.62 + lb.z * 0.45 + max(relief3D, 0.0) * 0.35) * gGain;
+              lw += (veil * 0.32 + lb.z * 1.10 + lb.y * 0.30) * gGain;
+              lt += (lb.z * 0.68 - veil * 0.36 + relief3D * 0.28) * gGain;
+              scWeight = 0.68; sparkleBoost = 0.88;
             }
-            case 4u: {
-              let fl = dfOrganicFlow(qDeep, qCort, 3.20 * spScale, su ^ 0x6b43a9b5u, wXY);
+          } else if (ARCH_MODE == 2u) {
+            let fSc = select(3.20, 3.80, arch == 6u) * spScale;
+            let fSalt = select(0x6b43a9b5u, 0x3c6ef35fu, arch == 6u);
+            let fl = dfOrganicFlow(qDeep, qCort, fSc, su ^ fSalt, wXY);
+            if (arch == 4u) {
               let ribbon = fl.x * (0.76 + 0.52 * nClump);
               hzn *= (0.62 + 0.54 * (1.0 - fl.y * 0.60));
               lc += (ribbon * 0.95 + fl.z * 0.72 + max(relief3D, 0.0) * 0.30) * gGain;
               lw += (ribbon * 0.34 + fl.z * 0.58) * gGain;
               lt += (fl.z * 0.44 - ribbon * 0.24 + relief3D * 0.25) * gGain;
               scWeight = 0.85; sparkleBoost = 0.52;
-            }
-            case 5u: {
-              let veil = smoothstep(0.24, 0.78, 0.62 * fDeep + 0.38 * fCort) * (1.0 - 0.26 * rho2);
-              let pearls = dfOrgLobes(qDeep, qCort, 6.0 * spScale, lightRot, su ^ 0x94d049bbu, clamp(0.18 + 0.40 * veil, 0.12, 0.56), true, wXY, tSim);
-              hzn *= (0.50 + 0.74 * veil);
-              lc += (veil * 0.98 + pearls.y * 0.62 + pearls.z * 0.45 + max(relief3D, 0.0) * 0.35) * gGain;
-              lw += (veil * 0.32 + pearls.z * 1.10 + pearls.y * 0.30) * gGain;
-              lt += (pearls.z * 0.68 - veil * 0.36 + relief3D * 0.28) * gGain;
-              scWeight = 0.68; sparkleBoost = 0.88;
-            }
-            case 6u: {
-              let fm = dfOrganicFlow(qDeep, qCort, 3.80 * spScale, su ^ 0x3c6ef35fu, wXY);
-              let septa = fm.w * (0.78 + 0.48 * nClump);
-              hzn *= mix(0.46, 1.14, 1.0 - fm.y * 0.70);
-              lc += (septa * 0.96 + fm.x * 0.36 + max(relief3D, 0.0) * 0.28) * gGain;
-              lw += (septa * 0.32 + fm.z * 0.42) * gGain;
-              lt += (fm.z * 0.36 - fm.y * 0.24) * gGain;
+            } else {
+              let septa = fl.w * (0.78 + 0.48 * nClump);
+              hzn *= mix(0.46, 1.14, 1.0 - fl.y * 0.70);
+              lc += (septa * 0.96 + fl.x * 0.36 + max(relief3D, 0.0) * 0.28) * gGain;
+              lw += (septa * 0.32 + fl.z * 0.42) * gGain;
+              lt += (fl.z * 0.36 - fl.y * 0.24) * gGain;
               scWeight = 0.92; sparkleBoost = 0.48;
             }
-            default: {
-              hzn *= (0.90 + 0.26 * relief3D);
-              scWeight = 1.48; sparkleBoost = 0.45;
+          } else {
+            switch (arch) {
+              case 1u: {
+                hzn *= (0.62 + 0.34 * (1.0 - rho2) + 0.25 * relief3D);
+                lc += max(relief3D, 0.0) * 0.42 * gGain;
+                lw += max(relief3D, 0.0) * 0.20 * gGain;
+                scWeight = 1.65; sparkleBoost = 1.55;
+              }
+              case 2u: {
+                let lb = dfOrgLobes(qDeep, qCort, 2.75 * spScale, lightRot, su ^ 0x41c64e6du, clamp(0.50 + 0.24 * full, 0.32, 0.82), false, wXY, tSim);
+                let lobeMask = lb.x * (0.76 + 0.48 * nClump);
+                hzn *= (0.66 + 0.56 * lobeMask);
+                lc += (lobeMask * 1.15 + lb.y * 0.88 + lb.z * 0.42) * gGain;
+                lw += (lb.y * 0.42 + lb.z * 0.75) * gGain;
+                lt += (lb.z * 0.62 - lb.y * 0.18 + relief3D * 0.22) * gGain;
+                scWeight = 0.72; sparkleBoost = 0.45;
+              }
+              case 3u: {
+                let keepL = clamp(0.22 + 0.68 * smoothstep(0.30, 0.78, nClump) * (0.65 + 0.45 * full), 0.14, 0.86);
+                let dr = dfOrgLobes(qDeep, qCort, 4.25 * spScale, lightRot, su ^ 0x5deece6du, keepL, true, wXY, tSim);
+                hzn *= mix(1.0, 0.48, dr.w * 0.72) * (0.84 + 0.28 * (1.0 - rho2));
+                lc += (dr.x * 0.58 + dr.y * 0.92) * gGain;
+                lw += (dr.y * 0.38 + dr.z * 1.35) * gGain;
+                lt += (dr.z * 1.10 + dr.y * 0.36) * gGain;
+                scWeight = 0.88; sparkleBoost = 0.68;
+              }
+              case 4u: {
+                let fl = dfOrganicFlow(qDeep, qCort, 3.20 * spScale, su ^ 0x6b43a9b5u, wXY);
+                let ribbon = fl.x * (0.76 + 0.52 * nClump);
+                hzn *= (0.62 + 0.54 * (1.0 - fl.y * 0.60));
+                lc += (ribbon * 0.95 + fl.z * 0.72 + max(relief3D, 0.0) * 0.30) * gGain;
+                lw += (ribbon * 0.34 + fl.z * 0.58) * gGain;
+                lt += (fl.z * 0.44 - ribbon * 0.24 + relief3D * 0.25) * gGain;
+                scWeight = 0.85; sparkleBoost = 0.52;
+              }
+              case 5u: {
+                let veil = smoothstep(0.24, 0.78, 0.62 * (wXY.x + 0.5) + 0.38 * (wXY.y + 0.5)) * (1.0 - 0.26 * rho2);
+                let dr = dfOrgLobes(qDeep, qCort, 6.0 * spScale, lightRot, su ^ 0x94d049bbu, clamp(0.18 + 0.40 * veil, 0.12, 0.56), true, wXY, tSim);
+                hzn *= (0.50 + 0.74 * veil);
+                lc += (veil * 0.98 + dr.y * 0.62 + dr.z * 0.45 + max(relief3D, 0.0) * 0.35) * gGain;
+                lw += (veil * 0.32 + dr.z * 1.10 + dr.y * 0.30) * gGain;
+                lt += (dr.z * 0.68 - veil * 0.36 + relief3D * 0.28) * gGain;
+                scWeight = 0.68; sparkleBoost = 0.88;
+              }
+              case 6u: {
+                let fm = dfOrganicFlow(qDeep, qCort, 3.80 * spScale, su ^ 0x3c6ef35fu, wXY);
+                let septa = fm.w * (0.78 + 0.48 * nClump);
+                hzn *= mix(0.46, 1.14, 1.0 - fm.y * 0.70);
+                lc += (septa * 0.96 + fm.x * 0.36 + max(relief3D, 0.0) * 0.28) * gGain;
+                lw += (septa * 0.32 + fm.z * 0.42) * gGain;
+                lt += (fm.z * 0.36 - fm.y * 0.24) * gGain;
+                scWeight = 0.92; sparkleBoost = 0.48;
+              }
+              default: {
+                hzn *= (0.90 + 0.26 * relief3D);
+                scWeight = 1.48; sparkleBoost = 0.45;
+              }
             }
           }
         }
@@ -10914,43 +11301,37 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
         lw += hzn * pale;
 
         if (gk > 0.001 && scWeight > 0.01) {
-          let densType = tpGraz * 1.15 + tpProd * 0.95 + tpPred * 0.42 + tpScav * 0.86 + tpTest * 0.95;
-          let tailType = tpGraz * 1.0 + tpProd * 0.85 + tpPred * 4.2 + tpScav * 0.65 + tpTest * 0.90;
-          let coarseCntX = tpGraz * 0.85 + tpProd * 2.8 + tpPred * 0.65 + tpScav * 1.60 + tpTest * 1.40;
-          let coarseSzX = tpGraz * 0.90 + tpProd * 2.1 + tpPred * 1.35 + tpScav * 1.45 + tpTest * 1.20;
-          let fineAmpX = tpGraz * 1.20 + tpProd * 0.42 + tpPred * 0.48 + tpScav * 0.85 + tpTest * 1.0;
           let spreadType = clamp(0.68 * (1.0 - 0.65 * tpProd), 0.22, 0.72);
-          let spK = 0.76 + 0.48 * spRnd;
           let rho3 = rho2 * rho;
           let radialLaw = mix(0.78 + 0.36 * rho3, 0.28 + 4.45 * rho3, clamp(tpTest * 1.25, 0.0, 1.0));
-          let stateDens = (0.55 + 0.95 * full) * (1.0 - 0.55 * isNewborn);
-          let lamBase = densType * spK * radialLaw * clump * (1.0 + 0.65 * vacRim) * stateDens;
+          let lamBase = densBase * radialLaw * clump * (1.0 + 0.65 * vacRim);
           let lamCoarse = clamp(0.22 * coarseCntX * lamBase, 0.04, 1.48);
           let lamFine = clamp(1.02 * lamBase, 0.08, 1.65);
 
-          let wantTwo = (arch == 0u || arch == 1u) && rpx > 14.0;
+          let wantTwo = DETAIL_TIER >= 2u && (ARCH_MODE == 0u || (ARCH_MODE == 3u && (arch == 0u || arch == 1u))) && rpx > 14.0;
           let oCoarse = dfScatterCell(qDeep, 0.0068, 0.00155 * coarseSzX, rpx, rWorld, lamCoarse * 1.45, tailType * (1.0 + 0.35 * ageOld), tSim, su ^ 0x13579bdfu, wantTwo, spreadType, sparkleBoost);
           var oFine = vec2f(0.0);
-          if (rpx > select(22.0, 15.0, wantTwo)) {
+          let allowFine = DETAIL_TIER >= 3u || (DETAIL_TIER == 2u && (ARCH_MODE == 0u || ARCH_MODE == 3u));
+          if (allowFine && rpx > select(22.0, 15.0, wantTwo)) {
             oFine = dfScatterCell(qCort, 0.0027, 0.00074, rpx, rWorld, lamFine * 1.35, tailType * 0.65, tSim * 1.15, su ^ 0x2468ace1u, wantTwo, spreadType, sparkleBoost * 0.85);
           }
           let sFine = (oFine.x * fineAmpX * 1.05 + oCoarse.x * 0.82) * vacHole;
           let sBig = (oCoarse.y * 1.25 + oFine.y * 0.58) * vacHole;
           let gGain = gk * (0.72 + 0.68 * shown) * scWeight * cellRich;
           let pigShare = clamp(0.46 + 0.34 * photo, 0.34, 0.84);
-          let isJewel = select(0.0, 1.0, arch == 1u);
+          let isJewel = select(0.0, select(0.0, 1.0, arch == 1u), ARCH_MODE == 0u || ARCH_MODE == 3u);
           lc += (sFine * 1.05 * pigShare + sBig * 0.92 * pigShare) * gGain;
           lw += (sFine * (0.88 + 0.55 * isJewel) * (1.0 - pigShare) + sBig * (0.52 + 0.85 * isJewel) * (1.0 - pigShare)) * gGain;
           lt += (sBig * (1.05 + 0.35 * isJewel) - sFine * 0.46) * gGain * (0.50 + 0.50 * shown);
         }
 
-        if (inside > 0.0 && rpx > 10.0) {
+        if (DETAIL_TIER >= 2u && inside > 0.0 && rpx > 10.0) {
           let evK = inside * seamFade;
-          if (mealAmt > 0.01) {
+          if (SPECIAL_FX && mealAmt > 0.01) {
             let uM = i.tile.y / digT;
             let driftP = 1.0 - (1.0 - uM) * (1.0 - uM);
             let vcPos = mix(vec2f(0.54, 0.04 * (seed - 0.5)), vec2f(-0.04, 0.14 * (seed - 0.5)), driftP);
-            let vOff = q - vcPos + wXY * 0.12 + vec2f(fCort - 0.5, fDeep - 0.5) * 0.06;
+            let vOff = q - vcPos + wXY * 0.12 + wXY.yx * 0.06;
             let vDist = length(vOff);
             let phagPhase = (1.0 - smoothstep(0.32, 0.78, uM)) * smoothstep(0.0, 0.06, i.tile.y);
             let dispPhase = smoothstep(0.24, 0.56, uM) * (1.0 - smoothstep(0.70, 1.0, uM));
@@ -10973,6 +11354,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
               extraRgb += (digestTint * bolus * select(0.36, 0.88, mcU != 0u) + cellWhite(mealRgb) * vacRing * 0.28) * evK;
             }
           }
+          let sunV = i.tile.w;
           if (photo > 0.15 && sunV > 0.05) {
             let caustS = 0.5 + 0.5 * sin(view.anim * 2.2 + cph + qRot.x * 6.0 - qRot.y * 5.0);
             let pGlow = photo * sunV * (0.16 * nClump + 0.16 * caustS) * evK;
@@ -10982,10 +11364,10 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           if (torp > 0.5) {
             extraRgb += vec3f(0.48, 0.84, 1.00) * (0.35 + 0.75 * nClump) * (0.35 + 0.65 * rho2) * inside * 0.20;
           }
-          if (dying > 0.02) {
+          if (SPECIAL_FX && dying > 0.02) {
             extraRgb += vec3f(0.86, 0.92, 1.00) * smoothstep(0.52, 0.90, nClump) * dying * inside * 0.28;
           }
-          if (bite > 0.02) {
+          if (SPECIAL_FX && bite > 0.02) {
             // Localized cytoplasmic clearing/paling (chloroplast withdrawal) right behind the contact zone + subtle rim sheen
             let bAt = vec2f(cos(i.fx.w), sin(i.fx.w)) * 0.74;
             let bNear = exp(-dot(q - bAt, q - bAt) / 0.24);
@@ -10995,7 +11377,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
             let rimStress = pow(bite, 2.2) * smoothstep(0.68, 0.96, rho) * bNear * 0.42;
             extraRgb += vec3f(0.96, 0.95, 0.88) * rimStress * inside;
           }
-          if (novel > 0.02 || isNewborn > 0.05) {
+          if (SPECIAL_FX && (novel > 0.02 || isNewborn > 0.05)) {
             let br = 0.14 + 0.18 * (1.0 - isNewborn);
             let nucG = isNewborn * smoothstep(br * 1.4, br * 0.45, rho) * 0.38;
             extraRgb += vec3f(0.84, 0.95, 1.00) * (max(novel, isNewborn * 0.55) * exp(-rho2 * 3.0) * (0.45 + 0.75 * nClump) * 0.32 + nucG) * inside;
@@ -11047,7 +11429,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     let tint = lum * even * select(GRAIN_COOL, GRAIN_WARM, ltAll > 0.0) * abs(ltAll);
     let evCol = extraRgb * max(lum, 0.05) * even;
     var finalRgb = i.col * max(0.0, even * lc) + white * max(0.0, fw) + tint + evCol;
-    if (dying > 0.02) {
+    if (SPECIAL_FX && dying > 0.02) {
       let gLum = dot(finalRgb, vec3f(0.2126, 0.7152, 0.0722));
       finalRgb = mix(finalRgb, vec3f(gLum), 0.45 * dying * inside);
     }
@@ -11456,10 +11838,35 @@ fn outlineReach(kind: u32, plan: u32, s: vec2f, aspect: f32, h: vec2f, way: vec2
   // vacuole's or a notch's that a ray from the middle crosses first: found from the middle out, an eye-holed cell's
   // reach landed now on its hole, now on its rim, its wall leaping in and out and cutting its ring open)
   var r = clamp(1.3 / mm, 0.3, 3.0);
-  for (var k = 0u; k < 3u; k++) {
-    var sd = 0.0;
-    if (SHAPE_ATLAS) { sd = shapeAt(m * r, kind, plan, s); } else { sd = bodySD(m * r, plan, s, view.anim, calcify); }
-    r = clamp(r - max(sd, 0.0) / mm, 0.15, 3.0);
+  if (SHAPE_ATLAS) {
+    var mr = m;
+    if (plan == 0u || plan > 11u) {
+      let turn = view.anim * 0.23 / (3.0 + floor(s.x * 3.0));
+      let cs = vec2f(cos(turn), sin(turn));
+      mr = vec2f(m.x * cs.x - m.y * cs.y, m.x * cs.y + m.y * cs.x);
+    }
+    let edge = SHAPE_R * (1.0 - 1.0 / f32(SHAPE_TILE));
+    let tile = vec2u(kind % SHAPE_COLS, kind / SHAPE_COLS);
+    let tileBase = vec2f(tile * SHAPE_TILE);
+    let invAtlas = 1.0 / f32(SHAPE_TILE * SHAPE_COLS);
+    let plans = textureLoad(shapePlans, tile, 0).x;
+    var ch = 0u;
+    if (((plans >> 8u) & 255u) == plan) { ch = 1u; }
+    if (((plans >> 16u) & 255u) == plan) { ch = 2u; }
+    if (((plans >> 24u) & 255u) == plan) { ch = 3u; }
+    for (var k = 0u; k < 3u; k++) {
+      let p = mr * r;
+      let inTile = clamp(p, vec2f(-edge), vec2f(edge));
+      let at = (tileBase + (inTile / SHAPE_R * 0.5 + 0.5) * f32(SHAPE_TILE)) * invAtlas;
+      let v = textureSampleLevel(shapeTex, shapeSamp, at, 0.0);
+      let sd = v[ch] + length(p - inTile);
+      r = clamp(r - max(sd, 0.0) / mm, 0.15, 3.0);
+    }
+  } else {
+    for (var k = 0u; k < 3u; k++) {
+      let sd = bodySD(m * r, plan, s, view.anim, calcify);
+      r = clamp(r - max(sd, 0.0) / mm, 0.15, 3.0);
+    }
   }
   return r;
 }
@@ -17625,6 +18032,7 @@ fn flagWrap(d: vec2f, world: vec2f) -> vec2f { return d - world * round(d / worl
 @compute @workgroup_size(64)
 fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) l: u32) {
   let r = flagCellRange(wg);
+  if (r.x >= r.y) { return; }
   let world = vec2f(fu.grid.xy);
   // now: the motion's clock, which stands still while the world is paused; rt: real time, which the sway records keep
   let now = fu.anim.x;
@@ -17632,7 +18040,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
   for (var i = r.x + l; i < r.y; i += 64u) {
     let p = parts[i];
     if (p.kind < FIRST_LIFE) { continue; }
-    let g = genomes[p.kind];
+    let g = &genomes[p.kind];
     // Producers (g.photo > 0.55) get zero swimming thrust in lifeMain, and anchored holdfasts (advect < 0.35)
     // stay rooted to the substrate: neither grows a flagellum!
     let effSwim = g.swim * (1.0 - clamp(g.photo, 0.0, 1.0));
@@ -17643,7 +18051,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     // Bonded colony/tissue cells (and tree/tail stalks) do not trail flagella; only free-swimming individuals do
     let it = intent[i];
     if (g.adhesion > ${f(DEFAULT_K.adhMin)} && (it.z != NONE || it.w != NONE)) { continue; }
-    if (g.dev.x >= 0x80000000u || tailCell(g, p.info)) {
+    if (g.dev.x >= 0x80000000u || tailCell(*g, p.info)) {
       let mom = it.z;
       if (mom < arrayLength(&parts) && mom != i && parts[mom].kind == p.kind) { continue; }
     }
@@ -17717,62 +18125,64 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
       let beatTempo = mix(0.66, 1.38, (f32((spHash >> 8u) & 255u) / 255.0) * 0.55 + renderHash(p.id ^ 0x2c1b3c6du) * 0.45);
       phase = fract((was.phase + dt * (1.4 + 12.5 * effort) * beatTempo) / TAU) * TAU;
 
-      // Low-Reynolds-number elastohydrodynamic update (RFT anisotropic drag + water current advection + active wave)
-      let subs = min(ceil(dt * 60.0), 4.0);
-      let hs = dt / max(subs, 1.0);
-      let waveK = 1.25 + 0.45 * (f32((spHash >> 16u) & 255u) / 255.0);
-      let baseAng = atan2z(-dir.y, -dir.x);
-      let fluidBase = flagFlowAt(rootPos, now);
-      // Relative water wake behind the swimming cell
-      let wakeV = fluidBase - vel * 0.35;
-      for (var s = 0.0; s < subs; s += 1.0) {
-        let subT = now - (subs - 1.0 - s) * hs;
-        var prevAng = baseAng;
-        for (var k = 1u; k < 6u; k++) {
-          let fk = f32(k);
-          let u = fk * 0.2;
-          let dSeg = nodes[k] - nodes[k - 1u];
-          let tang = dirz(dSeg);
-          let norm = vec2f(-tang.y, tang.x);
+      if (dt > 0.0) {
+        // Low-Reynolds-number elastohydrodynamic update (RFT anisotropic drag + water current advection + active wave)
+        let subs = min(ceil(dt * 60.0), 4.0);
+        let hs = dt / max(subs, 1.0);
+        let waveK = 1.25 + 0.45 * (f32((spHash >> 16u) & 255u) / 255.0);
+        let baseAng = atan2z(-dir.y, -dir.x);
+        let fluidBase = flagFlowAt(rootPos, now);
+        // Relative water wake behind the swimming cell
+        let wakeV = fluidBase - vel * 0.35;
+        for (var s = 0.0; s < subs; s += 1.0) {
+          let subT = now - (subs - 1.0 - s) * hs;
+          var prevAng = baseAng;
+          for (var k = 1u; k < 6u; k++) {
+            let fk = f32(k);
+            let u = fk * 0.2;
+            let dSeg = nodes[k] - nodes[k - 1u];
+            let tang = dirz(dSeg);
+            let norm = vec2f(-tang.y, tang.x);
 
-          // Local fluid velocity with per-node shear eddy -> passive curling & twirling when not beating!
-          let nodeWorld = rootPos + nodes[k];
-          let localEddy = vec2f(
-            sin(nodeWorld.y * 14.0 + subT * 1.25 + seed * TAU + fk * 0.85),
-            cos(nodeWorld.x * 14.0 - subT * 1.15 + seed * 11.0 - fk * 0.75)
-          ) * (0.28 * radius * (1.25 - 0.80 * effort));
-          let fluidV = wakeV + localEddy;
+            // Local fluid velocity with per-node shear eddy -> passive curling & twirling when not beating!
+            let nodeWorld = rootPos + nodes[k];
+            let localEddy = vec2f(
+              sin(nodeWorld.y * 14.0 + subT * 1.25 + seed * TAU + fk * 0.85),
+              cos(nodeWorld.x * 14.0 - subT * 1.15 + seed * 11.0 - fk * 0.75)
+            ) * (0.28 * radius * (1.25 - 0.80 * effort));
+            let fluidV = wakeV + localEddy;
 
-          // Anisotropic Resistive Force Theory drag: sideways fluid push carries twice as strongly as axial flow
-          let vPar = dot(fluidV, tang);
-          let vPerp = dot(fluidV, norm);
-          let advect = (tang * (vPar * 0.62) + norm * (vPerp * 1.25)) * (1.0 - 0.50 * effort);
-          nodes[k] += advect * hs;
+            // Anisotropic Resistive Force Theory drag: sideways fluid push carries twice as strongly as axial flow
+            let vPar = dot(fluidV, tang);
+            let vPerp = dot(fluidV, norm);
+            let advect = (tang * (vPar * 0.62) + norm * (vPerp * 1.25)) * (1.0 - 0.50 * effort);
+            nodes[k] += advect * hs;
 
-          // Elastic bending + active travelling curvature wave (relaxes smoothly when resting -> curls & twirls in currents)
-          let curDir = dirz(nodes[k] - nodes[k - 1u]);
-          let curAng = atan2z(curDir.y, curDir.x);
-          let waveAmp = (0.26 + 0.46 * u) * effort;
-          let targetKappa = waveAmp * sin(fk * waveK - phase);
-          // Organic fluid-driven helical curl when passive so resting flagella form loose loops and twirls
-          let swirlDir = select(-1.0, 1.0, fract(seed * 13.7) > 0.5);
-          let restCurl = (1.0 - effort) * (0.34 * swirlDir * (0.4 + 0.6 * u) * sin(subT * (0.75 + 0.45 * seed) + seed * 19.0 + fk * 0.55)
-            + 0.22 * cos(subT * 0.55 - fk * 0.9 + seed * 31.0));
-          // (folding in: each joint bends one way, so the shortening flagellum coils against the body)
-          let targetAng = prevAng + targetKappa + restCurl * (1.0 - fold) + fold * 0.85 * swirlDir;
-          var dAng = targetAng - curAng;
-          dAng -= TAU * round(dAng / TAU);
-          let stiff = select(mix(2.6, 22.0, effort), mix(4.8, 28.0, effort), k == 1u) + 10.0 * fold;
-          let newAng = curAng + dAng * min(1.0, stiff * hs);
-          nodes[k] = nodes[k - 1u] + vec2f(cos(newAng), sin(newAng)) * segLen;
-          prevAng = newAng;
-        }
-        // Second XPBD inextensibility pass guarantees crisp constant length
-        for (var k = 1u; k < 6u; k++) {
-          let d = nodes[k] - nodes[k - 1u];
-          let dl = length(d);
-          let dirSeg = select(-dir, d / dl, dl > 1e-6);
-          nodes[k] = nodes[k - 1u] + dirSeg * segLen;
+            // Elastic bending + active travelling curvature wave (relaxes smoothly when resting -> curls & twirls in currents)
+            let curDir = dirz(nodes[k] - nodes[k - 1u]);
+            let curAng = atan2z(curDir.y, curDir.x);
+            let waveAmp = (0.26 + 0.46 * u) * effort;
+            let targetKappa = waveAmp * sin(fk * waveK - phase);
+            // Organic fluid-driven helical curl when passive so resting flagella form loose loops and twirls
+            let swirlDir = select(-1.0, 1.0, fract(seed * 13.7) > 0.5);
+            let restCurl = (1.0 - effort) * (0.34 * swirlDir * (0.4 + 0.6 * u) * sin(subT * (0.75 + 0.45 * seed) + seed * 19.0 + fk * 0.55)
+              + 0.22 * cos(subT * 0.55 - fk * 0.9 + seed * 31.0));
+            // (folding in: each joint bends one way, so the shortening flagellum coils against the body)
+            let targetAng = prevAng + targetKappa + restCurl * (1.0 - fold) + fold * 0.85 * swirlDir;
+            var dAng = targetAng - curAng;
+            dAng -= TAU * round(dAng / TAU);
+            let stiff = select(mix(2.6, 22.0, effort), mix(4.8, 28.0, effort), k == 1u) + 10.0 * fold;
+            let newAng = curAng + dAng * min(1.0, stiff * hs);
+            nodes[k] = nodes[k - 1u] + vec2f(cos(newAng), sin(newAng)) * segLen;
+            prevAng = newAng;
+          }
+          // Second XPBD inextensibility pass guarantees crisp constant length
+          for (var k = 1u; k < 6u; k++) {
+            let d = nodes[k] - nodes[k - 1u];
+            let dl = length(d);
+            let dirSeg = select(-dir, d / dl, dl > 1e-6);
+            nodes[k] = nodes[k - 1u] + dirSeg * segLen;
+          }
         }
       }
     }
@@ -23504,7 +23914,6 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var mix3 = (a, b2, t) => a + (b2 - a) * t;
   var SIM_STRIDE = 1024;
   var SPLAT_PX = 1.6;
-  var QUAD_HEAD = 16;
   var SHAPE_TILE = 64;
   var SHAPE_COLS = 32;
   var SHAPE_CAP = 16;
@@ -24063,6 +24472,9 @@ ${m}`;
       const rp = (...a) => rPipe(rpDesc(...a));
       this.cpSplat = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "splatMain" }, label: "splatMain" });
       this.cpList = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "listMain" }, label: "listMain" });
+      this.cpPointPrepArgs = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrepArgs" }, label: "pointPrepArgs" });
+      this.cpPointPrep = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrep", constants: { NECKS: 1 } }, label: "pointPrep" });
+      this.cpPointPrepBare = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrep", constants: { NECKS: 0 } }, label: "pointPrepBare" });
       this.pStone = rPipe({
         layout: "auto",
         label: "fsStone",
@@ -24176,6 +24588,13 @@ ${m}`;
         label: fs + "+live"
       });
       const rpLive = (...a) => rPipe(rpLiveDesc(...a));
+      const rpRecDesc = (listId, fConst, label3) => ({
+        layout: "auto",
+        vertex: { module: this.drawModule, entryPoint: "vsPointRec", constants: { REC_LIST: listId } },
+        fragment: { module: this.drawModule, entryPoint: "fsPointRec", constants: fConst, targets: [{ format: HDR, blend: trail }, { format: HDR, blend: additive, writeMask: GPUColorWrite.ALL }] },
+        primitive: { topology: "triangle-strip" },
+        label: label3
+      });
       this.main = {
         // (cells resolved past interiorLOD: until it lands, pointLean draws them without their insides)
         point: defer(rpLiveDesc(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true), false, (p2) => {
@@ -24183,14 +24602,40 @@ ${m}`;
         }, true),
         splat: rpLive(this.drawModule, "vsFade", "fsSplat", "triangle-list", trail, true),
         small: rpLive(this.drawModule, "vsPointSmall", "fsPointSmall", "triangle-strip", trail, true),
-        // the cells listMain finds with insides and no neck to draw (tissue; NECKS in DRAW_WGSL)
-        pointBare: defer(rpLiveDesc(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true, { NECKS: 0 }), false, (p2) => {
-          this.main.pointBare = p2;
-        }),
         // cells without their insides: until the full pipelines land, and with insides left out (fx.interiors)
         pointLean: rpLive(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true, { INTERIOR: 0 }),
-        // the cells listMain finds too small for the insides' pipelines or necks, not budding or sparkling (INTERIOR, NECKS)
-        pointPlain: rpLive(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true, { INTERIOR: 0, NECKS: 0 }),
+        // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
+        recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, ARCH_MODE: 3 }, "fsPointRec+big"), false, (p2) => {
+          this.main.recBig = p2;
+        }, true),
+        recTiny: rpLive(this.drawModule, "vsPointRec", "fsPointRec", "triangle-strip", trail, true, { REC_LIST: 1, INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, ARCH_MODE: 3 }),
+        recGranS: defer(rpRecDesc(2, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 0 }, "fsPointRec+granS"), false, (p2) => {
+          this.main.recGranS = p2;
+        }),
+        recLobeS: defer(rpRecDesc(3, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 1 }, "fsPointRec+lobeS"), false, (p2) => {
+          this.main.recLobeS = p2;
+        }),
+        recFlowS: defer(rpRecDesc(4, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, ARCH_MODE: 2 }, "fsPointRec+flowS"), false, (p2) => {
+          this.main.recFlowS = p2;
+        }),
+        recGranL: defer(rpRecDesc(5, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 0 }, "fsPointRec+granL"), false, (p2) => {
+          this.main.recGranL = p2;
+        }),
+        recLobeL: defer(rpRecDesc(6, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 1 }, "fsPointRec+lobeL"), false, (p2) => {
+          this.main.recLobeL = p2;
+        }),
+        recFlowL: defer(rpRecDesc(7, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 2 }, "fsPointRec+flowL"), false, (p2) => {
+          this.main.recFlowL = p2;
+        }),
+        recNeckGran: defer(rpRecDesc(8, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 0 }, "fsPointRec+neckGran"), false, (p2) => {
+          this.main.recNeckGran = p2;
+        }),
+        recNeckLobe: defer(rpRecDesc(9, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 1 }, "fsPointRec+neckLobe"), false, (p2) => {
+          this.main.recNeckLobe = p2;
+        }),
+        recNeckFlow: defer(rpRecDesc(10, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 0, ARCH_MODE: 2 }, "fsPointRec+neckFlow"), false, (p2) => {
+          this.main.recNeckFlow = p2;
+        }),
         line: rpLive(this.drawModule, "vsLine", "fsLine", "line-list", trail, false),
         bridge: defer(rpLiveDesc(this.drawModule, "vsBridge", "fsBridge", "triangle-strip", trail, false), false, (p2) => {
           this.main.bridge = p2;
@@ -24449,9 +24894,23 @@ ${m}`;
         if (this.main.point && !this.sceneBG[0].point) this.sceneBG.forEach((s, k2) => {
           s.point = mk.pointBG(views[k2], k2, this.main.point);
         });
-        if (this.main.pointBare && !this.sceneBG[0].pointBare) this.sceneBG.forEach((s, k2) => {
-          s.pointBare = mk.pointBG(views[k2], k2, this.main.pointBare);
-        });
+        if (this.recBG) {
+          for (const [k2, pl2] of [
+            ["big", this.main.recBig],
+            ["tiny", this.main.recTiny],
+            ["granS", this.main.recGranS],
+            ["lobeS", this.main.recLobeS],
+            ["flowS", this.main.recFlowS],
+            ["granL", this.main.recGranL],
+            ["lobeL", this.main.recLobeL],
+            ["flowL", this.main.recFlowL],
+            ["neckGran", this.main.recNeckGran],
+            ["neckLobe", this.main.recNeckLobe],
+            ["neckFlow", this.main.recNeckFlow]
+          ]) {
+            if (pl2 && !this.recBG[k2]) this.recBG[k2] = mk.recBG(pl2);
+          }
+        }
         if (this.main.bridge && !this.sceneBG[0].bridge) this.sceneBG.forEach((s, k2) => {
           s.bridge = mk.lineBG(this.main.bridge, views[k2], k2, true);
         });
@@ -24487,7 +24946,7 @@ ${m}`;
       this._finishHalf();
       const d = this.device;
       const b2 = this.b;
-      const names = ["parts", "sortedFull", "sortedLite", "aux", "intent", "bondsNow", "sense", "bondsIn", "touch", "sway", "stoneList", "ledger", "livingList", "quads", "small", "smallArgs", "lerpEnd", "subL"];
+      const names = ["parts", "sortedFull", "sortedLite", "aux", "intent", "bondsNow", "sense", "bondsIn", "touch", "sway", "stoneList", "ledger", "livingList", "quads", "small", "smallArgs", "pointRec", "prepArgs", "lerpEnd", "subL"];
       for (const k2 of names) {
         b2[k2]?.destroy();
         b2[k2] = null;
@@ -24518,7 +24977,10 @@ ${m}`;
       b2.stoneList = d.createBuffer({ size: n2 * 4, usage: U.STORAGE });
       b2.ledger = d.createBuffer({ size: (META_CLAIM + n2 + SPL_WORDS + HAND_WORDS + NOTE_WORDS + 2 * MAX_CELLS + 4 + 2 * TILES) * 4, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
       b2.livingList = d.createBuffer({ size: (n2 + 256) * 4, usage: U.STORAGE | U.COPY_DST });
-      b2.quads = d.createBuffer({ size: (QUAD_HEAD + 2 * n2) * 4, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
+      const recCap = Math.min(n2, POINT_REC_MAX);
+      b2.quads = d.createBuffer({ size: (QUAD_HEAD + n2 + 12 * recCap) * 4, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
+      b2.pointRec = d.createBuffer({ size: recCap * POINT_REC_BYTES, usage: U.STORAGE });
+      b2.prepArgs = d.createBuffer({ size: 32, usage: U.STORAGE | U.INDIRECT });
       b2.smallArgs = d.createBuffer({ size: 16, usage: U.STORAGE | U.INDIRECT | U.COPY_DST });
       b2.small = d.createBuffer({ size: n2 * 32, usage: U.STORAGE });
       const res = {
@@ -24707,7 +25169,49 @@ ${m}`;
         { binding: 6, resource: { buffer: view } },
         { binding: 7, resource: { buffer: b2.evPool } }
       ] });
-      this.sceneBG = [b2.view, b2.viewL, b2.viewS].map((view, k2) => ({ point: null, pointBare: null, calcify: calcifyBG(view, k2, this.main.calcify), pointLean: pointBG(view, k2, this.main.pointLean), pointPlain: pointBG(view, k2, this.main.pointPlain), line: lineBG(this.main.line, view, k2), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
+      const recBG = (pipe2) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: b2.view } },
+        { binding: 1, resource: { buffer: b2.parts } },
+        { binding: 2, resource: { buffer: b2.genomes } },
+        { binding: 16, resource: { buffer: b2.quads } },
+        { binding: 39, resource: { buffer: b2.pointRec } },
+        ...this._shapeEntries()
+      ] });
+      this.prepArgsBG = d.createBindGroup({ layout: this.cpPointPrepArgs.getBindGroupLayout(0), entries: [
+        { binding: 16, resource: { buffer: b2.quads } },
+        { binding: 40, resource: { buffer: b2.prepArgs } }
+      ] });
+      const shapeAtlasOnly = this._shapeEntries().filter((e) => e.binding < 29);
+      this.prepFullBG = d.createBindGroup({ layout: this.cpPointPrep.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: b2.view } },
+        { binding: 1, resource: { buffer: b2.parts } },
+        { binding: 2, resource: { buffer: b2.genomes } },
+        { binding: 3, resource: { buffer: b2.intent } },
+        { binding: 5, resource: { buffer: b2.focus } },
+        { binding: 6, resource: { buffer: b2.bondsIn } },
+        { binding: 8, resource: { buffer: b2.touch } },
+        { binding: 9, resource: { buffer: b2.sway } },
+        { binding: 11, resource: { buffer: b2.thermal } },
+        { binding: 15, resource: { buffer: b2.quads } },
+        { binding: 38, resource: { buffer: b2.pointRec } },
+        ...shapeAtlasOnly
+      ] });
+      this.prepBareBG = d.createBindGroup({ layout: this.cpPointPrepBare.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: b2.view } },
+        { binding: 1, resource: { buffer: b2.parts } },
+        { binding: 2, resource: { buffer: b2.genomes } },
+        { binding: 3, resource: { buffer: b2.intent } },
+        { binding: 5, resource: { buffer: b2.focus } },
+        { binding: 6, resource: { buffer: b2.bondsIn } },
+        { binding: 8, resource: { buffer: b2.touch } },
+        { binding: 9, resource: { buffer: b2.sway } },
+        { binding: 11, resource: { buffer: b2.thermal } },
+        { binding: 15, resource: { buffer: b2.quads } },
+        { binding: 38, resource: { buffer: b2.pointRec } },
+        ...shapeAtlasOnly
+      ] });
+      this.recBG = { big: null, tiny: recBG(this.main.recTiny), granS: null, lobeS: null, flowS: null, granL: null, lobeL: null, flowL: null, neckGran: null, neckLobe: null, neckFlow: null };
+      this.sceneBG = [b2.view, b2.viewL, b2.viewS].map((view, k2) => ({ point: null, calcify: calcifyBG(view, k2, this.main.calcify), pointLean: pointBG(view, k2, this.main.pointLean), line: lineBG(this.main.line, view, k2), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
       const bufs = (pipe2, list, more = []) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
       const studioBridgeBG = (pipe2) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [
         [0, b2.viewS],
@@ -24720,7 +25224,7 @@ ${m}`;
         [11, b2.thermal],
         [12, this.cull[2].segs]
       ].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
-      this._mk = { pointBG, calcifyBG, lineBG, bufs, studioBridgeBG };
+      this._mk = { pointBG, recBG, calcifyBG, lineBG, bufs, studioBridgeBG };
       this.tubeBG = this.studioBG = this.studioBridgeBG = null;
       this._rebindLate();
       const verr = await d.popErrorScope();
@@ -26733,7 +27237,7 @@ ${m}`;
       const wrap2 = (begin) => (desc = {}) => {
         if (names.length * 2 + 2 > CAP) return begin(desc);
         const k2 = names.push("clear") - 1;
-        const pass = begin({ ...desc, timestampWrites: { querySet: P3.qs, beginningOfPassWriteIndex: 2 * k2, endOfPassWriteIndex: 2 * k2 + 1 } });
+        const pass = begin({ label: `p${k2}`, ...desc, timestampWrites: { querySet: P3.qs, beginningOfPassWriteIndex: 2 * k2, endOfPassWriteIndex: 2 * k2 + 1 } });
         const set = pass.setPipeline.bind(pass), used = [];
         pass.setPipeline = (p2) => {
           if (!used.includes(p2.label)) {
@@ -26766,6 +27270,7 @@ ${m}`;
             st2.buf.unmap();
             st2.busy = false;
             if (generation !== this.worldGeneration) return;
+            this.lastPassNames = names2;
             const times = names2.map((name, k2) => [name, Number(t[2 * k2 + 1] - t[2 * k2]) / 1e6]);
             const ms = Number(t[n2 - 1] - t[0]) / 1e6;
             const simMs = times.reduce((a, [name, x2]) => a + (name === "step" ? x2 : 0), 0);
@@ -27158,17 +27663,45 @@ ${m}`;
           draw();
         }
         if (quads && v[22] < 0) {
-          pass.setPipeline(pl2.pointPlain);
-          pass.setBindGroup(0, bg.pointPlain);
+          const rbg = this.recBG;
+          pass.setPipeline(pl2.recBig);
+          pass.setBindGroup(0, rbg.big);
           pass.drawIndirect(quads, 16);
-          pass.setPipeline(pl2.pointBare);
-          pass.setBindGroup(0, bg.pointBare);
+          pass.setPipeline(pl2.recTiny);
+          pass.setBindGroup(0, rbg.tiny);
           pass.drawIndirect(quads, 32);
+          pass.setPipeline(pl2.recGranS);
+          pass.setBindGroup(0, rbg.granS);
+          pass.drawIndirect(quads, 48);
+          pass.setPipeline(pl2.recLobeS);
+          pass.setBindGroup(0, rbg.lobeS);
+          pass.drawIndirect(quads, 64);
+          pass.setPipeline(pl2.recFlowS);
+          pass.setBindGroup(0, rbg.flowS);
+          pass.drawIndirect(quads, 80);
+          pass.setPipeline(pl2.recGranL);
+          pass.setBindGroup(0, rbg.granL);
+          pass.drawIndirect(quads, 96);
+          pass.setPipeline(pl2.recLobeL);
+          pass.setBindGroup(0, rbg.lobeL);
+          pass.drawIndirect(quads, 112);
+          pass.setPipeline(pl2.recFlowL);
+          pass.setBindGroup(0, rbg.flowL);
+          pass.drawIndirect(quads, 128);
+          pass.setPipeline(pl2.recNeckGran);
+          pass.setBindGroup(0, rbg.neckGran);
+          pass.drawIndirect(quads, 144);
+          pass.setPipeline(pl2.recNeckLobe);
+          pass.setBindGroup(0, rbg.neckLobe);
+          pass.drawIndirect(quads, 160);
+          pass.setPipeline(pl2.recNeckFlow);
+          pass.setBindGroup(0, rbg.neckFlow);
+          pass.drawIndirect(quads, 176);
         }
         if (detail && bg.calcify) {
           pass.setPipeline(pl2.calcify);
           pass.setBindGroup(0, bg.calcify);
-          if (quads && v[22] < 0) pass.drawIndirect(quads, 48);
+          if (quads && v[22] < 0) pass.drawIndirect(quads, 192);
           else draw();
         }
         if (this._flagOn && detail && v[7] >= 7 && bg.flagellum) {
@@ -27404,7 +27937,8 @@ ${m}`;
       const lod = this.settings.lod, loupeLod = !!loupe && lod, specLod = !!specimen && (lod || !specimen.live);
       const ps = Math.max(1.1 * dpr, 0.085 * cam.ppu);
       const splat = !plain && this.settings.nodes && ps <= SPLAT_PX && this.count >= W4 * H4 / 4 ? SPLAT_PX : 0;
-      const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && !!this.sceneBG[0].pointBare;
+      const recReady = !!(this.recBG?.big && this.recBG?.tiny && this.recBG?.granS && this.recBG?.lobeS && this.recBG?.flowS && this.recBG?.granL && this.recBG?.lobeL && this.recBG?.flowL && this.recBG?.neckGran && this.recBG?.neckLobe && this.recBG?.neckFlow);
+      const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && recReady;
       const stale = this._stoneStale(cam, W4, H4, selId, realT);
       if (stale === 2) this._stonePart = 0;
       else if (stale === 1 && !this._stonePart) this._stonePart = 1;
@@ -27418,16 +27952,6 @@ ${m}`;
       }
       const crumble = lit.flatMap((c) => [this.simTime - c.drawn, this.simTime - c.lit]);
       this._writeView(this.b.view, this.viewData, cam, W4, H4, dpr, time, selId, lod, culled[0], listed ? -1 : splat, true, false, crumble, this.settings.trails);
-      if (listed) {
-        d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0]));
-        d.queue.writeBuffer(this.b.smallArgs, 0, new Uint32Array([4, 0, 0, 0]));
-        const pass2 = enc.beginComputePass({ timestampWrites: tsBegin() });
-        pass2.setPipeline(this.cpList);
-        pass2.setBindGroup(0, this.listBG);
-        if (culled[0]) pass2.dispatchWorkgroupsIndirect(this.cull[0].args, 48);
-        else pass2.dispatchWorkgroups(Math.ceil(this.count / 256));
-        pass2.end();
-      }
       if (splat) {
         d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0]));
         this._clear(enc, this.b.splat, 0, W4 * H4 * 20);
@@ -27609,6 +28133,82 @@ ${m}`;
         this._flagOn = false;
         this._evOn = false;
         this._fxWatch.fill(0);
+      }
+      if (listed) {
+        d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]));
+        d.queue.writeBuffer(this.b.smallArgs, 0, new Uint32Array([4, 0, 0, 0]));
+        const pass2 = enc.beginComputePass({ timestampWrites: tsBegin() });
+        pass2.setPipeline(this.cpList);
+        pass2.setBindGroup(0, this.listBG);
+        if (culled[0]) pass2.dispatchWorkgroupsIndirect(this.cull[0].args, 48);
+        else pass2.dispatchWorkgroups(Math.ceil(this.count / 256));
+        pass2.setPipeline(this.cpPointPrepArgs);
+        pass2.setBindGroup(0, this.prepArgsBG);
+        pass2.dispatchWorkgroups(1);
+        pass2.setPipeline(this.cpPointPrep);
+        pass2.setBindGroup(0, this.prepFullBG);
+        pass2.dispatchWorkgroupsIndirect(this.b.prepArgs, 0);
+        pass2.setPipeline(this.cpPointPrepBare);
+        pass2.setBindGroup(0, this.prepBareBG);
+        pass2.dispatchWorkgroupsIndirect(this.b.prepArgs, 16);
+        pass2.end();
       }
       this._jellyField(enc, 0, this.viewData);
       {
@@ -50164,10 +50764,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "954bfb62f669893e") return;
+      if (localStorage.getItem(key) === "316fcdb3a8a72970") return;
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "954bfb62f669893e");
+          localStorage.setItem(key, "316fcdb3a8a72970");
         } catch {
         }
       }).catch(() => {
