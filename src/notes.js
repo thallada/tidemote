@@ -681,7 +681,7 @@ export class Notes {
             if (sp2 > 0.01 && gl > 0.02 && L[k] < bright) { moving++; if ((v.vx[i] * gxl + v.vy[i] * gyl) / (sp2 * gl) > 0.5) toward++; }
           }
           const share = prod ? prodIn / prod : 0, areaShare = sqs.length / inSq.length;
-          if (prod >= 20 && (share >= areaShare * 1.5 || (moving >= 10 && toward >= 0.5 * moving))) out.push({ type: 'light', key: 'light', prio: 0.5,
+          if (prod >= 20 && (share >= areaShare * 1.5 || (moving >= 10 && toward >= 0.5 * moving))) out.push({ type: 'light', key: 'light', lock: true, prio: 0.5,
             strength: share / Math.max(areaShare, 0.05), light: Array.from(L), level: bright, hi, mean, share, areaShare, seeking: moving >= 10 ? toward / moving : 0,
             producers: Math.round(prod * S.scale), grid: [...v.grid] });
         }
@@ -709,14 +709,25 @@ export class Notes {
           kills++;
           if (rocky(k)) killsIn++;
         }
-        if (preyIn >= 8 && dens >= 1.5 && (hunters >= 3 || kills >= 3)) out.push({ type: 'shelter', key: 'shelter', prio: 0.55, strength: dens,
+        if (preyIn >= 8 && dens >= 1.5 && (hunters >= 3 || kills >= 3)) out.push({ type: 'shelter', key: 'shelter', lock: true, prio: 0.55, strength: dens,
           stone: Array.from(v.stone), grid: [...v.grid], cells: Math.round(preyIn * S.scale), dens, hunters: Math.round(hunters * S.scale), kills, killsIn,
           killShare: kills ? killsIn / kills : 0, areaShare: stoneSq / inSq.length });
       }
+      // (the stretches of water below are told as first found, lock: a shape of the view's counts by square, or of a
+      // species' cells as the view pans over more of them, found afresh at each look jumped and wandered with the
+      // sample; kept as found, a shape about cells rides with those same cells, and one of the water's squares holds
+      // still in the world)
+      // a species' cells in view, by id (3,000 at most: those whose ids hash under the share that fits, so the same
+      // cells from look to look), for its shape to ride with
+      const idsOf = (k) => {
+        const rows = S.by.get(k)?.rows || [], keep = Math.min(1, 3000 / Math.max(1, rows.length)), ids = [];
+        for (const i of rows) if (sqOf[i] >= 0 && (keep >= 1 || (Math.imul(v.id[i], 2654435761) >>> 0) / 4294967296 < keep)) ids.push(v.id[i]);
+        return ids;
+      };
       // Who holds the view: a species with a quarter or more of the living, its range; two such, where they meet.
       const top = [...S.by.values()].filter((x) => name(x.kind)).sort((a, b) => b.n - a.n);
       if (top[0] && top[0].n >= 0.25 * S.living) out.push({ type: 'range', key: `range:${top[0].kind}`, prio: 0.42, strength: top[0].n / S.living * 10, kind: top[0].kind,
-        share: top[0].n / S.living, cells: Math.round(top[0].n * S.scale), grid: [...v.grid] });
+        share: top[0].n / S.living, cells: Math.round(top[0].n * S.scale), grid: [...v.grid], ids: idsOf(top[0].kind), lock: true });
       if (top[1] && top[0].n >= 0.15 * S.living && top[1].n >= 0.15 * S.living) {
         const range = (k) => { const f = new Float32Array(G); for (const i of S.by.get(k).rows) if (sqOf[i] >= 0) f[sqOf[i]]++; return f; };
         const fa = range(top[0].kind), fb = range(top[1].kind);
@@ -734,7 +745,7 @@ export class Notes {
         let na = 0, nb = 0, both = 0;
         for (const k of inSq) { const a = fa[k] >= la, b = fb[k] >= lb; na += a; nb += b; both += a && b; }
         if (edges >= 3 && both <= this.T.meet * Math.min(na, nb)) out.push({ type: 'front', key: `front:${top[0].kind}:${top[1].kind}`, prio: 0.48, strength: edges, kind: top[0].kind, akind: top[1].kind,
-          a: { kind: top[0].kind, share: top[0].n / S.living }, b: { kind: top[1].kind, share: top[1].n / S.living }, edges, grid: [...v.grid] });
+          a: { kind: top[0].kind, share: top[0].n / S.living, ids: idsOf(top[0].kind) }, b: { kind: top[1].kind, share: top[1].n / S.living, ids: idsOf(top[1].kind) }, edges, grid: [...v.grid], lock: true });
       }
       // Barren water: a good share of the view with no life, and what it lacks.
       // (a square nearly empty for the view: a tenth of its mean or less, the view's cells being a sample when it is wide)
@@ -745,7 +756,7 @@ export class Notes {
         const lightE = ctx.light ? avg(empty, (k) => ctx.light(...sqMid(k))) : 0, lightF = ctx.light ? avg(full, (k) => ctx.light(...sqMid(k))) : 0;
         const tE = avg(empty, (k) => v.temps[k]), tF = avg(full, (k) => v.temps[k]), iceE = avg(empty, (k) => v.ice[k]), stoneE = avg(empty, (k) => v.stone[k]);
         const why = iceE > 0.4 ? 'ice' : stoneE >= 6 ? 'stone' : lightE < 0.8 * lightF ? 'dark' : tE < tF - 3 ? 'cold' : tE > tF + 3 ? 'warm' : 'unsettled';
-        out.push({ type: 'barren', key: 'barren', prio: 0.36, strength: empty.length / inSq.length * 10, share: empty.length / inSq.length, why,
+        out.push({ type: 'barren', key: 'barren', lock: true, prio: 0.36, strength: empty.length / inSq.length * 10, share: empty.length / inSq.length, why,
           field: Array.from(sqN), level: Math.max(0.5, 1.5 * few), grid: [...v.grid], lightE, lightF, tE, tF });
       }
       // A killing ground: where most died here lately, and of what.
@@ -764,7 +775,7 @@ export class Notes {
       for (const k of inSq) peak = Math.max(peak, dead[k]);
       // (most of them in a fifth of the view or less)
       const hot = inSq.filter((k) => dead[k] >= 0.35 * peak), inHot = hot.reduce((a, k) => a + dead[k], 0);
-      if (nd >= 30 && hot.length <= 0.2 * inSq.length && inHot >= 0.5 * nd) out.push({ type: 'deaths', key: 'deaths', prio: 0.46, strength: inHot / 10,
+      if (nd >= 30 && hot.length <= 0.2 * inSq.length && inHot >= 0.5 * nd) out.push({ type: 'deaths', key: 'deaths', lock: true, prio: 0.46, strength: inHot / 10,
         field: Array.from(dead), level: 0.35 * peak, grid: [...v.grid], died: Math.round(inHot), all: nd, causes });
 
       // the cells of some squares, as a shape about them is drawn (riding with the cells, as a community's is, rather
@@ -834,7 +845,7 @@ export class Notes {
         for (const k of inSq) { const f = flow(...sqMid(k)); fx += f[0] / inSq.length; fy += f[1] / inSq.length; }
         const fs = Math.hypot(fx, fy), with_ = fs < 0.02 ? 0 : (Math.cos(mv.heading) * fx + Math.sin(mv.heading) * fy) / fs;
         out.push({ type: 'migrate', key: `migrate:${mv.kind}`, prio: 0.52, strength: mv.align * 10, kind: mv.kind, speed: mv.speed, align: mv.align,
-          heading: mv.heading, cells: Math.round(mv.m * S.scale), share: mv.m / S.living, flow: with_ > 0.4 ? 'with' : with_ < -0.4 ? 'against' : fs < 0.02 ? 'still' : 'across', grid: [...v.grid] });
+          heading: mv.heading, cells: Math.round(mv.m * S.scale), share: mv.m / S.living, flow: with_ > 0.4 ? 'with' : with_ < -0.4 ? 'against' : fs < 0.02 ? 'still' : 'across', grid: [...v.grid], ids: idsOf(mv.kind), lock: true });
       }
       // The hunters' ground: where the predators in view gather, thicker among the rest than anywhere else.
       const hf = new Float32Array(G), hk = new Map();

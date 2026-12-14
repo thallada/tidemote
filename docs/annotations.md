@@ -89,6 +89,14 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | hunters | the hunters' ground: 15+ predators in view, half of them in a quarter of the view or less, 1.4× as thick among the rest there as across the view | an outline about the predators found gathered there, riding with them, told as found, dashed in hot; the share of the predators, how much thicker, kills there in 30 s, the commonest hunter |
 
 
+Every stretch of the view (the light, shelter, a range, a front, barren water, a killing ground, the richest water, a
+species on the move, the hunters' ground) is told as first found, as a community is (`lock`): its figures, and the
+cells or squares its shape is drawn from, kept for as long as it is told. A shape of a sampled view's counts by square,
+or of a species' cells as the view pans over more of them, found afresh at each look, jumped and wandered with the
+sample; kept, a shape about cells rides with those same cells (a range or a front: up to 3,000 of each species' cells
+in view, by id hash) and one of the water's squares holds still in the world. The water's own physical fields (its
+warmth, ice, duckweed's shade) are smooth enough to follow live.
+
 By zoom: from 50 CSS px a world unit, cells are pointed at one by one; below 18 the view is wide and tells only the
 whole view's stories (heat, as one story for the water; cold, drying, current, community, light, range, front, barren,
 killing grounds, the richest water, a species on the move, the hunters' ground), drawn on the grid's squares, with only those events written to the ring (its

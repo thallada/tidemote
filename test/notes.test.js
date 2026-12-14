@@ -692,3 +692,19 @@ test('zoomed out past the world\'s size, a label keeps to the repeat of its cell
   assert.ok(worstReach < 300, `the label lay ${worstReach.toFixed(0)} px from the nearest repeat of its cell`);
   assert.ok(worstStep < 40, `the label moved ${worstStep.toFixed(0)} px in a frame`);
 });
+
+test('a stretch of the view is told as first found: the view panning over more of a species does not change its range\'s cells', () => {
+  const N = notesX(), P0 = FIRST_LIFE + 16;
+  // one species holding the left half of the view, the rest spread thin
+  const cells = spread(6, (i, j, q) => FIRST_LIFE + 10 + (i < 8 && q < 4 ? 6 : 7 + (q % 3)));
+  N.ingest(scan(cells)); N.ingest(scan(cells, { simTime: 10.2 }));
+  N.update(ctx(100, { ppu: 10 }));
+  const on = N.update(ctx(100 + TUNE.hold, { ppu: 10 })), n = on.find((x) => x.type === 'range');
+  assert.ok(n && n.data.lock && n.data.kind === P0);
+  const ids = n.data.ids;
+  // more of it comes into view (the right half too): the note keeps the cells it was found with
+  const more = spread(6, (i, j, q) => FIRST_LIFE + 10 + (q < 4 ? 6 : 7 + (q % 3)));
+  N.ingest(scan(more, { simTime: 11 }));
+  N.update(ctx(101, { ppu: 10 })); N.update(ctx(101.5, { ppu: 10 }));
+  assert.equal(n.data.ids, ids);
+});
