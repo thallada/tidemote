@@ -55,7 +55,7 @@ const GRAZE_REACH = 2.5;
 // how steadily (seconds, but for the placement's score and px)
 // how a stretch of the world (an area: a killing ground, a range, the water too warm...) comes in and goes:
 // 'sonar', 'scan', 'trace' (reveal in createNoteView), or 'fade'; over `dur` seconds in (and the note's exit out)
-export const REVEAL = { mode: 'sonar', dur: 1.1 };
+export const REVEAL = { mode: 'sonar', dur: 1.5 };
 
 const STEADY = {
   settle: 0.12,    // a cell's mark eases out a new sample's correction
@@ -80,6 +80,11 @@ export function createNoteView(g) {
   // (the note whose marks are drawing: how far it has gone out, 0..1, as it ends, and its anchor, where a shape's reveal
   // begins)
   let exitU = 0, revealFrom = null;
+  // (an area comes in from when it is first drawn, not from its note's birth: its shape may wait on its cells' rows, or
+  // its label on room, for longer than the reveal takes. Kept by note and by the order of its areas: revKey, revIdx;
+  // revBase its note's age, so an area drawn late by design (t less than that) comes in that much after)
+  let revKey = null, revIdx = 0, revBase = 0;
+  const revSeen = new Map();
   // the labels' boxes last frame (a link's verb gives way to a label already there)
   let lastLabels = [], nextLabels = [];
   // (widths measured before the page's face arrived are the fallback's: measured again once it has)
@@ -933,8 +938,14 @@ export function createNoteView(g) {
   }
   // the loops drawn: hatched (fixed to the world), filled, outlined solid, dotted or dashed; fading in
   function blob(loops, tone, t, F, o = {}) {
+    const rk = revKey != null ? revKey * 64 + revIdx++ : null;
     if (!loops.length) return null;
     const P = g.newPath(), a0 = g.globalAlpha, rv = REVEAL.mode;
+    if (rk != null) {
+      let s0 = revSeen.get(rk);
+      if (s0 == null && a0 > 0.01 && (o.vis ?? 1) > 0.01) revSeen.set(rk, (s0 = F.now));
+      t = s0 == null ? 0 : F.now - s0 - (revBase - t);
+    }
     // (going out, it is drawn whole-strength as it withdraws, rather than fading with the rest of its note's marks, and
     // fades only at the last)
     const a = rv !== 'fade' && exitU > 0 ? (a0 / Math.max(0.05, 1 - exitU)) * Math.min(1, 4 * (1 - exitU)) : a0;
@@ -2125,7 +2136,7 @@ export function createNoteView(g) {
     g.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
     for (const b of panels) { g.moveTo(b.l, b.t); g.lineTo(b.l, b.b); g.lineTo(b.r, b.b); g.lineTo(b.r, b.t); g.closePath(); }
     g.clip('evenodd');
-    const allPts = [];
+    const allPts = [], revLive = new Set();
     for (const { n, P, keep, frozen } of plans) {
       if (frozen) continue;
       const t = F.now - n.born, out = keep * (n.exitAt != null ? clamp(1 - (F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 1);
@@ -2135,12 +2146,15 @@ export function createNoteView(g) {
       owner = `n${n.id}`;
       exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0;
       revealFrom = P.anchor;
+      revKey = n.id; revIdx = 0; revBase = t; revLive.add(n.id);
       if (A && P.anchor) A.point('anchor', n.id, P.anchor[0], P.anchor[1]);
       if (shown > 0.01) for (const d of P.draws) d(t);
       g.globalAlpha = 1;
       for (const p of P.pts.slice(0, 120)) allPts.push(p);
       for (const b of P.boxes) taken.push(b);
     }
+    revKey = null;
+    if (revSeen.size > 64) for (const k2 of revSeen.keys()) if (!revLive.has(Math.floor(k2 / 64))) revSeen.delete(k2);
     g.restore();
     g.restore();
     // the same marks again within the loupe, magnified as it magnifies the world (the audit counts them once)
@@ -2159,9 +2173,10 @@ export function createNoteView(g) {
           g.globalAlpha = out * shown;
           exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0;
           revealFrom = P.anchor;
+          revKey = n.id; revIdx = 0; revBase = F.now - n.born;
           for (const d of P.draws) d(F.now - n.born);
         }
-      } finally { LM = null; A = a0; F.toScreen = toScreen; g.globalAlpha = 1; g.restore(); }
+      } finally { revKey = null; LM = null; A = a0; F.toScreen = toScreen; g.globalAlpha = 1; g.restore(); }
     }
     const T2 = performance.now();
     // the frame's devices: its corners, its mode, the species in view, the water's gauge, the key
