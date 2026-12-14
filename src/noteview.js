@@ -56,6 +56,8 @@ const GRAZE_REACH = 2.5;
 // how a stretch of the world (an area: a killing ground, a range, the water too warm...) comes in and goes:
 // 'sonar', 'scan', 'trace' (reveal in createNoteView), or 'fade'; over `dur` seconds in (and the note's exit out)
 export const REVEAL = { mode: 'sonar', dur: 1.5 };
+// (sonar: a ring for each patch of an area, patches SONAR_GAP px apart or more, at most SONAR_MAX rings an area)
+const SONAR_GAP = 40, SONAR_MAX = 4;
 
 const STEADY = {
   settle: 0.12,    // a cell's mark eases out a new sample's correction
@@ -987,18 +989,18 @@ export function createNoteView(g) {
       n += drawn;
     }
     // the shape itself: filled, hatched, outlined (fa: how much of its fill and hatching shows)
-    const paint = (fa = 1) => {
-      if (o.fill && fa > 0) { g.globalAlpha = a * fIn * fa * o.fill[1]; g.fillStyle = o.fill[0]; g.fill(P, 'evenodd'); }
+    const paint = (fa = 1, Q = P) => {
+      if (o.fill && fa > 0) { g.globalAlpha = a * fIn * fa * o.fill[1]; g.fillStyle = o.fill[0]; g.fill(Q, 'evenodd'); }
       if (o.hatch && fa > 0) {
         const h0 = F.toScreen([0, 0]);
-        g.globalAlpha = a * fIn * fa * (o.hatchA ?? 0.7); g.fillStyle = hatchAt(tone, h0[0], h0[1]); g.fill(P, 'evenodd');
+        g.globalAlpha = a * fIn * fa * (o.hatchA ?? 0.7); g.fillStyle = hatchAt(tone, h0[0], h0[1]); g.fill(Q, 'evenodd');
       }
-      g.globalAlpha = a * fIn;
+      g.globalAlpha = a * fIn * fa;
       g.lineJoin = 'round';
-      g.lineWidth = 3; g.strokeStyle = HALO; g.stroke(P);
+      g.lineWidth = 3; g.strokeStyle = HALO; g.stroke(Q);
       g.lineWidth = o.width || 1.2; g.strokeStyle = o.col || rgba(tone, 0.9);
       if (o.dash) g.setLineDash(o.dash);
-      g.stroke(P);
+      g.stroke(Q);
       g.setLineDash([]);
     };
     if (!moving || !shown.length) paint();
@@ -1008,6 +1010,32 @@ export function createNoteView(g) {
     if (A && top) A.point('zone', owner, top[0], top[1]);
     return top;
   }
+  // A shape's loops (on screen) as patches: loops whose boxes lie within SONAR_GAP px of one another together (a hole
+  // with the loop around it), each with its box; past SONAR_MAX patches, the smallest are put together as one quiet
+  // patch, which comes up without a ring of its own (never a ring stretched between specks across the view)
+  function patches(loops) {
+    const box = (L) => { const b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }; for (const [x, y] of L) { b.l = Math.min(b.l, x); b.r = Math.max(b.r, x); b.t = Math.min(b.t, y); b.b = Math.max(b.b, y); } return b; };
+    const join = (a, b) => ({ l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) });
+    const near = (a, b) => a.l - SONAR_GAP <= b.r && b.l - SONAR_GAP <= a.r && a.t - SONAR_GAP <= b.b && b.t - SONAR_GAP <= a.b;
+    let ps = loops.map((L) => ({ bb: box(L), loops: [L] }));
+    // (joined until nothing more joins: a join can bring a patch near another)
+    for (let again = true; again;) {
+      again = false;
+      for (let i = 0; i < ps.length; i++) for (let j = ps.length - 1; j > i; j--) {
+        if (!near(ps[i].bb, ps[j].bb)) continue;
+        ps[i] = { bb: join(ps[i].bb, ps[j].bb), loops: ps[i].loops.concat(ps[j].loops) };
+        ps.splice(j, 1); again = true;
+      }
+    }
+    if (ps.length > SONAR_MAX) {
+      const size = (p) => (p.bb.r - p.bb.l) * (p.bb.b - p.bb.t);
+      ps.sort((a, b) => size(b) - size(a));
+      const rest = { bb: null, loops: [], quiet: true };
+      for (const p of ps.slice(SONAR_MAX)) { rest.loops.push(...p.loops); rest.bb = rest.bb ? join(rest.bb, p.bb) : p.bb; }
+      ps = [...ps.slice(0, SONAR_MAX), rest];
+    }
+    return ps;
+  }
   // A shape coming in (or going, its note ending) by REVEAL.mode, e its eased progress (0..1):
   // - sonar: a ring sweeps out from the note's anchor, the shape inside it shown, ticked at its quarters;
   // - scan: a scanline runs down the shape from its top, the shape above it shown, ticked at both ends;
@@ -1016,19 +1044,28 @@ export function createNoteView(g) {
   function reveal(mode, loops, bb, e, u, tone, alpha, paint, o) {
     const line = (x0, y0, x1, y1, w, al) => { g.globalAlpha = al; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
     if (mode === 'sonar') {
-      const from = revealFrom ? (LM ? mp(revealFrom) : revealFrom) : [(bb.l + bb.r) / 2, (bb.t + bb.b) / 2];
-      let far = 1;
-      for (const L of loops) for (const p of L) far = Math.max(far, Math.hypot(p[0] - from[0], p[1] - from[1]));
-      const R = Math.max(0.5, (far + 6) * e);
-      g.save(); g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.clip(); paint(); g.restore();
-      // (the ring at its front, and a fainter one behind it, fading as it reaches the shape's farthest point)
-      const fade = alpha * Math.min(1, 4 * (1 - e)) * 0.9;
-      g.strokeStyle = HALO; g.lineWidth = 3; g.globalAlpha = fade; g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.stroke();
-      g.strokeStyle = rgba(tone, 0.95); g.lineWidth = 1.2; g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.stroke();
-      g.setLineDash([2, 4]); g.globalAlpha = fade * 0.5; g.beginPath(); g.arc(from[0], from[1], R * 0.82, 0, TAU); g.stroke(); g.setLineDash([]);
-      for (let q = 0; q < 4; q++) {
-        const an = q * Math.PI / 2 + e * 0.6, c = Math.cos(an), s2 = Math.sin(an);
-        line(from[0] + c * (R - 5), from[1] + s2 * (R - 5), from[0] + c * (R + 7), from[1] + s2 * (R + 7), 1.4, fade);
+      // a ring for each patch of the shape (its loops near one another, a hole with the loop it is in), from the note's
+      // anchor where that lies in the patch, else from the patch's middle: never one ring across the whole view for
+      // patches strewn over it. At most SONAR_MAX rings; the smallest patches past that come up quietly (patches)
+      for (const c of patches(loops)) {
+        const Q = g.newPath();
+        for (const L of c.loops) { Q.moveTo(L[0][0], L[0][1]); for (let i = 1; i < L.length; i++) Q.lineTo(L[i][0], L[i][1]); Q.closePath(); }
+        if (c.quiet) { paint(e, Q); continue; }
+        const b = c.bb, an = revealFrom ? (LM ? mp(revealFrom) : revealFrom) : null;
+        const from = an && an[0] >= b.l && an[0] <= b.r && an[1] >= b.t && an[1] <= b.b ? an : [(b.l + b.r) / 2, (b.t + b.b) / 2];
+        let far = 1;
+        for (const L of c.loops) for (const p of L) far = Math.max(far, Math.hypot(p[0] - from[0], p[1] - from[1]));
+        const R = Math.max(0.5, (far + 6) * e);
+        g.save(); g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.clip(); paint(1, Q); g.restore();
+        // (the ring at its front, and a fainter one behind it, fading as it reaches the patch's farthest point)
+        const fade = alpha * Math.min(1, 4 * (1 - e)) * 0.9;
+        g.strokeStyle = HALO; g.lineWidth = 3; g.globalAlpha = fade; g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.stroke();
+        g.strokeStyle = rgba(tone, 0.95); g.lineWidth = 1.2; g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.stroke();
+        g.setLineDash([2, 4]); g.globalAlpha = fade * 0.5; g.beginPath(); g.arc(from[0], from[1], R * 0.82, 0, TAU); g.stroke(); g.setLineDash([]);
+        for (let q = 0; q < 4; q++) {
+          const an2 = q * Math.PI / 2 + e * 0.6, co = Math.cos(an2), s2 = Math.sin(an2);
+          line(from[0] + co * (R - 5), from[1] + s2 * (R - 5), from[0] + co * (R + 7), from[1] + s2 * (R + 7), 1.4, fade);
+        }
       }
     } else if (mode === 'scan') {
       const y = bb.t - 4 + (bb.b - bb.t + 8) * e, l = bb.l - 14, r = bb.r + 14;
