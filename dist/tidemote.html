@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+e0ae5a3d1347", environment: "production", line: 2188, debugId: "4b3af516-41aa-4abe-b770-71c72da17933" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+63264eb585a6", environment: "production", line: 2188, debugId: "265b3b9c-6e9c-4eb9-86eb-ef1bb38633db" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -38137,6 +38137,31 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           all: nd,
           causes
         });
+        const cellsIn = (sqs, ok) => {
+          const set = new Set(sqs), rows = [];
+          let mx = 0, my = 0;
+          for (let i = 0; i < v.n; i++) if (sqOf[i] >= 0 && set.has(sqOf[i]) && ok(i)) {
+            rows.push(i);
+            mx += v.x[i] - Ww * Math.round((v.x[i] - v.x[rows[0]]) / Ww);
+            my += v.y[i] - Hw * Math.round((v.y[i] - v.y[rows[0]]) / Hw);
+          }
+          if (!rows.length) return null;
+          mx /= rows.length;
+          my /= rows.length;
+          let anchor = -1, nd2 = Infinity;
+          for (const i of rows) {
+            if (v.cause[i] === CYST || !ctx.inner(v.x[i], v.y[i])) continue;
+            let dx = v.x[i] - mx, dy = v.y[i] - my;
+            dx -= Ww * Math.round(dx / Ww);
+            dy -= Hw * Math.round(dy / Hw);
+            const dd = Math.hypot(dx, dy);
+            if (dd < nd2) {
+              nd2 = dd;
+              anchor = i;
+            }
+          }
+          return anchor < 0 ? null : { ids: rows.map((i) => v.id[i]), anchor: v.id[anchor] };
+        };
         const rich = new Float32Array(G2), kindsAt = /* @__PURE__ */ new Map(), occ = [];
         for (let i = 0; i < v.n; i++) {
           const k2 = sqOf[i];
@@ -38156,8 +38181,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if (most >= 5 && most >= 1.6 * Math.max(med, 1) && sqs.length <= 0.2 * inSq.length) {
             const there = /* @__PURE__ */ new Map();
             for (const k2 of sqs) for (const [kind, c] of kindsAt.get(k2)) there.set(kind, (there.get(kind) || 0) + c);
-            const kinds = [...there].sort((a, b2) => b2[1] - a[1]).slice(0, 3).map(([kind]) => kind);
-            out.push({
+            const kinds = [...there].sort((a, b2) => b2[1] - a[1]).slice(0, 3).map(([kind]) => kind), at2 = cellsIn(sqs, (i) => !!name(v.kind[i]));
+            if (at2) out.push({
               type: "rich",
               key: "rich",
               prio: 0.5,
@@ -38166,9 +38191,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
               typical: med,
               all: [...S2.by.keys()].filter((k2) => name(k2)).length,
               kinds,
-              field: Array.from(rich),
-              level,
-              grid: [...v.grid]
+              grid: [...v.grid],
+              ids: at2.ids,
+              anchor: at2.anchor,
+              track: [at2.anchor],
+              lock: true
             });
           }
         }
@@ -38235,8 +38262,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
               if (e.t < t - W4) break;
               if ((e.ev === "kill" || e.ev === "grazed") && sqSet.has(squareOf(v, e.x, e.y, [Ww, Hw]))) kills++;
             }
-            const top2 = [...hk].sort((a, b2) => b2[1] - a[1])[0];
-            out.push({
+            const top2 = [...hk].sort((a, b2) => b2[1] - a[1])[0], at2 = cellsIn(sqs, (i) => v.cause[i] !== CYST && this.sp(v.kind[i])?.guild === "predator");
+            if (at2) out.push({
               type: "hunters",
               key: "hunters",
               prio: 0.5,
@@ -38248,9 +38275,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
               hunters: Math.round(hn2 * S2.scale),
               akind: top2[0],
               species: hk.size,
-              field: Array.from(hf),
-              level,
-              grid: [...v.grid]
+              grid: [...v.grid],
+              ids: at2.ids,
+              anchor: at2.anchor,
+              track: [at2.anchor],
+              lock: true
             });
           }
         }
@@ -39313,6 +39342,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   var clamp9 = (v, a, b2) => Math.max(a, Math.min(b2, v));
   var ease3 = (u) => 1 - (1 - clamp9(u, 0, 1)) ** 3;
   var NONE4 = 4294967295;
+  var wrapD2 = (d, W4) => d - W4 * Math.round(d / W4);
   var hashU2 = (id) => (Math.imul(id, 2654435761) >>> 0) / 4294967296;
   var RIDE_CAP = 1500;
   var CROWD_CELLS = 3e4;
@@ -40517,11 +40547,13 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         }
       }, rgba2(tone, 0.95), 1.4);
     }
-    function trail(ws2, tone, F2) {
+    function trail(ws2, tone, F2, end = null) {
       if (ws2.length < 2) return;
-      const a = g2.globalAlpha;
+      const a = g2.globalAlpha, [W4, H4] = F2.world, un2 = new Array(ws2.length), l = ws2[ws2.length - 1];
+      un2[ws2.length - 1] = end ? [end[0] + wrapD2(l[0] - end[0], W4), end[1] + wrapD2(l[1] - end[1], H4)] : l;
+      for (let i = ws2.length - 2; i >= 0; i--) un2[i] = [un2[i + 1][0] + wrapD2(ws2[i][0] - ws2[i + 1][0], W4), un2[i + 1][1] + wrapD2(ws2[i][1] - ws2[i + 1][1], H4)];
       for (let i = 1; i < ws2.length; i++) {
-        const p2 = F2.toScreen(ws2[i - 1]), q2 = F2.toScreen(ws2[i]);
+        const p2 = F2.toScreen(un2[i - 1]), q2 = F2.toScreen(un2[i]);
         g2.globalAlpha = a * (0.15 + 0.7 * (i / ws2.length));
         g2.setLineDash([2, 4]);
         g2.lineWidth = 1.2;
@@ -40908,7 +40940,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             tl2.at = F2.now;
             if (tl2.length > 16) tl2.shift();
           }
-          P3.draws.push(() => trail(tl2, HOT, F2));
+          P3.draws.push(() => trail(tl2, HOT, F2, w2));
           P3.draws.push((t) => arrow(mid[0], mid[1], d.heading, clamp9(d.lengths * 30, 36, 90), HOT, t - 0.3));
         }
         P3.draws.push((t) => census(pts, "plus", tone, t, an2, clamp9(F2.radius(d.kind) * 0.18, 3, 6)));
@@ -41040,7 +41072,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           tl2.at = F2.now;
           if (tl2.length > 20) tl2.shift();
         }
-        P3.draws.push(() => trail(tl2, HOT, F2));
+        P3.draws.push(() => trail(tl2, HOT, F2, w2));
         P3.draws.push((t) => lock(a[0], a[1], r, HOT, t));
         P3.draws.push((t) => arrow(a[0], a[1], d.heading, clamp9(r * 3, 30, 70), HOT, t - 0.3));
         lockBox(a, r);
@@ -41190,10 +41222,19 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.label = { tone: HOT, tag: tr("notes.deaths.tag", "KILLING GROUND"), num: String(d.died), main: tr("notes.deaths.main", "DIED HERE IN 30 S"), data: [top, tr("notes.deaths.share", "{pct} OF ALL THE DEATHS IN VIEW", { pct: pctUp(d.died / d.all) })] };
         P3.keys.push({ glyph: "square", text: tr("notes.key.most-died", "WHERE MOST DIED"), tone: HOT });
       } else if (d.type === "rich") {
-        const loops = gridLoops(S2.rich ||= {}, d.field, d.grid, d.level, M2.view.sqIn, true);
-        if (!loops.length) return null;
-        P3.draws.push((t) => blob(loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06] }));
-        P3.anchor = onLoops(loops, topOf);
+        const rows = viewRows("r", d.ids, (v) => {
+          const rows2 = [];
+          for (const id of d.ids) {
+            const i = v.at.get(id);
+            if (i !== void 0) rows2.push(i);
+          }
+          return rows2;
+        });
+        const sh = ride(S2.ride ||= {}, rows, d.kinds[0] ?? -2, d.grid[2] * 0.7, 0.2);
+        if (sh) P3.draws.push((t) => blob(sh.loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06], at: sh.at }));
+        const an2 = hang(0, [], -2, d.anchor);
+        if (!an2) return null;
+        P3.anchor = an2;
         const most = d.kinds.map((k2) => short(sp(k2)?.name)).filter(Boolean).join(" · ");
         P3.label = {
           tone: CYAN2,
@@ -41228,11 +41269,20 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         };
         P3.keys.push({ glyph: "ring", text: tr("notes.key.range", "RANGE OF {name}", { name: nm(d.kind) }), tone: INK4 });
       } else if (d.type === "hunters") {
-        const loops = gridLoops(S2.hunt ||= {}, d.field, d.grid, d.level, M2.view.sqIn, true);
-        if (!loops.length) return null;
+        const rows = viewRows("h", d.ids, (v) => {
+          const rows2 = [];
+          for (const id of d.ids) {
+            const i = v.at.get(id);
+            if (i !== void 0) rows2.push(i);
+          }
+          return rows2;
+        });
+        const sh = ride(S2.ride ||= {}, rows, d.akind ?? -2, d.grid[2] * 0.7, 0.2);
         P3.tone = HOT;
-        P3.draws.push((t) => blob(loops, HOT, t, F2, { dash: [7, 3], width: 1.4 }));
-        P3.anchor = onLoops(loops, topOf);
+        if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { dash: [7, 3], width: 1.4, at: sh.at }));
+        const an2 = hang(0, [], d.akind ?? -2, d.anchor);
+        if (!an2) return null;
+        P3.anchor = an2;
         P3.label = {
           tone: HOT,
           tag: tr("notes.hunters.tag", "HUNTING GROUND"),
@@ -41733,13 +41783,25 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           let an2 = part.anchor;
           let st2 = lay.get(id);
           if (!st2) lay.set(id, st2 = { pick: null, lookAt: -1e9 });
-          const wa2 = frozen && st2.w ? st2.w : F2.toWorld(an2);
+          const shows2 = (p2) => p2[0] > F2.open.l + 12 && p2[0] < F2.open.r - 12 && p2[1] > F2.open.t + 12 && p2[1] < F2.open.b - 12;
+          if (an2 && st2.fix) {
+            const WX = F2.world[0] * F2.ppu, WY = F2.world[1] * F2.ppu, lx0 = st2.fix[0] + (st2.dir > 0 ? size.w / 2 : -size.w / 2);
+            const im = [an2[0] + WX * Math.round((lx0 - an2[0]) / WX), an2[1] + WY * Math.round((st2.fix[1] - an2[1]) / WY)];
+            if ((im[0] !== an2[0] || im[1] !== an2[1]) && shows2(im)) an2 = [im[0], im[1], ...an2.slice(2)];
+          }
+          let wa2 = frozen && st2.w ? st2.w : F2.toWorld(an2);
+          if (st2.w) wa2 = [st2.w[0] + wrapD2(wa2[0] - st2.w[0], F2.world[0]), st2.w[1] + wrapD2(wa2[1] - st2.w[1], F2.world[1])];
+          if (st2.w && Math.hypot(wa2[0] - st2.w[0], wa2[1] - st2.w[1]) * F2.ppu > 0.3 * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t)) st2.w = wa2;
           if (!st2.w) st2.w = wa2;
           else {
             const f2 = 1 - Math.exp(-F2.dt / STEADY.follow);
             st2.w = [st2.w[0] + (wa2[0] - st2.w[0]) * f2, st2.w[1] + (wa2[1] - st2.w[1]) * f2];
           }
-          const base = F2.toScreen(st2.w);
+          let base = F2.toScreen(st2.w);
+          if (st2.fix) {
+            const WX = F2.world[0] * F2.ppu, WY = F2.world[1] * F2.ppu, lx0 = st2.fix[0] + (st2.dir > 0 ? size.w / 2 : -size.w / 2);
+            base = [base[0] + WX * Math.round((lx0 - base[0]) / WX), base[1] + WY * Math.round((st2.fix[1] - base[1]) / WY)];
+          }
           let at2 = place(id, base, size, taken, F2.open, allPts);
           const clampFix = (p2) => [st2.dir > 0 ? clamp9(p2[0], F2.open.l + 6, F2.open.r - size.w - 6) : clamp9(p2[0], F2.open.l + size.w + 6, F2.open.r - 6), clamp9(p2[1], F2.open.t + 14, F2.open.b - size.h)];
           if (st2.fix && st2.vis != null) {
@@ -41763,7 +41825,11 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if (!st2.fix) st2.fix = [at2.x, at2.y];
           else {
             const reach = clamp9(STEADY.reach * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t), 60, 140), far = Math.hypot(at2.x - st2.fix[0], at2.y - st2.fix[1]);
-            if (far > reach) st2.glide = true;
+            if (far > Math.max(2.5 * reach, 0.35 * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t))) {
+              st2.fix = [at2.x, at2.y];
+              st2.glide = false;
+              st2.vis = Math.min(st2.vis ?? 0, 0.2);
+            } else if (far > reach) st2.glide = true;
             if (st2.glide) {
               const f2 = reduced ? 1 : 1 - Math.exp(-F2.dt / STEADY.glide);
               st2.fix = [st2.fix[0] + (at2.x - st2.fix[0]) * f2, st2.fix[1] + (at2.y - st2.fix[1]) * f2];
@@ -51512,10 +51578,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const p2 = ppu();
       return [cam.x + (sx * dpr - canvas.width / 2) / p2, cam.y + (sy * dpr - canvas.height / 2) / p2];
     };
-    const wrapD2 = (d, W4) => d - W4 * Math.round(d / W4);
+    const wrapD3 = (d, W4) => d - W4 * Math.round(d / W4);
     function toScreen(wx, wy) {
       const p2 = cssPPU();
-      return [innerWidth / 2 + wrapD2(wx - cam.x, eng.grid[0]) * p2, innerHeight / 2 + wrapD2(wy - cam.y, eng.grid[1]) * p2];
+      return [innerWidth / 2 + wrapD3(wx - cam.x, eng.grid[0]) * p2, innerHeight / 2 + wrapD3(wy - cam.y, eng.grid[1]) * p2];
     }
     function toShown(wx, wy) {
       const [sx, sy] = toScreen(wx, wy), [dx, dy] = eng.seaShift(wx, wy, { ppu: ppu() });
@@ -53020,7 +53086,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       }
       const fast = state.speed > 2, live = !fast && !state.paused;
       const [px, py] = predicted(), [W4, H4] = eng.grid;
-      const way = ride.at ? pointerWay(wrapD2(ride.at[0] - px, W4), wrapD2(ride.at[1] - py, H4)) : input.way;
+      const way = ride.at ? pointerWay(wrapD3(ride.at[0] - px, W4), wrapD3(ride.at[1] - py, H4)) : input.way;
       const held = way[0] !== 0 || way[1] !== 0;
       if (fast && held && !ride.warned) {
         ride.warned = true;
@@ -53052,7 +53118,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     async function nearestKin(kind, at2, not) {
       const res = await eng.requestPick(at2, 4, NONE7, { kind });
       const [W4, H4] = eng.grid;
-      const kin = (res?.entries || []).filter((c) => c.id !== not && c.kind === kind).map((c) => ({ c, d: Math.hypot(wrapD2(c.x - at2[0], W4), wrapD2(c.y - at2[1], H4)) }));
+      const kin = (res?.entries || []).filter((c) => c.id !== not && c.kind === kind).map((c) => ({ c, d: Math.hypot(wrapD3(c.x - at2[0], W4), wrapD3(c.y - at2[1], H4)) }));
       const young = kin.filter((k2) => k2.d < 1.2).sort((a, b2) => a.c.age - b2.c.age)[0];
       return { res, young: !!young, next: (young || kin.sort((a, b2) => a.d - b2.d)[0])?.c };
     }
@@ -53104,7 +53170,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const [W4, H4] = eng.grid;
       let bestLife = null, bl2 = Infinity, bestAny = null, ba2 = Infinity;
       for (const e of res.entries) {
-        const d = Math.hypot(wrapD2(e.x - wx, W4) * p2, wrapD2(e.y - wy, H4) * p2);
+        const d = Math.hypot(wrapD3(e.x - wx, W4) * p2, wrapD3(e.y - wy, H4) * p2);
         if (e.kind >= FIRST_LIFE && d < bl2) {
           bl2 = d;
           bestLife = e;
@@ -53169,7 +53235,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       let best = null, bd = Infinity;
       for (const e of sel.nbr.entries) {
         if (e.kind !== sel.memory.kind || e.id === sel.id) continue;
-        const d = Math.hypot(wrapD2(e.x - me2.x, W4), wrapD2(e.y - me2.y, H4));
+        const d = Math.hypot(wrapD3(e.x - me2.x, W4), wrapD3(e.y - me2.y, H4));
         if (d < bd) {
           bd = d;
           best = e;
@@ -53310,7 +53376,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const near = sel.nbr.entries.filter((e) => e.kind >= FIRST_LIFE && e.kind !== kind);
       for (const o of near) {
         for (const c of cells) {
-          if (Math.hypot(wrapD2(o.x - c.x, W4), wrapD2(o.y - c.y, H4)) < LR) {
+          if (Math.hypot(wrapD3(o.x - c.x, W4), wrapD3(o.y - c.y, H4)) < LR) {
             others.add(o.kind);
             break;
           }
@@ -53353,7 +53419,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const roles = [0, 0, 0];
       const rel = new Float32Array(cells.length * 2);
       cells.forEach((i, k2) => {
-        const dx = wrapD2(X2[i] - rx, W4), dy = wrapD2(Y2[i] - ry, H4);
+        const dx = wrapD3(X2[i] - rx, W4), dy = wrapD3(Y2[i] - ry, H4);
         rel[k2 * 2] = dx;
         rel[k2 * 2 + 1] = dy;
         cx += dx;
@@ -53377,7 +53443,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         let best = -1, bs = Infinity;
         for (const i of body) {
           if (idAt(i) === sel.id) continue;
-          const d = Math.hypot(wrapD2(X2[i] - rx, W4) - cx, wrapD2(Y2[i] - ry, H4) - cy);
+          const d = Math.hypot(wrapD3(X2[i] - rx, W4) - cx, wrapD3(Y2[i] - ry, H4) - cy);
           const s = d / Math.max(1, span2) + f32[i * PICK_WORDS + 6] / lifespan;
           if (s < bs) {
             bs = s;
@@ -53403,7 +53469,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const box = [0, 0, 0, 0];
       for (let k2 = 0; k2 < cells.length; k2++) {
         const i = cells[k2];
-        const dx = wrapD2(X2[i] - sel.particle.x, W4), dy = wrapD2(Y2[i] - sel.particle.y, H4);
+        const dx = wrapD3(X2[i] - sel.particle.x, W4), dy = wrapD3(Y2[i] - sel.particle.y, H4);
         if (near.length < 400 && Math.hypot(dx, dy) < 2) near.push({ x: X2[i], y: Y2[i] });
         box[0] = Math.min(box[0], dx);
         box[1] = Math.min(box[1], dy);
@@ -53634,7 +53700,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       if (!m) return null;
       const { u32, f32, mid, dist } = m, [W4, H4] = eng.grid;
       const set = m.body ? bodyPatch(m.edges, mid, STUDIO_N) : Array.from({ length: m.n }, (_, j2) => j2).filter((j2) => dist(mid, j2) < 0.8).sort((a, b2) => dist(mid, a) - dist(mid, b2)).slice(0, 5);
-      const local = new Map(set.map((k2, i) => [k2, i])), at2 = (k2, w2, D2) => wrapD2(f32[k2 * PICK_WORDS + w2] - f32[mid * PICK_WORDS + w2], D2);
+      const local = new Map(set.map((k2, i) => [k2, i])), at2 = (k2, w2, D2) => wrapD3(f32[k2 * PICK_WORDS + w2] - f32[mid * PICK_WORDS + w2], D2);
       return set.map((k2) => ({
         e: f32[k2 * PICK_WORDS + 5],
         a: f32[k2 * PICK_WORDS + 6],
@@ -53937,19 +54003,19 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const res = await eng.requestPick([W4 / 2, H4 / 2], Math.hypot(W4, H4), NONE7, { kind: sp.slot, maxOut, raw: true });
       if (!res || !res.raw.count) return null;
       const { u32, f32, count: n2 } = res.raw, x2 = (k2) => f32[k2 * PICK_WORDS], y = (k2) => f32[k2 * PICK_WORDS + 1];
-      const dist = (i, j2) => Math.hypot(wrapD2(x2(j2) - x2(i), W4), wrapD2(y(j2) - y(i), H4));
+      const dist = (i, j2) => Math.hypot(wrapD3(x2(j2) - x2(i), W4), wrapD3(y(j2) - y(i), H4));
       const lb = largestBody(u32, f32, n2), body = lb && lb.body.length > 1 ? lb.body : null;
       let mid, cx, cy;
       if (body) {
         const o = body[0];
         let mx = 0, my = 0;
         for (const k2 of body) {
-          mx += wrapD2(x2(k2) - x2(o), W4);
-          my += wrapD2(y(k2) - y(o), H4);
+          mx += wrapD3(x2(k2) - x2(o), W4);
+          my += wrapD3(y(k2) - y(o), H4);
         }
         cx = x2(o) + mx / body.length;
         cy = y(o) + my / body.length;
-        const off = (k2) => Math.hypot(wrapD2(x2(k2) - cx, W4), wrapD2(y(k2) - cy, H4));
+        const off = (k2) => Math.hypot(wrapD3(x2(k2) - cx, W4), wrapD3(y(k2) - cy, H4));
         mid = body.reduce((m, k2) => off(k2) < off(m) ? k2 : m, o);
       } else {
         const step = Math.max(1, Math.floor(n2 / 200));
@@ -55763,7 +55829,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         const [W4, H4] = eng.grid;
         let best = null, bd = Math.max(isCoarse ? 36 : 14, 0.12 * p2);
         for (const c of res.entries) {
-          const d = Math.hypot(wrapD2(c.x - wx, W4), wrapD2(c.y - wy, H4)) * p2;
+          const d = Math.hypot(wrapD3(c.x - wx, W4), wrapD3(c.y - wy, H4)) * p2;
           if (c.kind >= FIRST_LIFE && d < bd) {
             bd = d;
             best = c;
@@ -57626,8 +57692,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
         if (sel.dispT !== sel.sampleT) {
           if (sel.dispT != null && sel.shown) {
             const [ox, oy] = predictAt(sel.shown.p, sel.shown.t);
-            sel.err[0] = wrapD2(ox + sel.err[0] - px, W4);
-            sel.err[1] = wrapD2(oy + sel.err[1] - py, H4);
+            sel.err[0] = wrapD3(ox + sel.err[0] - px, W4);
+            sel.err[1] = wrapD3(oy + sel.err[1] - py, H4);
           }
           sel.dispT = sel.sampleT;
           sel.shown = { p: sel.particle, t: sel.sampleT };
@@ -57641,8 +57707,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
         let inLens = false;
         if (L2 && Math.hypot(sx - L2.sx, sy - L2.sy) < L2.R) {
           const [lx, ly] = lensShift(sel.disp[0], sel.disp[1], L2);
-          sx = L2.sx + wrapD2(sel.disp[0] - L2.cx, W4) * L2.cssPPU + lx;
-          sy = L2.sy + wrapD2(sel.disp[1] - L2.cy, H4) * L2.cssPPU + ly;
+          sx = L2.sx + wrapD3(sel.disp[0] - L2.cx, W4) * L2.cssPPU + lx;
+          sy = L2.sy + wrapD3(sel.disp[1] - L2.cy, H4) * L2.cssPPU + ly;
           inLens = true;
         }
         const visible = !inLens || Math.hypot(sx - L2.sx, sy - L2.sy) < L2.R - 8;
@@ -57878,7 +57944,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         const [px, py] = carry2(w2);
         if (w2.fresh && w2.disp && w2.shown) {
           const [ox, oy] = carry2(w2.shown);
-          w2.err = [wrapD2(ox + w2.err[0] - px, W4), wrapD2(oy + w2.err[1] - py, H4)];
+          w2.err = [wrapD3(ox + w2.err[0] - px, W4), wrapD3(oy + w2.err[1] - py, H4)];
         }
         if (w2.fresh) w2.shown = { x: w2.x, y: w2.y, vx: w2.vx, vy: w2.vy, t: w2.t };
         w2.fresh = false;
@@ -57910,8 +57976,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
         let [sx, sy] = toShown(x2, y), scale = p2;
         if (L2 && Math.hypot(sx - L2.sx, sy - L2.sy) < L2.R) {
           const [lx, ly] = lensShift(x2, y, L2);
-          sx = L2.sx + wrapD2(x2 - L2.cx, W4) * L2.cssPPU + lx;
-          sy = L2.sy + wrapD2(y - L2.cy, H4) * L2.cssPPU + ly;
+          sx = L2.sx + wrapD3(x2 - L2.cx, W4) * L2.cssPPU + lx;
+          sy = L2.sy + wrapD3(y - L2.cy, H4) * L2.cssPPU + ly;
           scale = L2.cssPPU;
           if (Math.hypot(sx - L2.sx, sy - L2.sy) > L2.R - 8) continue;
         }
@@ -58385,7 +58451,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       C4.y ??= cam.y;
       C4.zoom ??= cam.zoom;
       const f2 = 1 - Math.exp(-dts / 0.2);
-      C4.vel = [C4.vel[0] + (wrapD2(cam.x - C4.x, W4) / dts - C4.vel[0]) * f2, C4.vel[1] + (wrapD2(cam.y - C4.y, H4) / dts - C4.vel[1]) * f2];
+      C4.vel = [C4.vel[0] + (wrapD3(cam.x - C4.x, W4) / dts - C4.vel[0]) * f2, C4.vel[1] + (wrapD3(cam.y - C4.y, H4) / dts - C4.vel[1]) * f2];
       C4.zoomIn += (Math.log(cam.zoom / C4.zoom) / dts - C4.zoomIn) * f2;
       C4.x = cam.x;
       C4.y = cam.y;
@@ -58837,8 +58903,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
           const [px, py] = predicted();
           const [ox, oy] = viewOffset();
           const k2 = Math.min(1, camDt / (ride.cam && ride.cam.t < 1 ? 70 + 130 * (1 - ride.cam.t) : 70));
-          cam.x += wrapD2(px + ox - cam.x, eng.grid[0]) * k2;
-          cam.y += wrapD2(py + oy - cam.y, eng.grid[1]) * k2;
+          cam.x += wrapD3(px + ox - cam.x, eng.grid[0]) * k2;
+          cam.y += wrapD3(py + oy - cam.y, eng.grid[1]) * k2;
         }
         if (Math.abs(cam.zoom - cam.zoomTarget) > 1e-4) {
           const a = state.follow && sel ? toScreen(sel.disp[0], sel.disp[1]) : cam.anchor || [innerWidth / 2, innerHeight / 2];

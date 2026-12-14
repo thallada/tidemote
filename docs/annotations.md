@@ -84,9 +84,9 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | frozen | 5+ torpid cells where the water has frozen (its squares' ice past half), two squares or more iced | the ice hatched, rings on the cells in it; how many froze |
 | shade | 8+ producers in duckweed's shade (the page's `duckShade` past 0.4) | the shade's shape, hatched in moss green; how much light the fronds take; how much less fed the shaded are |
 | rain | a raindrop fallen in view in the last moment and a half (`eng.drops`) | its ring wave as rings spreading from where it fell; how many fell in 30 s |
-| rich | the richest water: the squares with the most species (of those with 8+ cells), 5+ and 1.6× a typical square's, in a fifth of the view or less | the patch outlined, dashed in cyan; how many species there, in a typical square and in view; the commonest there |
+| rich | the richest water: the squares with the most species (of those with 8+ cells), 5+ and 1.6× a typical square's, in a fifth of the view or less | an outline about the cells found living there, riding with them as a community's does, told as found (the squares' own counts, in a sampled view, jumped from look to look, and their contour wandered over the view), dashed in cyan; how many species there, in a typical square and in view; the commonest there |
 | migrate | a species on the move: 20+ swimmers (its genome's swim past 0.1) heading one way together, against the water (each cell's motion less the current's share that carries it, its `advect`: 0.04 units a second or more, aligned half or better) | its range riding with its cells, an arrow the way they head; its speed, heading, with, across or against the current |
-| hunters | the hunters' ground: 15+ predators in view, half of them in a quarter of the view or less, 1.4× as thick among the rest there as across the view | the ground outlined, dashed in hot; the share of the predators, how much thicker, kills there in 30 s, the commonest hunter |
+| hunters | the hunters' ground: 15+ predators in view, half of them in a quarter of the view or less, 1.4× as thick among the rest there as across the view | an outline about the predators found gathered there, riding with them, told as found, dashed in hot; the share of the predators, how much thicker, kills there in 30 s, the commonest hunter |
 
 
 By zoom: from 50 CSS px a world unit, cells are pointed at one by one; below 18 the view is wide and tells only the
@@ -216,6 +216,12 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   inside the view and never jumps. A label on a stretch of the water (a killing ground, the richest water, barren
   water) hangs on a point of its outline; once the view has left that point behind, on the outline's point nearest it
   that still shows, so the leader never runs off the view's edge; the current's, on a seed nearest where the last was.
+  Zoomed out past the world's size, the world repeats across the view and so does every cell: a label keeps to the
+  repeat of its cell nearest it that shows (and the view's own reference point at its repeat nearest the label), so as
+  a cell's place comes round the wrap its leader never reaches across the view to another repeat, and a label is
+  never eased the long way round the world. A cell gone far at once (out of the view's edge, its repeat on the other
+  side; another cell) is met by the label fading out and in again beside it rather than sliding across the view. A
+  swimmer's or a sprinter's trail is laid back from where it is a step at a time, each the short way round the wrap.
 - A note's marks show only as its label does (never a zone or a line with nothing to say why); a label's plate is
   dark (80%), fades in as its text types on, and its corners are ticked (the auto camera's caption, `.caption` in
   `src/page.css`, sits on the same plate). A label with no room when it first would show waits hidden (its marks
