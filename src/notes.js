@@ -20,23 +20,25 @@ export const TUNE = {
   wide: 18,        // and below which a view is wide: only the water's own stories (heat, cold, drought)
   detectEvery: 0.35, // real seconds between looks for stories
   gap: 6,          // between one note's arrival and the next
-  dwell: 6,        // a note stays at least this long
+  dwell: 6,        // a note stays at least this long, its story told out
   life: 16,        // and at most this long (a single moment: lifeOne)
   lifeOne: 9,
   exit: 0.6,       // its fade out
-  typeCool: 18,    // before another note of the same type
+  typeCool: 30,    // before another note of the same type
   keyCool: 60,     // before the same story again
   fast: 4,         // past this speed, single moments are too quick to follow: only what holds for a while
   window: 30,      // sim seconds counted for "in the last 30 s"
   hold: 0.7,       // and until its story has held this long (a single moment: is still in view, well inside it)
   grace: 0.6,      // a note whose cell has left the view (or whose label has no room) goes after this long
-  minLife: 3,      // a note, once shown, stays at least this long, whatever becomes of what it marks (but for the
-                   // camera setting off: then it fades out slowly)
+  minLife: 6,      // a note, once shown, stays at least this long, whatever becomes of what it marks (but for the
+                   // camera setting off: then it fades out slowly; noteview.js STEADY.minShow keeps its label as long)
   subjectCool: 60, // the same kind of story about the same species not again within this long (another cell of it)
   dwellLong: 12,   // a story with much to read (a community) is held at least this long
-  ahead: 5,        // a new note waits for a shot with this long still to run (a single moment: aheadOne)
-  aheadOne: 5,
-  variety: 120,    // a kind of story shown in the last this many seconds counts against another of its kind
+  ahead: 7,        // a new note waits for a shot with this long still to run (a single moment: aheadOne): its least
+  aheadOne: 7,     // and a moment more, so the camera does not leave before it has been read
+  variety: 180,    // a kind of story shown in the last this many seconds counts against another of its kind
+  repeat: 1,       // (by this much for each time it was shown then: its score divided by 1 + repeat × times)
+  novel: 1.25,     // and a kind not shown in that time counts this much more
   body: 6,         // cells bonded into one organism worth telling
   swim: 0.5,       // body lengths a second from which a body is told swimming
   current: 0.05,   // world units a second from which the water's current is told
@@ -46,6 +48,7 @@ export const TUNE = {
   beatWill: 0.35,  // a body's mean will to beat (K.beatWill) from which it is told beating: one resting or barely
                    // beating, swung by its neighbors or the water, is not (0: every beat counts, as without the will)
   meet: 1 / 3,     // two species meet (a front) only where their grounds overlap over no more than this share of the smaller
+  migrate: 0.04,   // world units a second, against the water, from which a species is told on the move together
   stepped: true,   // a look at the view a step a frame
 };
 
@@ -170,7 +173,8 @@ const isLiving = (k) => k >= FIRST_LIFE;
 // the stories a wide view tells: the water's own, drawn on the view's squares of water
 // (and the whole view's own: where the light falls, who holds the most of it, where two meet, where nothing lives, where
 // most die)
-const WATER_TYPES = new Set(['heat', 'cold', 'drying', 'current', 'clump', 'light', 'range', 'front', 'barren', 'deaths', 'stranded', 'frozen', 'shade', 'rain']);
+// (and where most species live side by side, a species moving as one, where the hunters gather)
+const WATER_TYPES = new Set(['heat', 'cold', 'drying', 'current', 'clump', 'light', 'range', 'front', 'barren', 'deaths', 'stranded', 'frozen', 'shade', 'rain', 'rich', 'migrate', 'hunters']);
 
 /** Notes over the view: fed the GPU's readbacks, asked each frame which notes to draw. */
 export class Notes {
@@ -476,8 +480,10 @@ export class Notes {
     for (const s of S.by.values()) {
       // (scalding: deaths seen, or a good share of its cells in water past what it bears)
       // (deaths seen with a fair share too warm, or most of it too warm: water merely warm for some is not a story)
-      const scalds = c30(EV.scalded, s.kind);
-      if (!((scalds >= 3 && s.hot >= 0.2 * s.n) || (s.hot >= 8 && s.hot >= 0.4 * s.n)) || !name(s.kind)) continue;
+      // (from afar, where some species is nearly always too warm somewhere among thousands of cells, only deaths seen or
+      // most of a species too warm: else its water's warmth was the story from afar more often than all the rest)
+      const scalds = c30(EV.scalded, s.kind), far = band === 'wide';
+      if (!((scalds >= 3 && s.hot >= 0.2 * s.n) || (s.hot >= (far ? 20 : 8) && s.hot >= (far ? 0.6 : 0.4) * s.n)) || !name(s.kind)) continue;
       const hot = this._hotCells(this.sp(s.kind), v);
       let fine = null;
       if (band !== 'wide') for (const o of S.by.values()) {
@@ -487,7 +493,7 @@ export class Notes {
         for (const i of o.rows) if (hot.has(squareOf(v, v.x[i], v.y[i], this.world()))) inHot++;
         if (inHot >= 3 && (!fine || inHot > fine.n)) fine = { kind: o.kind, n: inHot };
       }
-      out.push({ type: 'heat', key: `heat:${s.kind}`, prio: 0.6, strength: s.hot / s.n * 10 + 2 * scalds, kind: s.kind, hot: Math.round(s.hot * S.scale), scalds,
+      out.push({ type: 'heat', key: `heat:${s.kind}`, prio: far && scalds < 3 ? 0.45 : 0.6, strength: s.hot / s.n * 10 + 2 * scalds, kind: s.kind, hot: Math.round(s.hot * S.scale), scalds,
         squares: [...hot], fine, census: s.kind });
     }
     // (from afar, the water too warm is one story, for the species it scalds most: not one for each)
@@ -760,6 +766,82 @@ export class Notes {
       const hot = inSq.filter((k) => dead[k] >= 0.35 * peak), inHot = hot.reduce((a, k) => a + dead[k], 0);
       if (nd >= 30 && hot.length <= 0.2 * inSq.length && inHot >= 0.5 * nd) out.push({ type: 'deaths', key: 'deaths', prio: 0.46, strength: inHot / 10,
         field: Array.from(dead), level: 0.35 * peak, grid: [...v.grid], died: Math.round(inHot), all: nd, causes });
+
+      // The richest water: where the most species live side by side (species a square, among squares with cells enough
+      // to tell), against a typical square of the view.
+      const rich = new Float32Array(G), kindsAt = new Map(), occ = [];
+      for (let i = 0; i < v.n; i++) {
+        const k = sqOf[i];
+        if (k < 0 || !name(v.kind[i])) continue;
+        let ks = kindsAt.get(k);
+        if (!ks) kindsAt.set(k, (ks = new Map()));
+        ks.set(v.kind[i], (ks.get(v.kind[i]) || 0) + 1);
+      }
+      for (const k of inSq) if (sqN[k] >= 8) { rich[k] = kindsAt.get(k)?.size || 0; occ.push(rich[k]); }
+      if (occ.length >= 8) {
+        occ.sort((a, b) => a - b);
+        const med = occ[occ.length >> 1], most = occ[occ.length - 1], level = med + 0.6 * (most - med);
+        const sqs = inSq.filter((k) => sqN[k] >= 8 && rich[k] >= level);
+        if (most >= 5 && most >= 1.6 * Math.max(med, 1) && sqs.length <= 0.2 * inSq.length) {
+          // (who lives there, most numerous first)
+          const there = new Map();
+          for (const k of sqs) for (const [kind, c] of kindsAt.get(k)) there.set(kind, (there.get(kind) || 0) + c);
+          const kinds = [...there].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([kind]) => kind);
+          out.push({ type: 'rich', key: 'rich', prio: 0.5, strength: most / Math.max(med, 1) * 3, species: most, typical: med,
+            all: [...S.by.keys()].filter((k) => name(k)).length, kinds, field: Array.from(rich), level, grid: [...v.grid] });
+        }
+      }
+      // A species on the move: its swimmers heading one way together, against the water that carries the rest (each
+      // cell's motion less the current's share of it that carries it).
+      const flow = ctx.flow || (() => [0, 0]);
+      let mv = null;
+      for (const s of S.by.values()) {
+        const g = this.sp(s.kind);
+        if (!g || !(g.swim > 0.1) || s.n - s.cysts < 20) continue;
+        let mx = 0, my = 0, ms = 0, m = 0;
+        for (const i of s.rows) {
+          if (v.cause[i] === CYST || v.torpid[i]) continue;
+          const f = flow(v.x[i], v.y[i]), a = g.advect ?? 1, rx = v.vx[i] - f[0] * a, ry = v.vy[i] - f[1] * a;
+          mx += rx; my += ry; ms += Math.hypot(rx, ry); m++;
+        }
+        if (m < 20) continue;
+        const speed = Math.hypot(mx, my) / m, align = Math.hypot(mx, my) / Math.max(ms, 1e-6);
+        if (speed >= this.T.migrate && align >= 0.5 && (!mv || speed * align > mv.speed * mv.align)) mv = { kind: s.kind, speed, align, heading: Math.atan2(my, mx), m };
+      }
+      if (mv) {
+        // (with the current, across it, or against it: the water's own mean across the view)
+        let fx = 0, fy = 0;
+        for (const k of inSq) { const f = flow(...sqMid(k)); fx += f[0] / inSq.length; fy += f[1] / inSq.length; }
+        const fs = Math.hypot(fx, fy), with_ = fs < 0.02 ? 0 : (Math.cos(mv.heading) * fx + Math.sin(mv.heading) * fy) / fs;
+        out.push({ type: 'migrate', key: `migrate:${mv.kind}`, prio: 0.52, strength: mv.align * 10, kind: mv.kind, speed: mv.speed, align: mv.align,
+          heading: mv.heading, cells: Math.round(mv.m * S.scale), share: mv.m / S.living, flow: with_ > 0.4 ? 'with' : with_ < -0.4 ? 'against' : fs < 0.02 ? 'still' : 'across', grid: [...v.grid] });
+      }
+      // The hunters' ground: where the predators in view gather, thicker among the rest than anywhere else.
+      const hf = new Float32Array(G), hk = new Map();
+      let hn = 0;
+      for (let i = 0; i < v.n; i++) {
+        const k = sqOf[i];
+        if (k < 0 || v.cause[i] === CYST || this.sp(v.kind[i])?.guild !== 'predator') continue;
+        hf[k]++; hn++; hk.set(v.kind[i], (hk.get(v.kind[i]) || 0) + 1);
+      }
+      if (hn >= 15 && hn <= 0.6 * S.living) {
+        let hp = 0;
+        for (const k of inSq) hp = Math.max(hp, hf[k]);
+        const level = Math.max(2, 0.35 * hp), sqs = inSq.filter((k) => hf[k] >= level), sqSet = new Set(sqs);
+        const inH = sqs.reduce((a, k) => a + hf[k], 0), lifeIn = sqs.reduce((a, k) => a + sqN[k], 0);
+        const share = inH / hn, areaShare = sqs.length / inSq.length, dens = (inH / Math.max(lifeIn, 1)) / (hn / S.living);
+        if (share >= 0.5 && areaShare <= 0.25 && dens >= 1.4) {
+          let kills = 0;
+          for (let q = this.events.length - 1; q >= 0; q--) {
+            const e = this.events[q];
+            if (e.t < t - W) break;
+            if ((e.ev === 'kill' || e.ev === 'grazed') && sqSet.has(squareOf(v, e.x, e.y, [Ww, Hw]))) kills++;
+          }
+          const top = [...hk].sort((a, b) => b[1] - a[1])[0];
+          out.push({ type: 'hunters', key: 'hunters', prio: 0.5, strength: share / Math.max(areaShare, 0.04), share, areaShare, dens, kills,
+            hunters: Math.round(hn * S.scale), akind: top[0], species: hk.size, field: Array.from(hf), level, grid: [...v.grid] });
+        }
+      }
     }
 
     yield;
@@ -1147,8 +1229,12 @@ export class Notes {
     if (now - this.lastArrive < T.gap) return;
     const fast = ctx.speed > T.fast;
     while (this.shownAt.length && now - this.shownAt[0][1] > T.variety) this.shownAt.shift();
-    // the stronger first, a kind of story told lately counting against another of its kind
-    const score = (c) => c.prio * (1 + 0.12 * Math.log1p(c.strength || 0)) / (1 + 0.5 * this.shownAt.filter(([t]) => t === c.type).length);
+    // the stronger first, a kind of story told lately counting against another of its kind, and one not told lately for
+    // more (so the view's other stories get their turn, rather than its strongest again and again)
+    const score = (c) => {
+      const times = this.shownAt.reduce((a, [t]) => a + (t === c.type), 0);
+      return c.prio * (1 + 0.12 * Math.log1p(c.strength || 0)) * (times ? 1 / (1 + T.repeat * times) : T.novel);
+    };
     // (well inside the view now, and where its cells will be two seconds on at the pace they move)
     const inner = (c) => {
       if (!this._marked({ data: c, pins: c.anchor != null ? [c.anchor] : [] }, { ...ctx, visible: ctx.inner })) return false;
@@ -1163,7 +1249,7 @@ export class Notes {
     };
     const subject = (c) => `${c.type}~${c.akind ?? c.kind ?? ''}`;
     const pick = this.cands
-      .filter((c) => !(fast && c.one) && !on.some((n) => n.key === c.key || this._clash(n.data, c))
+      .filter((c) => !(fast && c.one) && (!tooWide || WATER_TYPES.has(c.type)) && !on.some((n) => n.key === c.key || this._clash(n.data, c))
         && now - (this.keyAt.get(c.key) ?? -1e9) > T.keyCool && now - (this.typeAt.get(c.type) ?? -1e9) > T.typeCool
         && now - (this.keyAt.get(subject(c)) ?? -1e9) > T.subjectCool
         // (a story that has held a moment, a single moment one still in view; each well inside the view)
@@ -1224,6 +1310,10 @@ export class Notes {
     if (a.census != null && a.census === b.census) return true;
     for (const id of b.track || []) if ((a.track || []).includes(id)) return true;
     const water = (t) => t === 'heat' || t === 'cold' || t === 'frozen' || t === 'stranded' || t === 'drying';
+    // (and two outlines of much the same: the richest water and a community; a hunting ground and a killing ground; a
+    // species moving and its range)
+    const pair = (x, y) => (a.type === x && b.type === y) || (a.type === y && b.type === x);
+    if (pair('rich', 'clump') || pair('hunters', 'deaths') || (pair('migrate', 'range') && a.kind === b.kind)) return true;
     return water(a.type) && water(b.type);
   }
 
@@ -1237,7 +1327,7 @@ export class Notes {
       if (!c || !ctx.visible(c.x, c.y)) return false;
     }
     if (d.census != null) return !!this.stats?.by.get(d.census);
-    if (d.kind != null && d.kind >= 0 && (d.type === 'heat' || d.type === 'bloom' || d.type === 'dormant' || d.type === 'waking' || d.type === 'body' || d.type === 'swim')) return !!this.stats?.by.get(d.kind);
+    if (d.kind != null && d.kind >= 0 && (d.type === 'heat' || d.type === 'bloom' || d.type === 'dormant' || d.type === 'waking' || d.type === 'body' || d.type === 'swim' || d.type === 'migrate')) return !!this.stats?.by.get(d.kind);
     return true;
   }
 

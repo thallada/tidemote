@@ -57,8 +57,9 @@ const STEADY = {
   fade: 0.25,      // a cell's mark fades in or out
   follow: 0.3,     // a label follows its cell's own motion (a swimmer's beat) this smoothly, the camera's exactly
   roster: 0.6,     // the roster's numbers change this often; a species passes another only with 15% more
-  minShow: 3,      // a label once shown stays at least this long (as its note does: notes.js TUNE.minLife)
-  glide: 1.5,      // a label held on the screen glides after a cell gone far from it this slowly
+  minShow: 6,      // a label once shown stays at least this long (as its note does: notes.js TUNE.minLife)
+  glide: 0.45,     // a label held on the screen glides after a cell gone from beside it this smoothly
+  reach: 0.12,     // (gone this share of the view's shorter side from where the label would sit beside it, 60–140 px)
   frozen: 1.2,     // a note whose cell is lost from view fades out where it was last seen over this long
 };
 
@@ -1168,6 +1169,26 @@ export function createNoteView(g) {
       return anchorOf(st, pts, (p) => shows(p, 24));
     };
     const P = { tone: INK, draws: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
+    // a point on a shape's outline for its label to hang on (a place in the world): chosen once (first(loops)); once the
+    // view has left it behind, the outline's point nearest where it was that still shows, so the label stays by the
+    // shape rather than pointing off the view's edge
+    const onLoops = (loops, first) => {
+      if (S.at && !shows(F.toScreen(S.at), 30)) {
+        const was = F.toScreen(S.at);
+        let best = null, bd = Infinity;
+        for (const L of loops) for (const p of L) {
+          const q = F.toScreen(p);
+          if (!shows(q, 30)) continue;
+          const dd = Math.hypot(q[0] - was[0], q[1] - was[1]);
+          if (dd < bd) { bd = dd; best = p; }
+        }
+        if (best) S.at = best;
+      }
+      S.at ||= first(loops);
+      return F.toScreen(S.at);
+    };
+    const biggest = (loops) => loops.reduce((b, l) => (l.length > b.length ? l : b), loops[0]);
+    const topOf = (loops) => { const L = biggest(loops); return L.reduce((b, p) => (p[1] < b[1] ? p : b), L[0]); };
     const recent = (evs, kind, secs) => M.since(M.view.simTime - secs, evs, (e) => kind == null || e.kind === kind);
     const wide = d.band === 'wide';
     // the newest few dozen of some events, as crosses where they happened, fading out over the last 2 s of `secs`
@@ -1589,8 +1610,7 @@ export function createNoteView(g) {
       const loops = gridLoops(es, es.neg, d.grid, -d.level, M.view.sqIn, true);
       if (!loops.length) return null;
       P.draws.push((t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 }));
-      if (!S.at) { const L = loops.reduce((b, l) => (l.length > b.length ? l : b), loops[0]); S.at = [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length]; }
-      P.anchor = F.toScreen(S.at);
+      P.anchor = onLoops(loops, (ls) => { const L = biggest(ls); return [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length]; });
       // i18n: Live annotations: why water is barren: {pct} percent less light, {t} degrees against {tf} where life is
       const why = d.why === 'ice' ? tr('notes.barren.ice', 'ICE LOCKS IT') : d.why === 'stone' ? tr('notes.barren.stone', 'STONE FILLS IT')
         : d.why === 'dark' ? tr('notes.barren.dark', 'TOO DARK: {pct}% LESS LIGHT THAN WHERE LIFE IS', { pct: Math.round((1 - d.lightE / Math.max(d.lightF, 1e-3)) * 100) })
@@ -1604,12 +1624,55 @@ export function createNoteView(g) {
       if (!loops.length) return null;
       P.tone = HOT;
       P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
-      if (!S.at) { const L = loops.reduce((b, l) => (l.length > b.length ? l : b), loops[0]); S.at = L.reduce((b, p) => (p[1] < b[1] ? p : b), L[0]); }
-      P.anchor = F.toScreen(S.at);
+      P.anchor = onLoops(loops, topOf);
       const top = causeList(Object.entries(d.causes).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, k]) => tr('notes.cause-count', '{cause} {n}', { cause: causeUp(c), n: k })));
       // i18n: Live annotations: where most died lately, of what, and {pct} of all the deaths in view
       P.label = { tone: HOT, tag: tr('notes.deaths.tag', 'KILLING GROUND'), num: String(d.died), main: tr('notes.deaths.main', 'DIED HERE IN 30 S'), data: [top, tr('notes.deaths.share', '{pct} OF ALL THE DEATHS IN VIEW', { pct: pctUp(d.died / d.all) })] };
       P.keys.push({ glyph: 'square', text: tr('notes.key.most-died', 'WHERE MOST DIED'), tone: HOT });
+    } else if (d.type === 'rich') {
+      // the richest water: where the most species live side by side, outlined where they are most
+      const loops = gridLoops((S.rich ||= {}), d.field, d.grid, d.level, M.view.sqIn, true);
+      if (!loops.length) return null;
+      P.draws.push((t) => blob(loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06] }));
+      P.anchor = onLoops(loops, topOf);
+      const most = d.kinds.map((k) => short(sp(k)?.name)).filter(Boolean).join(' · ');
+      // i18n: Live annotations: the richest water in view: {n} species in one patch of it, {typical} in a typical patch, {all} in the whole view; the most common there by name (G. EPITHET · ...)
+      P.label = { tone: CYAN, eye: tr('notes.rich.eye', 'RICHEST WATER'), num: String(d.species), main: tr('notes.rich.main', 'SPECIES SIDE BY SIDE'),
+        data: [tr('notes.rich.typical', '{typical} IN A TYPICAL PATCH · {all} IN VIEW', { typical: d.typical, all: d.all }), ...(most ? [tr('notes.rich.most', 'MOST: {names}', { names: most })] : [])] };
+      P.keys.push({ glyph: 'ring', text: tr('notes.key.rich', 'THE MOST SPECIES TOGETHER'), tone: CYAN });
+    } else if (d.type === 'migrate') {
+      // a species on the move: its range riding with its cells, and an arrow the way they head together
+      const sh = ride((S.ride0 ||= {}), M.rows(d.kind), d.kind, d.grid[2], 0.3);
+      if (!sh || !sh.loops[0]) return null;
+      const col = sp(d.kind)?.col || rgba(INK, 0.9), L0 = sh.loops.reduce((b, l) => (l.length > b.length ? l : b), sh.loops[0]);
+      P.draws.push((t) => blob(sh.loops, INK, t, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
+      // (the arrow from the middle of its largest stretch, as long as a sixth of the view's shorter side at most)
+      S.mid ||= [L0.reduce((a, p) => a + p[0], 0) / L0.length, L0.reduce((a, p) => a + p[1], 0) / L0.length];
+      S.top ||= L0.reduce((b, p) => (p[1] < b[1] ? p : b), L0[0]);
+      const o = sh.at(), mid = F.toScreen([o[0] + S.mid[0], o[1] + S.mid[1]]);
+      const len = clamp(Math.min(F.open.r - F.open.l, F.open.b - F.open.t) / 6, 40, 110);
+      if (shows(mid)) P.draws.push((t) => arrow(mid[0] - Math.cos(d.heading) * len / 2, mid[1] - Math.sin(d.heading) * len / 2, d.heading, len, INK, t - 0.3));
+      P.anchor = F.toScreen([o[0] + S.top[0], o[1] + S.top[1]]);
+      const um = d.speed * UM_PER_UNIT;
+      // i18n: Live annotations: a species moving together: its speed in µm a second against the water, toward {heading} (notes.compass), {n} of its cells
+      P.label = { tone: INK, eye: tr('notes.migrate.eye', 'ON THE MOVE'), num: um >= 10 ? String(Math.round(um)) : um.toFixed(1), main: nm(d.kind), kind: d.kind,
+        data: [tr('notes.migrate.data', 'µm/s TOWARD {heading} · {n} CELLS AS ONE', { heading: compass(d.heading), n: d.cells }),
+          d.flow === 'with' ? tr('notes.migrate.with', 'SWIMMING WITH THE CURRENT') : d.flow === 'against' ? tr('notes.migrate.against', 'SWIMMING AGAINST THE CURRENT')
+            : d.flow === 'across' ? tr('notes.migrate.across', 'SWIMMING ACROSS THE CURRENT') : tr('notes.migrate.still', 'THE WATER STILL: ITS OWN SWIMMING')] };
+      P.keys.push({ glyph: 'ring', text: tr('notes.key.range', 'RANGE OF {name}', { name: nm(d.kind) }), tone: INK });
+    } else if (d.type === 'hunters') {
+      // the hunters' ground: where the predators in view gather
+      const loops = gridLoops((S.hunt ||= {}), d.field, d.grid, d.level, M.view.sqIn, true);
+      if (!loops.length) return null;
+      P.tone = HOT;
+      P.draws.push((t) => blob(loops, HOT, t, F, { dash: [7, 3], width: 1.4 }));
+      P.anchor = onLoops(loops, topOf);
+      // i18n: Live annotations: where the predators gather: {pct} of the predators in view in {area} of the water, {n} times as thick among the rest as across the view; {n} kills there in 30 s; the commonest predator by name
+      P.label = { tone: HOT, tag: tr('notes.hunters.tag', 'HUNTING GROUND'), num: pctUp(d.share), main: tr('notes.hunters.main', 'OF THE PREDATORS IN VIEW'),
+        data: [tr('notes.hunters.area', 'IN {area} OF THE WATER · {n}× THEIR SHARE ELSEWHERE', { area: pctUp(d.areaShare), n: d.dens.toFixed(1) }),
+          d.kills ? tr('notes.hunters.kills', '{n} KILLED HERE IN 30 S', { n: d.kills }) : tr('notes.hunters.why', 'PREDATORS FOLLOW THEIR PREY'),
+          tr('notes.hunters.most', 'MOSTLY {name}', { name: short(sp(d.akind)?.name) })] };
+      P.keys.push({ glyph: 'square', text: tr('notes.key.hunters', 'WHERE THE PREDATORS GATHER'), tone: HOT });
     } else if (d.type === 'stranded') {
       // stranded on dry land: the cells there, a shape about them, the cause
       const rows = viewRows('d', null, (v) => { const rows = []; for (let i = 0; i < v.n; i++) if (v.dry[i] && v.kind[i] >= 5) rows.push(i); return rows; });
@@ -1727,39 +1790,95 @@ export function createNoteView(g) {
         data: [tr('notes.rot.data', '{n} RETURNED TO SILT IN 30 S', { n: d.count }), d.sparks ? tr('notes.rot.sparks', '{n} NEW LIVES SPARKED FROM SILT', { n: d.sparks }) : tr('notes.rot.why', 'THE SILT FEEDS WHAT GROWS NEXT')] };
       P.keys.push({ glyph: 'ring', text: tr('notes.key.husk', 'HUSK: THE REMAINS OF A CELL'), tone: INK2 });
     } else if (d.type === 'current') {
-      // the current: lines of flow through the view from seeds fixed in the world, chevrons running along them
+      // the current: lines of flow through the view from seeds fixed in the world, chevrons running along them. Each is
+      // traced along the water's velocity for a fixed time (so it is as long as the water there is fast, and stops short
+      // where it stills) and cut where it would turn hard: traced by its bare direction for a fixed length, a line
+      // running into a stagnation point or round an eddy folded back on itself, and as the flow changed or the view
+      // moved those hooks crumpled from frame to frame. The seeds' spacing is an octave of the view, changed only past
+      // a margin as it zooms, the old lines fading out as the new fade in; the stretch seeded is the view as drawn now
+      // (not the last look's, which lags a pan), and each line fades in where it first shows.
       if (!F.flow) return null;
-      const r = M.view.rect, step = 2 ** Math.round(Math.log2(Math.max(r[2], r[3]) / 6));
-      const i0 = Math.floor(r[0] / step), j0 = Math.floor(r[1] / step), lines = [];
-      for (let i = i0; i <= i0 + Math.ceil(r[2] / step); i++) for (let j = j0; j <= j0 + Math.ceil(r[3] / step); j++) {
-        // (each seed offset within its square by its own hash, so they do not line up)
-        const h = hashU(i * 7919 + j * 104729), x0 = (i + 0.2 + 0.6 * h) * step, y0 = (j + 0.2 + 0.6 * hashU(h * 1e9 + 17)) * step;
-        const L2 = [[x0, y0]];
-        let x = x0, y = y0;
-        for (let k = 0; k < 10; k++) { const f = F.flow(x, y), m = Math.hypot(f[0], f[1]) || 1; x += (f[0] / m) * step * 0.06; y += (f[1] / m) * step * 0.06; L2.push([x, y]); }
-        lines.push(L2);
-      }
+      const c0 = F.toWorld([F.open.l, F.open.t]), c1 = F.toWorld([F.open.r, F.open.b]);
+      const r = [c0[0], c0[1], c1[0] - c0[0], c1[1] - c0[1]], need = Math.log2(Math.max(r[2], r[3]) / 6);
+      if (!(S.oct >= need - 0.6 && S.oct <= need + 0.6)) { if (S.oct != null) { S.prevOct = S.oct; S.octAt = F.now; } S.oct = Math.round(need); }
+      const born = (S.born ||= new Map());
+      const linesAt = (oct) => {
+        const step = 2 ** oct, i0 = Math.floor(r[0] / step) - 1, j0 = Math.floor(r[1] / step) - 1, seeds = [];
+        // (the speed the lines are scaled to: the water's typical speed across these seeds)
+        let typ = 0;
+        for (let i = i0; i <= i0 + Math.ceil(r[2] / step) + 1; i++) for (let j = j0; j <= j0 + Math.ceil(r[3] / step) + 1; j++) {
+          // (each seed offset within its square by its own hash, so they do not line up)
+          const h = hashU(i * 7919 + j * 104729), x0 = (i + 0.2 + 0.6 * h) * step, y0 = (j + 0.2 + 0.6 * hashU(h * 1e9 + 17)) * step;
+          const f = F.flow(x0, y0);
+          seeds.push([x0, y0, Math.hypot(f[0], f[1]), `${oct}:${i}:${j}`]);
+          typ += Math.hypot(f[0], f[1]);
+        }
+        typ = Math.max(typ / Math.max(1, seeds.length), 1e-4);
+        // (a line at the typical speed runs 0.45 of the seeds' spacing, in 12 midpoint steps; a step turning past 0.35
+        // radians, or the whole past 1.3, ends it)
+        const N = 12, dt = (0.45 * step) / typ / N, out = [];
+        for (const [x0, y0, sp0, key] of seeds) {
+          const L = [[x0, y0]];
+          let x = x0, y = y0, turned = 0, an0 = null;
+          for (let k = 0; k < N; k++) {
+            const f1 = F.flow(x, y), f2 = F.flow(x + f1[0] * dt / 2, y + f1[1] * dt / 2);
+            if (Math.hypot(f2[0], f2[1]) < 0.15 * typ) break;
+            const an = Math.atan2(f2[1], f2[0]);
+            if (an0 != null) {
+              const dA = Math.abs(((an - an0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+              turned += dA;
+              if (dA > 0.35 || turned > 1.3) break;
+            }
+            an0 = an;
+            x += f2[0] * dt; y += f2[1] * dt;
+            L.push([x, y]);
+          }
+          if (L.length < 3) continue;
+          if (!born.has(key)) born.set(key, F.now);
+          L.a = clamp(sp0 / typ, 0.3, 1) * (reduced ? 1 : clamp((F.now - born.get(key)) / 0.6, 0, 1));
+          L.key = key;
+          out.push(L);
+        }
+        return out;
+      };
+      const xf = S.prevOct != null && !reduced ? clamp((F.now - S.octAt) / 0.8, 0, 1) : 1;
+      if (xf >= 1) S.prevOct = null;
+      const sets = [[linesAt(S.oct), xf], ...(S.prevOct != null ? [[linesAt(S.prevOct), 1 - xf]] : [])];
+      // (seeds long out of view forgotten)
+      if (born.size > 400) for (const [k2, at] of born) if (F.now - at > 30) born.delete(k2);
       P.draws.push((t) => {
         const a = g.globalAlpha, u = reduced ? 1 : clamp(t / 0.8, 0, 1);
-        g.globalAlpha = a * u;
-        g.lineWidth = 1; g.strokeStyle = rgba(LINE, 0.5);
-        g.beginPath();
-        for (const L2 of lines) { const p0 = F.toScreen(L2[0]); g.moveTo(...p0); for (const w of L2.slice(1)) g.lineTo(...F.toScreen(w)); }
-        g.stroke();
-        g.fillStyle = rgba(LINE, 0.9);
-        for (const L2 of lines) {
-          const s2 = (F.now * 0.35 + hashU(L2.length + L2[0][0] * 13)) % 1, k = Math.min(L2.length - 2, Math.floor(s2 * (L2.length - 1)));
+        g.lineWidth = 1;
+        for (const [lines, w] of sets) for (const L2 of lines) {
+          g.globalAlpha = a * u * w * L2.a;
+          g.strokeStyle = rgba(LINE, 0.5);
+          g.beginPath();
+          const p0 = F.toScreen(L2[0]);
+          g.moveTo(p0[0], p0[1]);
+          for (let k = 1; k < L2.length; k++) { const q = F.toScreen(L2[k]); g.lineTo(q[0], q[1]); }
+          g.stroke();
+          // its chevron, running along it at the same pace on every line
+          const s2 = (F.now * 0.35 + hashU(L2.key.length * 131 + Math.floor(L2[0][0] * 13) + Math.floor(L2[0][1] * 7))) % 1;
+          const k = Math.min(L2.length - 2, Math.floor(s2 * (L2.length - 1)));
           const p = F.toScreen(L2[k]), q = F.toScreen(L2[k + 1]), an2 = Math.atan2(q[1] - p[1], q[0] - p[0]);
+          g.fillStyle = rgba(LINE, 0.9);
           g.save(); g.translate(p[0], p[1]); g.rotate(an2);
           g.beginPath(); g.moveTo(3, 0); g.lineTo(-2.5, -3); g.lineTo(-1, 0); g.lineTo(-2.5, 3); g.closePath(); g.fill();
           g.restore();
         }
         g.globalAlpha = a;
       });
-      // hung on the seed nearest the view's middle (a fixed place in the world)
-      const c = [r[0] + r[2] / 2, r[1] + r[3] / 2];
-      if (S.seed && !shows(F.toScreen(S.seed), 40)) S.seed = null;
-      S.seed ||= lines.map((L2) => L2[0]).sort((p, q) => Math.hypot(p[0] - c[0], p[1] - c[1]) - Math.hypot(q[0] - c[0], q[1] - c[1]))[0];
+      // hung on a seed (a fixed place in the world): the one nearest the view's middle at first; once that leaves the
+      // view, the one nearest where it was, so the label's leader never swings across the view to the other side
+      const lines = sets[0][0], c = F.toScreen([r[0] + r[2] / 2, r[1] + r[3] / 2]);
+      if (S.seed && !shows(F.toScreen(S.seed), 40)) {
+        const was = F.toScreen(S.seed);
+        S.seed = null;
+        S.near = [clamp(was[0], F.open.l + 80, F.open.r - 80), clamp(was[1], F.open.t + 80, F.open.b - 80)];
+      }
+      const sub = (p, q) => [p[0] - q[0], p[1] - q[1]], toward = S.near || c, cands = lines.map((L2) => L2[0]).filter((p) => shows(F.toScreen(p), 40));
+      S.seed ||= cands.sort((p, q) => Math.hypot(...sub(F.toScreen(p), toward)) - Math.hypot(...sub(F.toScreen(q), toward)))[0] || null;
+      if (!S.seed) return null;
       P.anchor = F.toScreen(S.seed);
       const um = d.speed * UM_PER_UNIT;
       // i18n: Live annotations: the current: its speed in µm a second, toward {heading} (notes.compass)
@@ -2009,18 +2128,40 @@ export function createNoteView(g) {
         if (!st.w) st.w = wa;
         else { const f = 1 - Math.exp(-F.dt / STEADY.follow); st.w = [st.w[0] + (wa[0] - st.w[0]) * f, st.w[1] + (wa[1] - st.w[1]) * f]; }
         const base = F.toScreen(st.w);
-        const at = place(id, base, size, taken, F.open, allPts);
-        // where it stands: put once, where its place about its anchor was when it first showed, and held still on the
-        // screen there (as a HUD's callout: its leader reaches to the cell as it moves, so it can be read). Only when the
-        // cell has gone far from it (its leader past a third of the view) does it glide after, slowly, to keep in reach;
-        // and it always keeps inside the view.
+        let at = place(id, base, size, taken, F.open, allPts);
+        // where it stands: put where its place about its anchor was when it first showed, and held still on the screen
+        // there while its cell stays beside it (as a HUD's callout: its leader reaches to the cell as it moves, so it can
+        // be read). Once the cell has gone from beside it (a pan, the cell's own way), it glides after, smoothly, all the
+        // way back beside it, and holds again: so a label is always in its cell's neighborhood, never left across the
+        // view from it (it was held until the leader ran past a third of the view, then drawn only that close). Should
+        // its place come to be covered, it looks again about its anchor for one clear and glides there, rather than
+        // hiding; it always keeps inside the view.
+        const clampFix = (p) => [st.dir > 0 ? clamp(p[0], F.open.l + 6, F.open.r - size.w - 6) : clamp(p[0], F.open.l + size.w + 6, F.open.r - 6), clamp(p[1], F.open.t + 14, F.open.b - size.h)];
+        if (st.fix && st.vis != null) {
+          const over = (b) => taken.some((r) => r.hard && area(b, r) > 4);
+          // (looked again at most three times a second)
+          if (F.now - st.lookAt > 0.3 && over(boxAt(st.fix[0], st.fix[1], at.dir, size)) && (at.hard || !st.glide)) {
+            st.lookAt = F.now;
+            const was = st.pick;
+            st.pick = null;
+            const again = place(id, base, size, taken, F.open, allPts);
+            if (again.hard) st.pick = was; else { at = again; st.glide = true; st.movedAt = F.now; }
+          }
+        }
+        // (turned to face the other way, it is the same box on the screen, from which it glides)
+        if (st.dir != null && st.dir !== at.dir && st.fix) st.fix = [st.fix[0] + ((st.dir - at.dir) / 2) * size.w, st.fix[1]];
         st.dir = at.dir;
         st.a = 1;
         if (!st.fix) st.fix = [at.x, at.y];
         else {
-          const reach = Math.min(F.open.r - F.open.l, F.open.b - F.open.t) / 3, far = Math.hypot(at.x - st.fix[0], at.y - st.fix[1]);
-          if (far > reach) { const f = (1 - Math.exp(-F.dt / STEADY.glide)) * (1 - reach / far); st.fix = [st.fix[0] + (at.x - st.fix[0]) * f, st.fix[1] + (at.y - st.fix[1]) * f]; }
-          st.fix = [st.dir > 0 ? clamp(st.fix[0], F.open.l + 6, F.open.r - size.w - 6) : clamp(st.fix[0], F.open.l + size.w + 6, F.open.r - 6), clamp(st.fix[1], F.open.t + 14, F.open.b - size.h)];
+          const reach = clamp(STEADY.reach * Math.min(F.open.r - F.open.l, F.open.b - F.open.t), 60, 140), far = Math.hypot(at.x - st.fix[0], at.y - st.fix[1]);
+          if (far > reach) st.glide = true;
+          if (st.glide) {
+            const f = reduced ? 1 : 1 - Math.exp(-F.dt / STEADY.glide);
+            st.fix = [st.fix[0] + (at.x - st.fix[0]) * f, st.fix[1] + (at.y - st.fix[1]) * f];
+            if (far < reach / 3) st.glide = false;
+          }
+          st.fix = clampFix(st.fix);
         }
         const lx = st.fix[0], ly = st.fix[1], box = boxAt(lx, ly, st.dir, size);
         // its leader meets it at whichever end faces its cell (the cell may have gone round to its far side)
@@ -2036,9 +2177,10 @@ export function createNoteView(g) {
         // only to vanish; once shown, it stays at least STEADY.minShow whatever comes near; after that, covered, it
         // hides, and shows again only once clear for a moment
         // (against another label, the newer gives way once it has been read a moment and a half, past a blink)
-        const over = taken.filter((r) => r.hard && area(box, r) > 4), blocked = over.length > 0;
+        // (gliding to a clear place, it may pass over another a moment: not covered)
+        const over = taken.filter((r) => r.hard && area(box, r) > 4), blocked = over.length > 0 && !(F.now - (st.movedAt ?? -1e9) < 1);
         // (covered, it stays a moment and a half once read, past a blink, then gives way)
-        const staying = st.seenAt != null && F.now - st.seenAt < 1.6;
+        const staying = st.seenAt != null && F.now - st.seenAt < STEADY.minShow;
         if (st.vis == null) { st.vis = blocked ? 0 : 1; st.hide = blocked; }
         // (a note already ending that was never read is never begun: it would only show to go)
         if (n.exitAt != null && st.seenAt == null) { st.hide = true; st.gone = true; }

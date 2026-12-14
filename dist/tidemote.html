@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+cd138da7edc3", environment: "production", line: 2188, debugId: "89b4c4ed-8c99-4490-a5e8-29923153e91d" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+e0ae5a3d1347", environment: "production", line: 2188, debugId: "4b3af516-41aa-4abe-b770-71c72da17933" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -37162,13 +37162,13 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     gap: 6,
     // between one note's arrival and the next
     dwell: 6,
-    // a note stays at least this long
+    // a note stays at least this long, its story told out
     life: 16,
     // and at most this long (a single moment: lifeOne)
     lifeOne: 9,
     exit: 0.6,
     // its fade out
-    typeCool: 18,
+    typeCool: 30,
     // before another note of the same type
     keyCool: 60,
     // before the same story again
@@ -37180,18 +37180,23 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     // and until its story has held this long (a single moment: is still in view, well inside it)
     grace: 0.6,
     // a note whose cell has left the view (or whose label has no room) goes after this long
-    minLife: 3,
+    minLife: 6,
     // a note, once shown, stays at least this long, whatever becomes of what it marks (but for the
-    // camera setting off: then it fades out slowly)
+    // camera setting off: then it fades out slowly; noteview.js STEADY.minShow keeps its label as long)
     subjectCool: 60,
     // the same kind of story about the same species not again within this long (another cell of it)
     dwellLong: 12,
     // a story with much to read (a community) is held at least this long
-    ahead: 5,
-    // a new note waits for a shot with this long still to run (a single moment: aheadOne)
-    aheadOne: 5,
-    variety: 120,
+    ahead: 7,
+    // a new note waits for a shot with this long still to run (a single moment: aheadOne): its least
+    aheadOne: 7,
+    // and a moment more, so the camera does not leave before it has been read
+    variety: 180,
     // a kind of story shown in the last this many seconds counts against another of its kind
+    repeat: 1,
+    // (by this much for each time it was shown then: its score divided by 1 + repeat × times)
+    novel: 1.25,
+    // and a kind not shown in that time counts this much more
     body: 6,
     // cells bonded into one organism worth telling
     swim: 0.5,
@@ -37208,6 +37213,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     // beating, swung by its neighbors or the water, is not (0: every beat counts, as without the will)
     meet: 1 / 3,
     // two species meet (a front) only where their grounds overlap over no more than this share of the smaller
+    migrate: 0.04,
+    // world units a second, against the water, from which a species is told on the move together
     stepped: true
     // a look at the view a step a frame
   };
@@ -37363,7 +37370,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     return { count, events };
   }
   var isLiving = (k2) => k2 >= FIRST_LIFE;
-  var WATER_TYPES = /* @__PURE__ */ new Set(["heat", "cold", "drying", "current", "clump", "light", "range", "front", "barren", "deaths", "stranded", "frozen", "shade", "rain"]);
+  var WATER_TYPES = /* @__PURE__ */ new Set(["heat", "cold", "drying", "current", "clump", "light", "range", "front", "barren", "deaths", "stranded", "frozen", "shade", "rain", "rich", "migrate", "hunters"]);
   var Notes = class {
     /**
      * species(slot) -> { name, guild ('producer' | 'grazer' | 'predator' | 'scavenger'), topt, tol, serial, col } | null
@@ -37701,8 +37708,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       yield;
       for (const s of S2.by.values()) {
-        const scalds = c30(EV.scalded, s.kind);
-        if (!(scalds >= 3 && s.hot >= 0.2 * s.n || s.hot >= 8 && s.hot >= 0.4 * s.n) || !name(s.kind)) continue;
+        const scalds = c30(EV.scalded, s.kind), far = band === "wide";
+        if (!(scalds >= 3 && s.hot >= 0.2 * s.n || s.hot >= (far ? 20 : 8) && s.hot >= (far ? 0.6 : 0.4) * s.n) || !name(s.kind)) continue;
         const hot = this._hotCells(this.sp(s.kind), v);
         let fine = null;
         if (band !== "wide") for (const o of S2.by.values()) {
@@ -37714,7 +37721,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         out.push({
           type: "heat",
           key: `heat:${s.kind}`,
-          prio: 0.6,
+          prio: far && scalds < 3 ? 0.45 : 0.6,
           strength: s.hot / s.n * 10 + 2 * scalds,
           kind: s.kind,
           hot: Math.round(s.hot * S2.scale),
@@ -38130,6 +38137,123 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           all: nd,
           causes
         });
+        const rich = new Float32Array(G2), kindsAt = /* @__PURE__ */ new Map(), occ = [];
+        for (let i = 0; i < v.n; i++) {
+          const k2 = sqOf[i];
+          if (k2 < 0 || !name(v.kind[i])) continue;
+          let ks = kindsAt.get(k2);
+          if (!ks) kindsAt.set(k2, ks = /* @__PURE__ */ new Map());
+          ks.set(v.kind[i], (ks.get(v.kind[i]) || 0) + 1);
+        }
+        for (const k2 of inSq) if (sqN[k2] >= 8) {
+          rich[k2] = kindsAt.get(k2)?.size || 0;
+          occ.push(rich[k2]);
+        }
+        if (occ.length >= 8) {
+          occ.sort((a, b2) => a - b2);
+          const med = occ[occ.length >> 1], most = occ[occ.length - 1], level = med + 0.6 * (most - med);
+          const sqs = inSq.filter((k2) => sqN[k2] >= 8 && rich[k2] >= level);
+          if (most >= 5 && most >= 1.6 * Math.max(med, 1) && sqs.length <= 0.2 * inSq.length) {
+            const there = /* @__PURE__ */ new Map();
+            for (const k2 of sqs) for (const [kind, c] of kindsAt.get(k2)) there.set(kind, (there.get(kind) || 0) + c);
+            const kinds = [...there].sort((a, b2) => b2[1] - a[1]).slice(0, 3).map(([kind]) => kind);
+            out.push({
+              type: "rich",
+              key: "rich",
+              prio: 0.5,
+              strength: most / Math.max(med, 1) * 3,
+              species: most,
+              typical: med,
+              all: [...S2.by.keys()].filter((k2) => name(k2)).length,
+              kinds,
+              field: Array.from(rich),
+              level,
+              grid: [...v.grid]
+            });
+          }
+        }
+        const flow = ctx.flow || (() => [0, 0]);
+        let mv = null;
+        for (const s of S2.by.values()) {
+          const g2 = this.sp(s.kind);
+          if (!g2 || !(g2.swim > 0.1) || s.n - s.cysts < 20) continue;
+          let mx = 0, my = 0, ms = 0, m = 0;
+          for (const i of s.rows) {
+            if (v.cause[i] === CYST || v.torpid[i]) continue;
+            const f2 = flow(v.x[i], v.y[i]), a = g2.advect ?? 1, rx = v.vx[i] - f2[0] * a, ry = v.vy[i] - f2[1] * a;
+            mx += rx;
+            my += ry;
+            ms += Math.hypot(rx, ry);
+            m++;
+          }
+          if (m < 20) continue;
+          const speed = Math.hypot(mx, my) / m, align = Math.hypot(mx, my) / Math.max(ms, 1e-6);
+          if (speed >= this.T.migrate && align >= 0.5 && (!mv || speed * align > mv.speed * mv.align)) mv = { kind: s.kind, speed, align, heading: Math.atan2(my, mx), m };
+        }
+        if (mv) {
+          let fx = 0, fy = 0;
+          for (const k2 of inSq) {
+            const f2 = flow(...sqMid(k2));
+            fx += f2[0] / inSq.length;
+            fy += f2[1] / inSq.length;
+          }
+          const fs = Math.hypot(fx, fy), with_ = fs < 0.02 ? 0 : (Math.cos(mv.heading) * fx + Math.sin(mv.heading) * fy) / fs;
+          out.push({
+            type: "migrate",
+            key: `migrate:${mv.kind}`,
+            prio: 0.52,
+            strength: mv.align * 10,
+            kind: mv.kind,
+            speed: mv.speed,
+            align: mv.align,
+            heading: mv.heading,
+            cells: Math.round(mv.m * S2.scale),
+            share: mv.m / S2.living,
+            flow: with_ > 0.4 ? "with" : with_ < -0.4 ? "against" : fs < 0.02 ? "still" : "across",
+            grid: [...v.grid]
+          });
+        }
+        const hf = new Float32Array(G2), hk = /* @__PURE__ */ new Map();
+        let hn2 = 0;
+        for (let i = 0; i < v.n; i++) {
+          const k2 = sqOf[i];
+          if (k2 < 0 || v.cause[i] === CYST || this.sp(v.kind[i])?.guild !== "predator") continue;
+          hf[k2]++;
+          hn2++;
+          hk.set(v.kind[i], (hk.get(v.kind[i]) || 0) + 1);
+        }
+        if (hn2 >= 15 && hn2 <= 0.6 * S2.living) {
+          let hp = 0;
+          for (const k2 of inSq) hp = Math.max(hp, hf[k2]);
+          const level = Math.max(2, 0.35 * hp), sqs = inSq.filter((k2) => hf[k2] >= level), sqSet = new Set(sqs);
+          const inH = sqs.reduce((a, k2) => a + hf[k2], 0), lifeIn = sqs.reduce((a, k2) => a + sqN[k2], 0);
+          const share2 = inH / hn2, areaShare = sqs.length / inSq.length, dens = inH / Math.max(lifeIn, 1) / (hn2 / S2.living);
+          if (share2 >= 0.5 && areaShare <= 0.25 && dens >= 1.4) {
+            let kills = 0;
+            for (let q2 = this.events.length - 1; q2 >= 0; q2--) {
+              const e = this.events[q2];
+              if (e.t < t - W4) break;
+              if ((e.ev === "kill" || e.ev === "grazed") && sqSet.has(squareOf(v, e.x, e.y, [Ww, Hw]))) kills++;
+            }
+            const top2 = [...hk].sort((a, b2) => b2[1] - a[1])[0];
+            out.push({
+              type: "hunters",
+              key: "hunters",
+              prio: 0.5,
+              strength: share2 / Math.max(areaShare, 0.04),
+              share: share2,
+              areaShare,
+              dens,
+              kills,
+              hunters: Math.round(hn2 * S2.scale),
+              akind: top2[0],
+              species: hk.size,
+              field: Array.from(hf),
+              level,
+              grid: [...v.grid]
+            });
+          }
+        }
       }
       yield;
       {
@@ -38636,7 +38760,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (now - this.lastArrive < T3.gap) return;
       const fast = ctx.speed > T3.fast;
       while (this.shownAt.length && now - this.shownAt[0][1] > T3.variety) this.shownAt.shift();
-      const score = (c) => c.prio * (1 + 0.12 * Math.log1p(c.strength || 0)) / (1 + 0.5 * this.shownAt.filter(([t]) => t === c.type).length);
+      const score = (c) => {
+        const times = this.shownAt.reduce((a, [t]) => a + (t === c.type), 0);
+        return c.prio * (1 + 0.12 * Math.log1p(c.strength || 0)) * (times ? 1 / (1 + T3.repeat * times) : T3.novel);
+      };
       const inner = (c) => {
         if (!this._marked({ data: c, pins: c.anchor != null ? [c.anchor] : [] }, { ...ctx, visible: ctx.inner })) return false;
         const ahead = 2 * Math.max(ctx.speed, 0.25), cv = ctx.camVel || [0, 0], seen = (ctx.zoomIn ?? 0) > 0.05 && ctx.central ? ctx.central : ctx.visible;
@@ -38647,7 +38774,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         return true;
       };
       const subject = (c) => `${c.type}~${c.akind ?? c.kind ?? ""}`;
-      const pick4 = this.cands.filter((c) => !(fast && c.one) && !on2.some((n2) => n2.key === c.key || this._clash(n2.data, c)) && now - (this.keyAt.get(c.key) ?? -1e9) > T3.keyCool && now - (this.typeAt.get(c.type) ?? -1e9) > T3.typeCool && now - (this.keyAt.get(subject(c)) ?? -1e9) > T3.subjectCool && (c.type !== "web" || this.panelFree !== false) && (c.one || now - (this.firstSeen.get(c.key) ?? now) >= T3.hold) && ctx.ahead >= (c.one ? T3.aheadOne : T3.ahead) && inner(c) && (!ctx.leaving || this._goesTo({ data: c, pins: c.anchor != null ? [c.anchor] : [] }, ctx))).sort((a, b2) => score(b2) - score(a))[0];
+      const pick4 = this.cands.filter((c) => !(fast && c.one) && (!tooWide || WATER_TYPES.has(c.type)) && !on2.some((n2) => n2.key === c.key || this._clash(n2.data, c)) && now - (this.keyAt.get(c.key) ?? -1e9) > T3.keyCool && now - (this.typeAt.get(c.type) ?? -1e9) > T3.typeCool && now - (this.keyAt.get(subject(c)) ?? -1e9) > T3.subjectCool && (c.type !== "web" || this.panelFree !== false) && (c.one || now - (this.firstSeen.get(c.key) ?? now) >= T3.hold) && ctx.ahead >= (c.one ? T3.aheadOne : T3.ahead) && inner(c) && (!ctx.leaving || this._goesTo({ data: c, pins: c.anchor != null ? [c.anchor] : [] }, ctx))).sort((a, b2) => score(b2) - score(a))[0];
       if (!pick4 || this.pinned) return;
       if (on2.length >= maxOn) {
         const weak = on2.filter((n2) => now - n2.born > T3.dwell).sort((a, b2) => score(a.data) - score(b2.data))[0];
@@ -38693,6 +38820,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (a.census != null && a.census === b2.census) return true;
       for (const id of b2.track || []) if ((a.track || []).includes(id)) return true;
       const water = (t) => t === "heat" || t === "cold" || t === "frozen" || t === "stranded" || t === "drying";
+      const pair = (x2, y) => a.type === x2 && b2.type === y || a.type === y && b2.type === x2;
+      if (pair("rich", "clump") || pair("hunters", "deaths") || pair("migrate", "range") && a.kind === b2.kind) return true;
       return water(a.type) && water(b2.type);
     }
     // whether what a note points at still shows: its cells (and the cells its labels hang on) in view and clear of the
@@ -38705,7 +38834,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!c || !ctx.visible(c.x, c.y)) return false;
       }
       if (d.census != null) return !!this.stats?.by.get(d.census);
-      if (d.kind != null && d.kind >= 0 && (d.type === "heat" || d.type === "bloom" || d.type === "dormant" || d.type === "waking" || d.type === "body" || d.type === "swim")) return !!this.stats?.by.get(d.kind);
+      if (d.kind != null && d.kind >= 0 && (d.type === "heat" || d.type === "bloom" || d.type === "dormant" || d.type === "waking" || d.type === "body" || d.type === "swim" || d.type === "migrate")) return !!this.stats?.by.get(d.kind);
       return true;
     }
     /** The rows of species k's cells in the view (all, or only those dormant, torpid or too warm). */
@@ -39207,10 +39336,12 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     // a label follows its cell's own motion (a swimmer's beat) this smoothly, the camera's exactly
     roster: 0.6,
     // the roster's numbers change this often; a species passes another only with 15% more
-    minShow: 3,
+    minShow: 6,
     // a label once shown stays at least this long (as its note does: notes.js TUNE.minLife)
-    glide: 1.5,
-    // a label held on the screen glides after a cell gone far from it this slowly
+    glide: 0.45,
+    // a label held on the screen glides after a cell gone from beside it this smoothly
+    reach: 0.12,
+    // (gone this share of the view's shorter side from where the label would sit beside it, 60–140 px)
     frozen: 1.2
     // a note whose cell is lost from view fades out where it was last seen over this long
   };
@@ -40549,6 +40680,29 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         return anchorOf(st2, pts, (p2) => shows(p2, 24));
       };
       const P3 = { tone: INK4, draws: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
+      const onLoops = (loops, first) => {
+        if (S2.at && !shows(F2.toScreen(S2.at), 30)) {
+          const was = F2.toScreen(S2.at);
+          let best = null, bd = Infinity;
+          for (const L2 of loops) for (const p2 of L2) {
+            const q2 = F2.toScreen(p2);
+            if (!shows(q2, 30)) continue;
+            const dd = Math.hypot(q2[0] - was[0], q2[1] - was[1]);
+            if (dd < bd) {
+              bd = dd;
+              best = p2;
+            }
+          }
+          if (best) S2.at = best;
+        }
+        S2.at ||= first(loops);
+        return F2.toScreen(S2.at);
+      };
+      const biggest = (loops) => loops.reduce((b2, l) => l.length > b2.length ? l : b2, loops[0]);
+      const topOf = (loops) => {
+        const L2 = biggest(loops);
+        return L2.reduce((b2, p2) => p2[1] < b2[1] ? p2 : b2, L2[0]);
+      };
       const recent = (evs, kind, secs) => M2.since(M2.view.simTime - secs, evs, (e) => kind == null || e.kind === kind);
       const wide = d.band === "wide";
       const pips = (evs, tone, delay = 0, secs = 10) => {
@@ -41019,11 +41173,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const loops = gridLoops(es2, es2.neg, d.grid, -d.level, M2.view.sqIn, true);
         if (!loops.length) return null;
         P3.draws.push((t) => blob(loops, INK32, t, F2, { dash: [2, 4], width: 1.2 }));
-        if (!S2.at) {
-          const L2 = loops.reduce((b2, l) => l.length > b2.length ? l : b2, loops[0]);
-          S2.at = [L2.reduce((a, p2) => a + p2[0], 0) / L2.length, L2.reduce((a, p2) => a + p2[1], 0) / L2.length];
-        }
-        P3.anchor = F2.toScreen(S2.at);
+        P3.anchor = onLoops(loops, (ls) => {
+          const L2 = biggest(ls);
+          return [L2.reduce((a, p2) => a + p2[0], 0) / L2.length, L2.reduce((a, p2) => a + p2[1], 0) / L2.length];
+        });
         const why = d.why === "ice" ? tr("notes.barren.ice", "ICE LOCKS IT") : d.why === "stone" ? tr("notes.barren.stone", "STONE FILLS IT") : d.why === "dark" ? tr("notes.barren.dark", "TOO DARK: {pct}% LESS LIGHT THAN WHERE LIFE IS", { pct: Math.round((1 - d.lightE / Math.max(d.lightF, 1e-3)) * 100) }) : d.why === "cold" ? tr("notes.barren.cold", "COLDER: {t}° AGAINST {tf}° WHERE LIFE IS", { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : d.why === "warm" ? tr("notes.barren.warm", "WARMER: {t}° AGAINST {tf}° WHERE LIFE IS", { t: d.tE.toFixed(0), tf: d.tF.toFixed(0) }) : tr("notes.barren.unsettled", "NO LIFE HAS SPREAD HERE YET");
         P3.label = { tone: INK22, eye: tr("notes.barren.eye", "BARREN WATER"), num: pctUp(d.share), main: tr("notes.barren.main", "OF THE VIEW NEARLY EMPTY"), data: [why] };
         P3.keys.push({ glyph: "ring", text: tr("notes.key.no-life", "NO LIFE HERE"), tone: INK32 });
@@ -41032,14 +41185,66 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!loops.length) return null;
         P3.tone = HOT;
         P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
-        if (!S2.at) {
-          const L2 = loops.reduce((b2, l) => l.length > b2.length ? l : b2, loops[0]);
-          S2.at = L2.reduce((b2, p2) => p2[1] < b2[1] ? p2 : b2, L2[0]);
-        }
-        P3.anchor = F2.toScreen(S2.at);
+        P3.anchor = onLoops(loops, topOf);
         const top = causeList(Object.entries(d.causes).sort((a, b2) => b2[1] - a[1]).slice(0, 3).map(([c, k2]) => tr("notes.cause-count", "{cause} {n}", { cause: causeUp(c), n: k2 })));
         P3.label = { tone: HOT, tag: tr("notes.deaths.tag", "KILLING GROUND"), num: String(d.died), main: tr("notes.deaths.main", "DIED HERE IN 30 S"), data: [top, tr("notes.deaths.share", "{pct} OF ALL THE DEATHS IN VIEW", { pct: pctUp(d.died / d.all) })] };
         P3.keys.push({ glyph: "square", text: tr("notes.key.most-died", "WHERE MOST DIED"), tone: HOT });
+      } else if (d.type === "rich") {
+        const loops = gridLoops(S2.rich ||= {}, d.field, d.grid, d.level, M2.view.sqIn, true);
+        if (!loops.length) return null;
+        P3.draws.push((t) => blob(loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06] }));
+        P3.anchor = onLoops(loops, topOf);
+        const most = d.kinds.map((k2) => short(sp(k2)?.name)).filter(Boolean).join(" · ");
+        P3.label = {
+          tone: CYAN2,
+          eye: tr("notes.rich.eye", "RICHEST WATER"),
+          num: String(d.species),
+          main: tr("notes.rich.main", "SPECIES SIDE BY SIDE"),
+          data: [tr("notes.rich.typical", "{typical} IN A TYPICAL PATCH · {all} IN VIEW", { typical: d.typical, all: d.all }), ...most ? [tr("notes.rich.most", "MOST: {names}", { names: most })] : []]
+        };
+        P3.keys.push({ glyph: "ring", text: tr("notes.key.rich", "THE MOST SPECIES TOGETHER"), tone: CYAN2 });
+      } else if (d.type === "migrate") {
+        const sh = ride(S2.ride0 ||= {}, M2.rows(d.kind), d.kind, d.grid[2], 0.3);
+        if (!sh || !sh.loops[0]) return null;
+        const col = sp(d.kind)?.col || rgba2(INK4, 0.9), L0 = sh.loops.reduce((b2, l) => l.length > b2.length ? l : b2, sh.loops[0]);
+        P3.draws.push((t) => blob(sh.loops, INK4, t, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
+        S2.mid ||= [L0.reduce((a, p2) => a + p2[0], 0) / L0.length, L0.reduce((a, p2) => a + p2[1], 0) / L0.length];
+        S2.top ||= L0.reduce((b2, p2) => p2[1] < b2[1] ? p2 : b2, L0[0]);
+        const o = sh.at(), mid = F2.toScreen([o[0] + S2.mid[0], o[1] + S2.mid[1]]);
+        const len2 = clamp9(Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t) / 6, 40, 110);
+        if (shows(mid)) P3.draws.push((t) => arrow(mid[0] - Math.cos(d.heading) * len2 / 2, mid[1] - Math.sin(d.heading) * len2 / 2, d.heading, len2, INK4, t - 0.3));
+        P3.anchor = F2.toScreen([o[0] + S2.top[0], o[1] + S2.top[1]]);
+        const um = d.speed * UM_PER_UNIT;
+        P3.label = {
+          tone: INK4,
+          eye: tr("notes.migrate.eye", "ON THE MOVE"),
+          num: um >= 10 ? String(Math.round(um)) : um.toFixed(1),
+          main: nm(d.kind),
+          kind: d.kind,
+          data: [
+            tr("notes.migrate.data", "µm/s TOWARD {heading} · {n} CELLS AS ONE", { heading: compass2(d.heading), n: d.cells }),
+            d.flow === "with" ? tr("notes.migrate.with", "SWIMMING WITH THE CURRENT") : d.flow === "against" ? tr("notes.migrate.against", "SWIMMING AGAINST THE CURRENT") : d.flow === "across" ? tr("notes.migrate.across", "SWIMMING ACROSS THE CURRENT") : tr("notes.migrate.still", "THE WATER STILL: ITS OWN SWIMMING")
+          ]
+        };
+        P3.keys.push({ glyph: "ring", text: tr("notes.key.range", "RANGE OF {name}", { name: nm(d.kind) }), tone: INK4 });
+      } else if (d.type === "hunters") {
+        const loops = gridLoops(S2.hunt ||= {}, d.field, d.grid, d.level, M2.view.sqIn, true);
+        if (!loops.length) return null;
+        P3.tone = HOT;
+        P3.draws.push((t) => blob(loops, HOT, t, F2, { dash: [7, 3], width: 1.4 }));
+        P3.anchor = onLoops(loops, topOf);
+        P3.label = {
+          tone: HOT,
+          tag: tr("notes.hunters.tag", "HUNTING GROUND"),
+          num: pctUp(d.share),
+          main: tr("notes.hunters.main", "OF THE PREDATORS IN VIEW"),
+          data: [
+            tr("notes.hunters.area", "IN {area} OF THE WATER · {n}× THEIR SHARE ELSEWHERE", { area: pctUp(d.areaShare), n: d.dens.toFixed(1) }),
+            d.kills ? tr("notes.hunters.kills", "{n} KILLED HERE IN 30 S", { n: d.kills }) : tr("notes.hunters.why", "PREDATORS FOLLOW THEIR PREY"),
+            tr("notes.hunters.most", "MOSTLY {name}", { name: short(sp(d.akind)?.name) })
+          ]
+        };
+        P3.keys.push({ glyph: "square", text: tr("notes.key.hunters", "WHERE THE PREDATORS GATHER"), tone: HOT });
       } else if (d.type === "stranded") {
         const rows = viewRows("d", null, (v) => {
           const rows2 = [];
@@ -41186,36 +41391,76 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.keys.push({ glyph: "ring", text: tr("notes.key.husk", "HUSK: THE REMAINS OF A CELL"), tone: INK22 });
       } else if (d.type === "current") {
         if (!F2.flow) return null;
-        const r = M2.view.rect, step = 2 ** Math.round(Math.log2(Math.max(r[2], r[3]) / 6));
-        const i0 = Math.floor(r[0] / step), j0 = Math.floor(r[1] / step), lines = [];
-        for (let i = i0; i <= i0 + Math.ceil(r[2] / step); i++) for (let j2 = j0; j2 <= j0 + Math.ceil(r[3] / step); j2++) {
-          const h2 = hashU2(i * 7919 + j2 * 104729), x0 = (i + 0.2 + 0.6 * h2) * step, y0 = (j2 + 0.2 + 0.6 * hashU2(h2 * 1e9 + 17)) * step;
-          const L2 = [[x0, y0]];
-          let x2 = x0, y = y0;
-          for (let k2 = 0; k2 < 10; k2++) {
-            const f2 = F2.flow(x2, y), m = Math.hypot(f2[0], f2[1]) || 1;
-            x2 += f2[0] / m * step * 0.06;
-            y += f2[1] / m * step * 0.06;
-            L2.push([x2, y]);
+        const c0 = F2.toWorld([F2.open.l, F2.open.t]), c1 = F2.toWorld([F2.open.r, F2.open.b]);
+        const r = [c0[0], c0[1], c1[0] - c0[0], c1[1] - c0[1]], need = Math.log2(Math.max(r[2], r[3]) / 6);
+        if (!(S2.oct >= need - 0.6 && S2.oct <= need + 0.6)) {
+          if (S2.oct != null) {
+            S2.prevOct = S2.oct;
+            S2.octAt = F2.now;
           }
-          lines.push(L2);
+          S2.oct = Math.round(need);
+        }
+        const born = S2.born ||= /* @__PURE__ */ new Map();
+        const linesAt = (oct) => {
+          const step = 2 ** oct, i0 = Math.floor(r[0] / step) - 1, j0 = Math.floor(r[1] / step) - 1, seeds = [];
+          let typ = 0;
+          for (let i = i0; i <= i0 + Math.ceil(r[2] / step) + 1; i++) for (let j2 = j0; j2 <= j0 + Math.ceil(r[3] / step) + 1; j2++) {
+            const h2 = hashU2(i * 7919 + j2 * 104729), x0 = (i + 0.2 + 0.6 * h2) * step, y0 = (j2 + 0.2 + 0.6 * hashU2(h2 * 1e9 + 17)) * step;
+            const f2 = F2.flow(x0, y0);
+            seeds.push([x0, y0, Math.hypot(f2[0], f2[1]), `${oct}:${i}:${j2}`]);
+            typ += Math.hypot(f2[0], f2[1]);
+          }
+          typ = Math.max(typ / Math.max(1, seeds.length), 1e-4);
+          const N2 = 12, dt2 = 0.45 * step / typ / N2, out = [];
+          for (const [x0, y0, sp0, key2] of seeds) {
+            const L2 = [[x0, y0]];
+            let x2 = x0, y = y0, turned = 0, an0 = null;
+            for (let k2 = 0; k2 < N2; k2++) {
+              const f1 = F2.flow(x2, y), f2 = F2.flow(x2 + f1[0] * dt2 / 2, y + f1[1] * dt2 / 2);
+              if (Math.hypot(f2[0], f2[1]) < 0.15 * typ) break;
+              const an2 = Math.atan2(f2[1], f2[0]);
+              if (an0 != null) {
+                const dA = Math.abs((an2 - an0 + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+                turned += dA;
+                if (dA > 0.35 || turned > 1.3) break;
+              }
+              an0 = an2;
+              x2 += f2[0] * dt2;
+              y += f2[1] * dt2;
+              L2.push([x2, y]);
+            }
+            if (L2.length < 3) continue;
+            if (!born.has(key2)) born.set(key2, F2.now);
+            L2.a = clamp9(sp0 / typ, 0.3, 1) * (reduced ? 1 : clamp9((F2.now - born.get(key2)) / 0.6, 0, 1));
+            L2.key = key2;
+            out.push(L2);
+          }
+          return out;
+        };
+        const xf = S2.prevOct != null && !reduced ? clamp9((F2.now - S2.octAt) / 0.8, 0, 1) : 1;
+        if (xf >= 1) S2.prevOct = null;
+        const sets = [[linesAt(S2.oct), xf], ...S2.prevOct != null ? [[linesAt(S2.prevOct), 1 - xf]] : []];
+        if (born.size > 400) {
+          for (const [k2, at2] of born) if (F2.now - at2 > 30) born.delete(k2);
         }
         P3.draws.push((t) => {
           const a = g2.globalAlpha, u = reduced ? 1 : clamp9(t / 0.8, 0, 1);
-          g2.globalAlpha = a * u;
           g2.lineWidth = 1;
-          g2.strokeStyle = rgba2(LINE, 0.5);
-          g2.beginPath();
-          for (const L2 of lines) {
+          for (const [lines2, w2] of sets) for (const L2 of lines2) {
+            g2.globalAlpha = a * u * w2 * L2.a;
+            g2.strokeStyle = rgba2(LINE, 0.5);
+            g2.beginPath();
             const p0 = F2.toScreen(L2[0]);
-            g2.moveTo(...p0);
-            for (const w2 of L2.slice(1)) g2.lineTo(...F2.toScreen(w2));
-          }
-          g2.stroke();
-          g2.fillStyle = rgba2(LINE, 0.9);
-          for (const L2 of lines) {
-            const s2 = (F2.now * 0.35 + hashU2(L2.length + L2[0][0] * 13)) % 1, k2 = Math.min(L2.length - 2, Math.floor(s2 * (L2.length - 1)));
+            g2.moveTo(p0[0], p0[1]);
+            for (let k3 = 1; k3 < L2.length; k3++) {
+              const q3 = F2.toScreen(L2[k3]);
+              g2.lineTo(q3[0], q3[1]);
+            }
+            g2.stroke();
+            const s2 = (F2.now * 0.35 + hashU2(L2.key.length * 131 + Math.floor(L2[0][0] * 13) + Math.floor(L2[0][1] * 7))) % 1;
+            const k2 = Math.min(L2.length - 2, Math.floor(s2 * (L2.length - 1)));
             const p2 = F2.toScreen(L2[k2]), q2 = F2.toScreen(L2[k2 + 1]), an2 = Math.atan2(q2[1] - p2[1], q2[0] - p2[0]);
+            g2.fillStyle = rgba2(LINE, 0.9);
             g2.save();
             g2.translate(p2[0], p2[1]);
             g2.rotate(an2);
@@ -41230,9 +41475,15 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           }
           g2.globalAlpha = a;
         });
-        const c = [r[0] + r[2] / 2, r[1] + r[3] / 2];
-        if (S2.seed && !shows(F2.toScreen(S2.seed), 40)) S2.seed = null;
-        S2.seed ||= lines.map((L2) => L2[0]).sort((p2, q2) => Math.hypot(p2[0] - c[0], p2[1] - c[1]) - Math.hypot(q2[0] - c[0], q2[1] - c[1]))[0];
+        const lines = sets[0][0], c = F2.toScreen([r[0] + r[2] / 2, r[1] + r[3] / 2]);
+        if (S2.seed && !shows(F2.toScreen(S2.seed), 40)) {
+          const was = F2.toScreen(S2.seed);
+          S2.seed = null;
+          S2.near = [clamp9(was[0], F2.open.l + 80, F2.open.r - 80), clamp9(was[1], F2.open.t + 80, F2.open.b - 80)];
+        }
+        const sub = (p2, q2) => [p2[0] - q2[0], p2[1] - q2[1]], toward = S2.near || c, cands = lines.map((L2) => L2[0]).filter((p2) => shows(F2.toScreen(p2), 40));
+        S2.seed ||= cands.sort((p2, q2) => Math.hypot(...sub(F2.toScreen(p2), toward)) - Math.hypot(...sub(F2.toScreen(q2), toward)))[0] || null;
+        if (!S2.seed) return null;
         P3.anchor = F2.toScreen(S2.seed);
         const um = d.speed * UM_PER_UNIT;
         P3.label = {
@@ -41489,17 +41740,36 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             st2.w = [st2.w[0] + (wa2[0] - st2.w[0]) * f2, st2.w[1] + (wa2[1] - st2.w[1]) * f2];
           }
           const base = F2.toScreen(st2.w);
-          const at2 = place(id, base, size, taken, F2.open, allPts);
+          let at2 = place(id, base, size, taken, F2.open, allPts);
+          const clampFix = (p2) => [st2.dir > 0 ? clamp9(p2[0], F2.open.l + 6, F2.open.r - size.w - 6) : clamp9(p2[0], F2.open.l + size.w + 6, F2.open.r - 6), clamp9(p2[1], F2.open.t + 14, F2.open.b - size.h)];
+          if (st2.fix && st2.vis != null) {
+            const over2 = (b2) => taken.some((r2) => r2.hard && area(b2, r2) > 4);
+            if (F2.now - st2.lookAt > 0.3 && over2(boxAt(st2.fix[0], st2.fix[1], at2.dir, size)) && (at2.hard || !st2.glide)) {
+              st2.lookAt = F2.now;
+              const was = st2.pick;
+              st2.pick = null;
+              const again = place(id, base, size, taken, F2.open, allPts);
+              if (again.hard) st2.pick = was;
+              else {
+                at2 = again;
+                st2.glide = true;
+                st2.movedAt = F2.now;
+              }
+            }
+          }
+          if (st2.dir != null && st2.dir !== at2.dir && st2.fix) st2.fix = [st2.fix[0] + (st2.dir - at2.dir) / 2 * size.w, st2.fix[1]];
           st2.dir = at2.dir;
           st2.a = 1;
           if (!st2.fix) st2.fix = [at2.x, at2.y];
           else {
-            const reach = Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t) / 3, far = Math.hypot(at2.x - st2.fix[0], at2.y - st2.fix[1]);
-            if (far > reach) {
-              const f2 = (1 - Math.exp(-F2.dt / STEADY.glide)) * (1 - reach / far);
+            const reach = clamp9(STEADY.reach * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t), 60, 140), far = Math.hypot(at2.x - st2.fix[0], at2.y - st2.fix[1]);
+            if (far > reach) st2.glide = true;
+            if (st2.glide) {
+              const f2 = reduced ? 1 : 1 - Math.exp(-F2.dt / STEADY.glide);
               st2.fix = [st2.fix[0] + (at2.x - st2.fix[0]) * f2, st2.fix[1] + (at2.y - st2.fix[1]) * f2];
+              if (far < reach / 3) st2.glide = false;
             }
-            st2.fix = [st2.dir > 0 ? clamp9(st2.fix[0], F2.open.l + 6, F2.open.r - size.w - 6) : clamp9(st2.fix[0], F2.open.l + size.w + 6, F2.open.r - 6), clamp9(st2.fix[1], F2.open.t + 14, F2.open.b - size.h)];
+            st2.fix = clampFix(st2.fix);
           }
           const lx = st2.fix[0], ly = st2.fix[1], box = boxAt(lx, ly, st2.dir, size);
           let intoLens = false;
@@ -41514,8 +41784,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           }
           const near = st2.dir > 0 ? an2[0] <= lx + size.w / 2 : an2[0] >= lx - size.w / 2;
           const ex = near ? lx - st2.dir * 4 : lx + st2.dir * (size.w + 4);
-          const over = taken.filter((r2) => r2.hard && area(box, r2) > 4), blocked = over.length > 0;
-          const staying = st2.seenAt != null && F2.now - st2.seenAt < 1.6;
+          const over = taken.filter((r2) => r2.hard && area(box, r2) > 4), blocked = over.length > 0 && !(F2.now - (st2.movedAt ?? -1e9) < 1);
+          const staying = st2.seenAt != null && F2.now - st2.seenAt < STEADY.minShow;
           if (st2.vis == null) {
             st2.vis = blocked ? 0 : 1;
             st2.hide = blocked;
@@ -57988,7 +58258,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
         beat: g2.beat?.[0] ?? 0,
         beatHz: g2.beat?.[1] ?? 0,
         tree: !!growPlan(g2, K3),
-        tail: hasTails(g2, K3)
+        tail: hasTails(g2, K3),
+        // (how hard it swims, and how much of the current carries it: a species on the move is told against the water)
+        swim: g2.swim ?? 0,
+        advect: g2.advect ?? 1
       } : null;
     };
     const notes = new Notes({ species: noteSp, world: () => eng.grid, tune: K3.beatWill ? {} : { beatWill: 0 } });

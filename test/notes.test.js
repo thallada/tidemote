@@ -499,3 +499,161 @@ test('balance split bar keeps large negative and positive totals inside the anno
     assert.ok(pos.r <= plate.r, `positive total right ${pos.r} stays inside plate right ${plate.r}`);
   }
 });
+
+test('from afar, water merely warm is not told scalding: only deaths seen, or most of a species too warm', () => {
+  const heatAt = (hotShare, scalds) => {
+    const N = notes(), cells = [];
+    for (let k = 0; k < 60; k++) cells.push({ id: 10 + k, x: 5 + (k % 30) * 3, y: 20 + Math.floor(k / 30) * 3, kind: Wd, tx: k < 60 * hotShare ? 1.5 : 0 });
+    for (let k = 0; k < 40; k++) cells.push({ id: 200 + k, x: 5 + (k % 20) * 4, y: 60 + Math.floor(k / 20) * 3, kind: Hd });
+    const evs = Array.from({ length: scalds }, (_, k) => ({ ev: 'scalded', kind: Wd, id: 900 + k, x: 20, y: 20, tick: 610 }));
+    N.ingest(scan(cells));
+    N.ingest(scan(cells, { simTime: 10.2, tick: 612, ring: ring(evs, evs.length) }));
+    N.update(ctx(100, { ppu: 10 }));
+    return N.cands.find((c) => c.type === 'heat');
+  };
+  // up close a fifth of them in water past what they bear with a few scalded is told, and so is 40% too warm; from
+  // afar 40% too warm with none scalded is not
+  assert.equal(heatAt(0.4, 0), undefined);
+  assert.ok(heatAt(0.7, 0));
+  assert.ok(heatAt(0.3, 3));
+});
+
+test('a kind of story told lately gives way to the view\'s others', () => {
+  const N = notes();
+  const s = { prio: 0.6, strength: 10 }, o = { prio: 0.45, strength: 10 };
+  // (the same score as schedule() gives: a kind never told counts more, one told counts less each time)
+  N.shownAt = [['heat', 0]];
+  const cells = [];
+  for (let k = 0; k < 12; k++) for (const kind of [Wd, Hd]) cells.push({ id: 1000 * kind + k, x: 10 + k * 3, y: 10 + kind, kind, tx: kind === Wd ? 1.5 : 0 });
+  N.ingest(scan(cells));
+  N.cands = [{ type: 'heat', key: 'heat:x', ...s }, { type: 'range', key: 'range:x', ...o }];
+  N.firstSeen = new Map([['heat:x', 0], ['range:x', 0]]);
+  N.schedule(ctx(100, { ppu: 10, inner: () => true, ahead: Infinity }));
+  assert.equal(N.notes[0].type, 'range');
+});
+
+// a world of many species in squares (100 / NOTE_TG units a side), the view's cells all named
+const SPX = { ...SP };
+for (let k = 0; k < 12; k++) SPX[FIRST_LIFE + 10 + k] = { name: `Sp${k}`, guild: k < 3 ? 'predator' : k < 6 ? 'grazer' : 'producer', topt: 20, tol: 6, swim: k === 4 ? 0.8 : 0, advect: 0.5 };
+const notesX = () => new Notes({ species: (k) => SPX[k] || null, world: () => WORLD, tune: { stepped: false } });
+const sq = 100 / NOTE_TG;
+// cells spread through every square of the view, `per` a square, of the kinds kindAt(i, j, q) gives
+function spread(per, kindAt, extra = () => ({})) {
+  const cells = [];
+  for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) for (let q = 0; q < per; q++) {
+    cells.push({ id: cells.length + 1, x: (i + 0.1 + 0.8 * ((q * 0.37) % 1)) * sq, y: (j + 0.1 + 0.8 * ((q * 0.61) % 1)) * sq, kind: kindAt(i, j, q), ...extra(i, j, q) });
+  }
+  return cells;
+}
+const look = (N, cells, o = {}) => { N.ingest(scan(cells)); N.ingest(scan(cells, { simTime: 10.2 })); N.update(ctx(100, { ppu: 10, ...o })); return N.cands; };
+
+test('the richest water: a patch where many more species live side by side than in the rest of the view', () => {
+  // two species a square everywhere, ten in a 2 × 2 patch
+  const cells = spread(10, (i, j, q) => FIRST_LIFE + 10 + (i >= 6 && i < 8 && j >= 6 && j < 8 ? 2 + (q % 10) : 6 + (q % 2)));
+  const r = look(notesX(), cells).find((c) => c.type === 'rich');
+  assert.ok(r);
+  assert.equal(r.species, 10);
+  assert.equal(r.typical, 2);
+  // everywhere alike: none
+  assert.equal(look(notesX(), spread(10, (i, j, q) => FIRST_LIFE + 10 + 6 + (q % 3))).find((c) => c.type === 'rich'), undefined);
+});
+
+test('a species on the move: its swimmers heading one way together, against the water', () => {
+  const kindAt = (i, j, q) => FIRST_LIFE + 10 + (q < 2 ? 4 : 7);
+  // the swimmers moving east at 0.1 a second, the rest still; the water still
+  const cells = spread(6, kindAt, (i, j, q) => (q < 2 ? { vx: 0.1 + 0.03 * Math.sin(q + i * j), vy: 0.03 * Math.cos(i + j) } : {}));
+  const m = look(notesX(), cells).find((c) => c.type === 'migrate');
+  assert.ok(m);
+  assert.equal(m.kind, FIRST_LIFE + 14);
+  assert.ok(Math.abs(m.heading) < 0.4);
+  assert.equal(m.flow, 'still');
+  // carried by a current east at 0.2 with half of it carrying them (advect 0.5): their own swimming is what is told
+  const flow = () => [0.2, 0];
+  const carried = spread(6, kindAt, (i, j, q) => (q < 2 ? { vx: 0.1 + 0.1, vy: 0 } : { vx: 0.1 }));
+  const m2 = look(notesX(), carried, { flow }).find((c) => c.type === 'migrate');
+  assert.ok(m2 && m2.flow === 'with' && Math.abs(m2.speed - 0.1) < 0.01);
+  // milling every which way: none
+  const milling = spread(6, kindAt, (i, j, q) => (q < 2 ? { vx: 0.1 * Math.cos(i * 2.1 + j * 1.3 + q), vy: 0.1 * Math.sin(i * 2.1 + j * 1.3 + q) } : {}));
+  assert.equal(look(notesX(), milling).find((c) => c.type === 'migrate'), undefined);
+});
+
+test('the hunters\' ground: where the predators in view gather', () => {
+  // predators only in a 3 × 3 patch, thick there; the rest producers everywhere
+  const cells = spread(8, (i, j, q) => FIRST_LIFE + 10 + (i >= 2 && i < 5 && j >= 2 && j < 5 && q < 3 ? 0 : 6 + (q % 3)));
+  const h = look(notesX(), cells).find((c) => c.type === 'hunters');
+  assert.ok(h);
+  assert.equal(h.akind, FIRST_LIFE + 10);
+  assert.ok(h.share > 0.9 && h.areaShare < 0.1);
+  // spread through the view: none
+  assert.equal(look(notesX(), spread(8, (i, j, q) => FIRST_LIFE + 10 + (q === 0 ? 0 : 6 + (q % 3)))).find((c) => c.type === 'hunters'), undefined);
+});
+
+// a stand-in for the canvas the view draws on: what it strokes (polylines in screen px) and the text it writes
+function fakeCanvas() {
+  const out = { lines: [], texts: [] };
+  let path = [], cur = null;
+  const noopPath = () => ({ moveTo() {}, lineTo() {}, arc() {}, rect() {}, closePath() {} });
+  out.g = {
+    font: '', fontStretch: 'normal', letterSpacing: '0px', textAlign: 'left', fillStyle: '', strokeStyle: '', lineWidth: 1, lineJoin: 'miter', globalAlpha: 1,
+    save() {}, restore() {}, translate() {}, rotate() {}, clip() {}, fill() {}, setLineDash() {}, arc() {}, rect() {}, fillRect() {}, strokeText() {},
+    beginPath() { path = []; cur = null; }, closePath() {},
+    moveTo(x, y) { cur = [[x, y]]; path.push(cur); }, lineTo(x, y) { if (cur) cur.push([x, y]); },
+    stroke() { for (const p of path) if (p.length > 2) out.lines.push(p); },
+    newPath: noopPath, hatch: () => '',
+    measureText: (s) => ({ width: s.length * 8.5 }),
+    fillText(s, x, y) { out.texts.push({ s, x, y }); },
+  };
+  return out;
+}
+
+test('the current\'s lines never fold back on themselves, however the water turns', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  // eddies a fifth of the view across, and a drift through them
+  const flow = (x, y) => [0.05 + 0.1 * Math.sin(y / 3) * Math.cos(x / 3), -0.1 * Math.cos(y / 3) * Math.sin(x / 3)];
+  const note = { id: 1, type: 'current', born: 0, exitAt: null, data: { type: 'current', speed: 0.06, heading: 0 } };
+  let worst = 0, n = 0;
+  for (let f = 0; f < 30; f++) {
+    C.lines.length = 0;
+    // (the view panning east)
+    const pan = f * 0.4;
+    view.draw({ now: 1 + f / 60, dt: 1 / 60, ppu: 10, world: [100, 100], notes: [note], model: N, flow,
+      species: () => null, project: (p) => [(p.x - pan) * 10, p.y * 10], radius: () => 5,
+      open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+    for (const L of C.lines) {
+      let turn = 0;
+      for (let k = 2; k < L.length; k++) {
+        const a = Math.atan2(L[k - 1][1] - L[k - 2][1], L[k - 1][0] - L[k - 2][0]), b = Math.atan2(L[k][1] - L[k - 1][1], L[k][0] - L[k - 1][0]);
+        turn += Math.abs(((b - a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+      }
+      worst = Math.max(worst, turn); n++;
+    }
+  }
+  assert.ok(n > 100, `drew ${n} lines`);
+  assert.ok(worst < 1.6, `a line turned ${worst.toFixed(2)} radians`);
+});
+
+test('a label stays in the neighborhood of its cell as the view pans past it', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 80, y: 50, kind: Wd, vx: 0.5 }, { id: 2, x: 20, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  const note = { id: 1, type: 'sprint', born: 0, exitAt: null, readAt: 0, data: { type: 'sprint', actor: 1, akind: Wd, kind: Wd, speed: 0.5, times: 8, heading: 0 } };
+  let worst = 0;
+  // the camera pans east 60 units in 4 s: the cell, at x 80, crosses the view from its right to its left
+  for (let f = 0; f < 240; f++) {
+    C.texts.length = 0;
+    const pan = f * 0.25, now = 1 + f / 60;
+    view.draw({ now, dt: 1 / 60, ppu: 10, world: [100, 100], notes: [note], model: N,
+      species: () => ({ name: 'Yuskol Luvilix', guild: 'predator', col: '#cfe86a' }), project: (p) => [(p.x - pan) * 10 + 100, p.y * 10], radius: () => 5,
+      open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+    const cellX = (80 - pan) * 10 + 100, t = C.texts.find((x) => x.s.includes('FASTEST'));
+    if (t && f > 30 && cellX > 50 && cellX < 950) worst = Math.max(worst, Math.abs(t.x - cellX));
+  }
+  // (held still while the cell stays beside it; drawn back beside it once it has gone; never across the view)
+  assert.ok(worst > 0 && worst < 300, `the label lay ${worst.toFixed(0)} px from its cell`);
+});
