@@ -423,3 +423,21 @@ test('adaptation: the split step, held while a step is split on Auto, fixed when
   assert.deepEqual(adaptation(top, { split: { v: false, auto: true } }).at(-1), ['split', 0, 'best']);
   assert.deepEqual(adaptation(top, { split: { v: false, auto: false } }).at(-1), ['split', 0, 'fixed']);
 });
+
+test('a 92% top rung eases gently before 85% and still gates major effects down and back up', () => {
+  const fineLadder = [1, 0.92, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.25];
+  const off = { level: 0, auto: true, cost: 0 };
+  const knobs = { sea: { level: 1, auto: true, cost: 3 }, specks: off, stone: off, haze: off,
+    neighbors: { level: 2, auto: true, cost: 2, rel: [0.97, 0.98, 1] },
+    bloom: { level: 1, auto: true, cost: 3 }, interiors: { level: 1, auto: true, cost: 4, ratio: 0.5 },
+    microscope: { level: 1, auto: true, cost: 6, other: 0 } };
+  // First step down takes 0.92 before turning off any major effect
+  assert.deepEqual(decide(base({ draw: 2, knobs, scale: { cur: 1, ladder: fineLadder, floor: 0.5, auto: true } })), { id: 'scale', to: 0.92 });
+  // When drawing dominates, 0.92 steps down to 0.85 next
+  const late = all({ sea: off, specks: off, stone: off, bloom: { level: 1, auto: true, cost: 1.5 }, interiors: off, microscope: off });
+  assert.deepEqual(decide(base({ draw: 9, knobs: late, scale: { cur: 0.92, ladder: fineLadder, floor: 0.5, auto: true } })), { id: 'scale', to: 0.85 });
+  // Climbing back up, major effects still return before the last step 0.92 -> 1
+  const down = all({ bloom: { level: 0, auto: true, cost: 0, full: 0.4 } });
+  assert.deepEqual(decide(base({ behind: false, gpu: 6, knobs: down, scale: { cur: 0.92, ladder: fineLadder, floor: 0.5, auto: true } })), { id: 'bloom', to: 1 });
+  assert.deepEqual(decide(base({ behind: false, gpu: 6, knobs: all(), scale: { cur: 0.92, ladder: fineLadder, floor: 0.5, auto: true } })), { id: 'scale', to: 1 });
+});

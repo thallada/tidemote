@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4", environment: "production", line: 2188, debugId: "f1db9fb2-bc7e-414a-ad0e-b0c4f95c9bdc" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4", environment: "production", line: 2188, debugId: "52c5a4f2-96f1-48ed-b1cc-66b556c5341f" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -26320,7 +26320,7 @@ ${m}`;
       }
       if (this.K.heat) run2("heatMain", Math.ceil(cells / HEAT_WG));
       if (!prof) pass.end();
-      if (prof) this._gatherKey = null;
+      if (prof) this._gatherGen = null;
       else if (this._carry) {
         const p2 = enc.beginComputePass();
         p2.setPipeline(this.cpCarry);
@@ -26393,6 +26393,7 @@ ${m}`;
     _finishHalf() {
       if (!this.halfOwed) return;
       this.halfOwed = false;
+      this._gatherGen = null;
       const enc = this.device.createCommandEncoder();
       this._step(enc, this.dt, void 0, -1, null, 2);
       const job = this._censusCopy(enc);
@@ -27122,6 +27123,7 @@ ${m}`;
       const noteJob = N2 > 0 ? this._notesCopy(enc, shownTime) : null;
       const tsEndAt1 = slot ? { querySet: tm.qs, endOfPassWriteIndex: 1 } : void 0;
       const drew = !!target2 && (hold == null || hold || !this.holdCam);
+      if (!drew && (stepping || finishing)) this._gatherGen = null;
       if (target2 && hold == null) this._render(enc, { target: target2, cam, time, dpr, selId, loupe, specimen, tsBegin, tsEnd: tsEndAt1 });
       else if (target2) {
         if (drew) {
@@ -28115,15 +28117,16 @@ ${m}`;
         u[17] = gh;
         new Float32Array(u.buffer)[18] = time;
         new Float32Array(u.buffer)[19] = (this.simTime + (this._shownLag ?? 0)) % 4096;
-        const key = `${u.subarray(0, 16).join()},${this.worldGeneration}`;
+        const wgX = Math.max(u[8], u[12]), wgY = Math.max(u[9], u[13]), wgZ = specLod ? 2 : 1;
+        const covered = this._gatherGen === this.worldGeneration && this._carry && this._carry[0] >= wgX && this._carry[1] >= wgY && this._carry[2] >= wgZ;
         this._gatherN = ((this._gatherN ?? 0) + 1) % 4;
         u[2] = this._gatherN;
-        u[3] = key === this._gatherKey ? this.fx.contactsEvery : 0;
+        u[3] = covered ? this.fx.contactsEvery : 0;
         u[11] = this._gatherT ?? 0;
-        this._gatherKey = key;
+        this._gatherGen = this.worldGeneration;
         this._gatherT = u[18];
         new Float32Array(u.buffer)[10] = this._animRate ?? 1;
-        this._carry = [Math.max(u[8], u[12]), Math.max(u[9], u[13]), specLod ? 2 : 1];
+        this._carry = [Math.min(gw, wgX + 2), Math.min(gh, wgY + 2), wgZ];
         d.queue.writeBuffer(this.b.inbondU, 0, u);
         const maxPs = Math.max(mainDetail ? ps : 0, loupeLod ? new Float32Array(this.viewDataL)[7] : 0, specLod ? new Float32Array(this.viewDataS)[7] : 0);
         if (mainDetail && ps >= 5.5) {
@@ -28178,7 +28181,7 @@ ${m}`;
         } else this._flagOn = false;
         pass2.end();
       } else {
-        this._gatherKey = this._carry = null;
+        this._gatherGen = this._carry = null;
         this._flagOn = false;
         this._evOn = false;
         this._fxWatch.fill(0);
@@ -50813,10 +50816,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "73c9b0b7c72f1c48") return;
+      if (localStorage.getItem(key) === "101ab2733e36bd28") return;
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "73c9b0b7c72f1c48");
+          localStorage.setItem(key, "101ab2733e36bd28");
         } catch {
         }
       }).catch(() => {
@@ -51331,7 +51334,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
       log: [],
       waits: 0,
       frameMain: 0,
-      mainAcc: 0
+      mainAcc: 0,
+      heldPpu: 0
     };
     const clearFrames = () => {
       perf.frameDt.length = 0;
@@ -51403,6 +51407,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       perf.hold = 6e4;
       perf.ceiling = renderScale;
       perf.ceilingUntil = now + perf.hold;
+      perf.heldPpu = ppu();
       perf.judged = ms / T3;
       tuneLog(now, "overload", renderScale);
     }
@@ -56964,7 +56969,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       }
     }
     const simBound = () => sim.on ? sim.share : 0;
-    const SCALES = [1, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.25];
+    const SCALES = [1, 0.92, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.25];
     function resetAdapt() {
       clearFrames();
       perf.goodWindows = 0;
@@ -56982,6 +56987,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       perf.probeUntil = 0;
       perf.probed = false;
       perf.raised = null;
+      perf.heldPpu = 0;
       perf.calmUntil = performance.now() + 2e3;
       for (const k2 of Object.values(tune)) k2.hold = 0;
     }
@@ -57046,6 +57052,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         perf.fails = climbed && !perf.probed ? perf.fails + 1 : 0;
         perf.hold = holdAfter(perf.fails);
         perf.ceilingUntil = now + perf.hold;
+        perf.heldPpu = ppu();
         if (climbed) {
           undoClimb(now);
           return;
@@ -57078,8 +57085,17 @@ ${stack2}`, contentType: "text/plain" }] : [];
         if (perf.probed) perf.probeFails = 0;
         perf.raised = null;
       }
+      if (perf.heldPpu > 0 && ppu() < perf.heldPpu * 0.7) {
+        perf.ceilingUntil = 0;
+        perf.probeUntil = 0;
+        perf.fails = 0;
+        perf.probeFails = 0;
+        perf.heldPpu = 0;
+        for (const k2 of Object.values(tune)) k2.hold = 0;
+      }
       if (!j2.room) return;
-      const held = now < perf.ceilingUntil, probeOk = !held && now >= perf.probeUntil;
+      const clearHeadroom = hasTS && perf.gpu > 0 && perf.gpu < 0.6 * T3;
+      const held = now < perf.ceilingUntil && !clearHeadroom, probeOk = !held && now >= perf.probeUntil;
       const best = Object.keys(tune).every((k2) => !tuneAuto(k2) || tune[k2].level === KNOBS[k2].levels.length - 1) && (!auto || renderScale >= 1 - 1e-3);
       if (perf.slow > 1 && fasterFirst({ slow: perf.slow, best })) {
         const faster = T3 * (perf.slow - 1) / perf.slow, m2 = ticksFor(faster);
@@ -57097,7 +57113,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         return;
       }
       if (tuneSteps(false, now, T3, auto ? state.perf.floor : renderScale, 1, held, null, probeOk)) {
-        perf.goodWindows = 0;
+        perf.goodWindows = !perf.probed && clearHeadroom ? 1 : 0;
         perf.raisedAt = now;
       }
       if (best && perf.slow === 1) perf.why = "";

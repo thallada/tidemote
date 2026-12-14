@@ -798,7 +798,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // ------------------------------------------------------------ perf
   const perf = { samples: [], gpu: 0, fps: 0, frames: 0, worldFps: 0, worldFrames: 0, fpsT: performance.now(), frameDt: [], lastSubmit: 0, rafMs: 0, rafLonger: 0, mainMs: 0, goodWindows: 0, ceiling: 1, ceilingUntil: 0, lastAdjust: performance.now(),
     stepMs: 0, simS: 0, renderR: 0, presentR: 0, worldAt: 0, stepCredit: 0, ticks: 1, held: false, fine: 0, split: false, halfShare: 0, half0: null, ticksAt: 0, rate: 1, rateT: performance.now(), rateSim: 0, stepsS: 0, rateSteps: 0,
-    slow: 1, slowCeiling: 0, why: '', stutterWindows: 0, externalAt: -Infinity, raisedAt: 0, hold: 0, fails: 0, probeFails: 0, probeUntil: 0, probed: false, raised: null, profAt: performance.now(), calmUntil: 0, lateWindows: 0, judged: 1, log: [], waits: 0, frameMain: 0, mainAcc: 0 };
+    slow: 1, slowCeiling: 0, why: '', stutterWindows: 0, externalAt: -Infinity, raisedAt: 0, hold: 0, fails: 0, probeFails: 0, probeUntil: 0, probed: false, raised: null, profAt: performance.now(), calmUntil: 0, lateWindows: 0, judged: 1, log: [], waits: 0, frameMain: 0, mainAcc: 0, heldPpu: 0 };
   // the frames since the adaptation last judged (their intervals, and how many of them waited on the GPU)
   const clearFrames = () => { perf.frameDt.length = 0; perf.waits = 0; };
   let calibWait = null;
@@ -861,7 +861,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     if (filmDense) { filmDense = false; resizeDue = true; }
     perf.why = 'GPU overloaded'; /* i18n-ignore (a key, shown through WHY_WORDS) */ perf.goodWindows = 0; perf.lastAdjust = now; clearFrames();
-    perf.hold = 60000; perf.ceiling = renderScale; perf.ceilingUntil = now + perf.hold;
+    perf.hold = 60000; perf.ceiling = renderScale; perf.ceilingUntil = now + perf.hold; perf.heldPpu = ppu();
     perf.judged = ms / T; tuneLog(now, 'overload', renderScale);
   }
   const waitFrames = (n) => new Promise((res) => frameWaiters.push({ n, res }));
@@ -5870,10 +5870,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
   const simBound = () => (sim.on ? sim.share : 0);
   // render scales the auto resolution steps between (down to the floor chosen in Settings)
-  const SCALES = [1, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.25];
+  const SCALES = [1, 0.92, 0.85, 0.7, 0.6, 0.5, 0.42, 0.35, 0.25];
   function resetAdapt() {
     clearFrames(); perf.goodWindows = 0; perf.lateWindows = 0; perf.stutterWindows = 0; perf.ceiling = 1; perf.ceilingUntil = 0; perf.lastAdjust = performance.now();
-    perf.slow = 1; perf.why = ''; perf.raisedAt = 0; perf.hold = 0; perf.fails = 0; perf.probeFails = 0; perf.probeUntil = 0; perf.probed = false; perf.raised = null; perf.calmUntil = performance.now() + 2000;
+    perf.slow = 1; perf.why = ''; perf.raisedAt = 0; perf.hold = 0; perf.fails = 0; perf.probeFails = 0; perf.probeUntil = 0; perf.probed = false; perf.raised = null; perf.heldPpu = 0; perf.calmUntil = performance.now() + 2000;
     for (const k of Object.values(tune)) k.hold = 0;
   }
   // The render scale below Auto lowest (a floor raised since it was set, a film's scale let go)
@@ -5945,6 +5945,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       perf.fails = climbed && !perf.probed ? perf.fails + 1 : 0;
       perf.hold = holdAfter(perf.fails);
       perf.ceilingUntil = now + perf.hold;
+      perf.heldPpu = ppu();
       // a step up that frames ran late after is taken back, nothing else (this window was its, not the world's)
       if (climbed) { undoClimb(now); return; }
       // The browser's own pace: it hands out frames at most every second vblank while this page's work, the
@@ -5969,8 +5970,14 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     // a step up that frames kept up with: the next that fails starts its hold afresh, a probe's too
     if (perf.raised && now - perf.raisedAt >= 6000) { if (perf.probed) perf.probeFails = 0; perf.raised = null; }
+    // Zooming out substantially lightens pixel work, so drop stale zoomed-in hold timers instead of waiting 20-60 s.
+    if (perf.heldPpu > 0 && ppu() < perf.heldPpu * 0.7) {
+      perf.ceilingUntil = 0; perf.probeUntil = 0; perf.fails = 0; perf.probeFails = 0; perf.heldPpu = 0;
+      for (const k of Object.values(tune)) k.hold = 0;
+    }
     if (!j.room) return;
-    const held = now < perf.ceilingUntil, probeOk = !held && now >= perf.probeUntil;
+    const clearHeadroom = hasTS && perf.gpu > 0 && perf.gpu < 0.60 * T;
+    const held = now < perf.ceilingUntil && !clearHeadroom, probeOk = !held && now >= perf.probeUntil;
     // nothing the tuner moves held back (the frame rate's climb to 60 waits for it)
     const best = Object.keys(tune).every((k) => !tuneAuto(k) || tune[k].level === KNOBS[k].levels.length - 1) && (!auto || renderScale >= 1 - 1e-3);
     // A faster frame rate costs a drawing and a shorter step per frame, in less time. A coarse step
@@ -5994,7 +6001,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     }
     // the tuner's: the step that brings back the most for its cost, if it fits, or tried anyway once no frame has
     // been late for perf.hold (src/tuner.js)
-    if (tuneSteps(false, now, T, auto ? state.perf.floor : renderScale, 1, held, null, probeOk)) { perf.goodWindows = 0; perf.raisedAt = now; }
+    if (tuneSteps(false, now, T, auto ? state.perf.floor : renderScale, 1, held, null, probeOk)) {
+      perf.goodWindows = !perf.probed && clearHeadroom ? 1 : 0;
+      perf.raisedAt = now;
+    }
     if (best && perf.slow === 1) perf.why = '';
   }
   // a knob as the tuner's decide sees it (the haze's and the microscope's cost is the composite's, in the state the
