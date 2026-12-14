@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+88efdfac4ff8", environment: "production", line: 2188, debugId: "308bfa97-4169-446d-8959-5c2897ba3ee3" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+06e629e25207", environment: "production", line: 2188, debugId: "a9a46fdd-b6c3-4671-adf7-589ebcc8b4a8" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39372,6 +39372,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   };
   var GRAZE_REACH = 2.5;
   var REVEAL = { mode: "sonar", dur: 1.5 };
+  var SONAR_GAP = 40;
+  var SONAR_MAX = 4;
   var STEADY = {
     settle: 0.12,
     // a cell's mark eases out a new sample's correction
@@ -40495,27 +40497,27 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (keep && keep.length > 2) shown.push(keep);
         n2 += drawn;
       }
-      const paint = (fa2 = 1) => {
+      const paint = (fa2 = 1, Q3 = P3) => {
         if (o.fill && fa2 > 0) {
           g2.globalAlpha = a * fIn * fa2 * o.fill[1];
           g2.fillStyle = o.fill[0];
-          g2.fill(P3, "evenodd");
+          g2.fill(Q3, "evenodd");
         }
         if (o.hatch && fa2 > 0) {
           const h0 = F2.toScreen([0, 0]);
           g2.globalAlpha = a * fIn * fa2 * (o.hatchA ?? 0.7);
           g2.fillStyle = hatchAt(tone, h0[0], h0[1]);
-          g2.fill(P3, "evenodd");
+          g2.fill(Q3, "evenodd");
         }
-        g2.globalAlpha = a * fIn;
+        g2.globalAlpha = a * fIn * fa2;
         g2.lineJoin = "round";
         g2.lineWidth = 3;
         g2.strokeStyle = HALO;
-        g2.stroke(P3);
+        g2.stroke(Q3);
         g2.lineWidth = o.width || 1.2;
         g2.strokeStyle = o.col || rgba2(tone, 0.9);
         if (o.dash) g2.setLineDash(o.dash);
-        g2.stroke(P3);
+        g2.stroke(Q3);
         g2.setLineDash([]);
       };
       if (!moving || !shown.length) paint();
@@ -40524,6 +40526,41 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (stats) stats.edge = Math.max(stats.edge || 0, n2);
       if (A2 && top) A2.point("zone", owner, top[0], top[1]);
       return top;
+    }
+    function patches(loops) {
+      const box = (L2) => {
+        const b2 = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+        for (const [x2, y] of L2) {
+          b2.l = Math.min(b2.l, x2);
+          b2.r = Math.max(b2.r, x2);
+          b2.t = Math.min(b2.t, y);
+          b2.b = Math.max(b2.b, y);
+        }
+        return b2;
+      };
+      const join2 = (a, b2) => ({ l: Math.min(a.l, b2.l), t: Math.min(a.t, b2.t), r: Math.max(a.r, b2.r), b: Math.max(a.b, b2.b) });
+      const near = (a, b2) => a.l - SONAR_GAP <= b2.r && b2.l - SONAR_GAP <= a.r && a.t - SONAR_GAP <= b2.b && b2.t - SONAR_GAP <= a.b;
+      let ps = loops.map((L2) => ({ bb: box(L2), loops: [L2] }));
+      for (let again = true; again; ) {
+        again = false;
+        for (let i = 0; i < ps.length; i++) for (let j2 = ps.length - 1; j2 > i; j2--) {
+          if (!near(ps[i].bb, ps[j2].bb)) continue;
+          ps[i] = { bb: join2(ps[i].bb, ps[j2].bb), loops: ps[i].loops.concat(ps[j2].loops) };
+          ps.splice(j2, 1);
+          again = true;
+        }
+      }
+      if (ps.length > SONAR_MAX) {
+        const size = (p2) => (p2.bb.r - p2.bb.l) * (p2.bb.b - p2.bb.t);
+        ps.sort((a, b2) => size(b2) - size(a));
+        const rest = { bb: null, loops: [], quiet: true };
+        for (const p2 of ps.slice(SONAR_MAX)) {
+          rest.loops.push(...p2.loops);
+          rest.bb = rest.bb ? join2(rest.bb, p2.bb) : p2.bb;
+        }
+        ps = [...ps.slice(0, SONAR_MAX), rest];
+      }
+      return ps;
     }
     function reveal(mode, loops, bb, e, u, tone, alpha, paint, o) {
       const line2 = (x0, y0, x1, y1, w2, al2) => {
@@ -40535,37 +40572,50 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         g2.stroke();
       };
       if (mode === "sonar") {
-        const from = revealFrom ? LM ? mp(revealFrom) : revealFrom : [(bb.l + bb.r) / 2, (bb.t + bb.b) / 2];
-        let far = 1;
-        for (const L2 of loops) for (const p2 of L2) far = Math.max(far, Math.hypot(p2[0] - from[0], p2[1] - from[1]));
-        const R2 = Math.max(0.5, (far + 6) * e);
-        g2.save();
-        g2.beginPath();
-        g2.arc(from[0], from[1], R2, 0, TAU3);
-        g2.clip();
-        paint();
-        g2.restore();
-        const fade = alpha * Math.min(1, 4 * (1 - e)) * 0.9;
-        g2.strokeStyle = HALO;
-        g2.lineWidth = 3;
-        g2.globalAlpha = fade;
-        g2.beginPath();
-        g2.arc(from[0], from[1], R2, 0, TAU3);
-        g2.stroke();
-        g2.strokeStyle = rgba2(tone, 0.95);
-        g2.lineWidth = 1.2;
-        g2.beginPath();
-        g2.arc(from[0], from[1], R2, 0, TAU3);
-        g2.stroke();
-        g2.setLineDash([2, 4]);
-        g2.globalAlpha = fade * 0.5;
-        g2.beginPath();
-        g2.arc(from[0], from[1], R2 * 0.82, 0, TAU3);
-        g2.stroke();
-        g2.setLineDash([]);
-        for (let q2 = 0; q2 < 4; q2++) {
-          const an2 = q2 * Math.PI / 2 + e * 0.6, c = Math.cos(an2), s2 = Math.sin(an2);
-          line2(from[0] + c * (R2 - 5), from[1] + s2 * (R2 - 5), from[0] + c * (R2 + 7), from[1] + s2 * (R2 + 7), 1.4, fade);
+        for (const c of patches(loops)) {
+          const Q3 = g2.newPath();
+          for (const L2 of c.loops) {
+            Q3.moveTo(L2[0][0], L2[0][1]);
+            for (let i = 1; i < L2.length; i++) Q3.lineTo(L2[i][0], L2[i][1]);
+            Q3.closePath();
+          }
+          if (c.quiet) {
+            paint(e, Q3);
+            continue;
+          }
+          const b2 = c.bb, an2 = revealFrom ? LM ? mp(revealFrom) : revealFrom : null;
+          const from = an2 && an2[0] >= b2.l && an2[0] <= b2.r && an2[1] >= b2.t && an2[1] <= b2.b ? an2 : [(b2.l + b2.r) / 2, (b2.t + b2.b) / 2];
+          let far = 1;
+          for (const L2 of c.loops) for (const p2 of L2) far = Math.max(far, Math.hypot(p2[0] - from[0], p2[1] - from[1]));
+          const R2 = Math.max(0.5, (far + 6) * e);
+          g2.save();
+          g2.beginPath();
+          g2.arc(from[0], from[1], R2, 0, TAU3);
+          g2.clip();
+          paint(1, Q3);
+          g2.restore();
+          const fade = alpha * Math.min(1, 4 * (1 - e)) * 0.9;
+          g2.strokeStyle = HALO;
+          g2.lineWidth = 3;
+          g2.globalAlpha = fade;
+          g2.beginPath();
+          g2.arc(from[0], from[1], R2, 0, TAU3);
+          g2.stroke();
+          g2.strokeStyle = rgba2(tone, 0.95);
+          g2.lineWidth = 1.2;
+          g2.beginPath();
+          g2.arc(from[0], from[1], R2, 0, TAU3);
+          g2.stroke();
+          g2.setLineDash([2, 4]);
+          g2.globalAlpha = fade * 0.5;
+          g2.beginPath();
+          g2.arc(from[0], from[1], R2 * 0.82, 0, TAU3);
+          g2.stroke();
+          g2.setLineDash([]);
+          for (let q2 = 0; q2 < 4; q2++) {
+            const an22 = q2 * Math.PI / 2 + e * 0.6, co2 = Math.cos(an22), s2 = Math.sin(an22);
+            line2(from[0] + co2 * (R2 - 5), from[1] + s2 * (R2 - 5), from[0] + co2 * (R2 + 7), from[1] + s2 * (R2 + 7), 1.4, fade);
+          }
         }
       } else if (mode === "scan") {
         const y = bb.t - 4 + (bb.b - bb.t + 8) * e, l = bb.l - 14, r = bb.r + 14;

@@ -735,3 +735,38 @@ test('an area comes in by its sweep from when it is first drawn, however late af
   const done = Math.ceil(REVEAL.dur * 30) + first + 2;
   assert.ok(radii.slice(done).every((r) => r < 10), 'and is gone once the area is in (other marks draw small dots)');
 });
+
+test('sonar sweeps each patch of an area from its own middle, and at most a few at once', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const run = (bumps) => {
+    const C = fakeCanvas(), view = createNoteView(C.g);
+    const arcs = [];
+    C.g.arc = (x, y, r) => { if (r > 4) arcs.push([x, y, r]); };
+    const N = notesX();
+    N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+    N.update(ctx(10));
+    const G = NOTE_TG * NOTE_TG, field = new Array(G).fill(0), s = 100 / NOTE_TG;
+    for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) for (const [bx, by, br] of bumps) field[j * NOTE_TG + i] = Math.max(field[j * NOTE_TG + i], 10 * (1 - Math.hypot((i + 0.5) * s - bx, (j + 0.5) * s - by) / br));
+    const note = { id: 3, type: 'deaths', born: 0, readAt: 0, exitAt: null, track: [], pins: [],
+      data: { type: 'deaths', field, level: 4, grid: [0, 0, s], died: 41, all: 60, causes: { kill: 22, scalded: 12, starved: 7 } } };
+    let most = 0, widest = 0;
+    for (let f = 0; f < 60; f++) {
+      arcs.length = 0;
+      view.draw({ now: 5 + f / 30, dt: 1 / 30, ppu: 10, world: [100, 100], notes: [note], model: N, species: () => null,
+        project: (p) => [p.x * 10, p.y * 10], radius: () => 5, open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+      const centers = new Set(arcs.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`));
+      most = Math.max(most, centers.size);
+      for (const a of arcs) widest = Math.max(widest, a[2]);
+    }
+    return { most, widest };
+  };
+  // two patches far apart: a ring each, neither reaching across to the other
+  const two = run([[20, 20, 12], [80, 80, 12]]);
+  assert.equal(two.most, 2);
+  assert.ok(two.widest < 250, `each ring keeps to its patch (widest ${Math.round(two.widest)} px)`);
+  // a scatter of specks: no more than SONAR_MAX rings
+  const specks = [];
+  for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) specks.push([10 + a * 20, 10 + b * 20, 7]);
+  const many = run(specks);
+  assert.ok(many.most >= 2 && many.most <= 4, `a few rings, not one a speck (${many.most})`);
+});
