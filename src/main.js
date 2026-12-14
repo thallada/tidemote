@@ -2,7 +2,7 @@ import { createSound, songClip, DEFAULT_VOLUME } from './audio/sound.js';
 import { voiceOf } from './audio/mapping.js';
 import { signalAt } from './audio/motif.js';
 import { V_SCALE } from './audio/listen.js';
-import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, compactState } from './engine.js';
+import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, compactState, particleBindBytes } from './engine.js';
 import { genomeSerial, readGenome, writeGenome, parseParticle, thermalGuild, dietGuild, mobilityGuild, growPlan, hasTails } from './genome.js';
 import { seasonAt, createClimate, abioRate, EVENT_TYPES, EVENT_NAME, excursionAt, eraName, eventSpan } from './climate.js';
 import { countPools } from './geography.js';
@@ -1119,7 +1119,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
   function maxParticles() {
     const lim = device.limits;
-    const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 40 / 4096) * 4096;
+    // (every per-particle buffer bound whole must fit one binding: the widest, not a particle's 40 bytes)
+    const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / particleBindBytes(K) / 4096) * 4096;
     return Math.min(hardCap, 8388608, Math.floor(MAX_CELLS * K.density * 0.95), window.__MC_MAX || Infinity);
   }
   // the count measured this session (the menu's Auto offers it again without measuring)
