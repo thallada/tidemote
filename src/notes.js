@@ -23,7 +23,7 @@ export const TUNE = {
   dwell: 6,        // a note stays at least this long, its story told out
   life: 16,        // and at most this long (a single moment: lifeOne)
   lifeOne: 9,
-  exit: 0.6,       // its fade out
+  exit: 0.9,       // its fade out (and an area's withdrawing: noteview.js REVEAL)
   typeCool: 30,    // before another note of the same type
   keyCool: 60,     // before the same story again
   fast: 4,         // past this speed, single moments are too quick to follow: only what holds for a while

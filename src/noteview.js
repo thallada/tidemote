@@ -53,6 +53,10 @@ const TYPE = {
 const GRAZE_REACH = 2.5;
 
 // how steadily (seconds, but for the placement's score and px)
+// how a stretch of the world (an area: a killing ground, a range, the water too warm...) comes in and goes:
+// 'sonar', 'scan', 'trace' (reveal in createNoteView), or 'fade'; over `dur` seconds in (and the note's exit out)
+export const REVEAL = { mode: 'sonar', dur: 1.1 };
+
 const STEADY = {
   settle: 0.12,    // a cell's mark eases out a new sample's correction
   fade: 0.25,      // a cell's mark fades in or out
@@ -73,6 +77,9 @@ export function createNoteView(g) {
   const marks = new Map();
   const rosterSt = { at: -1e9, rows: [] }, modeSt = {};
   let A = null, owner = '', ref = null, stats = null;
+  // (the note whose marks are drawing: how far it has gone out, 0..1, as it ends, and its anchor, where a shape's reveal
+  // begins)
+  let exitU = 0, revealFrom = null;
   // the labels' boxes last frame (a link's verb gives way to a label already there)
   let lastLabels = [], nextLabels = [];
   // (widths measured before the page's face arrived are the fallback's: measured again once it has)
@@ -927,13 +934,18 @@ export function createNoteView(g) {
   // the loops drawn: hatched (fixed to the world), filled, outlined solid, dotted or dashed; fading in
   function blob(loops, tone, t, F, o = {}) {
     if (!loops.length) return null;
-    const P = g.newPath(), a = g.globalAlpha;
+    const P = g.newPath(), a0 = g.globalAlpha, rv = REVEAL.mode;
+    // (going out, it is drawn whole-strength as it withdraws, rather than fading with the rest of its note's marks, and
+    // fades only at the last)
+    const a = rv !== 'fade' && exitU > 0 ? (a0 / Math.max(0.05, 1 - exitU)) * Math.min(1, 4 * (1 - exitU)) : a0;
     let top = null, n = 0;
     // (each loop moved, whole, by the world's size to lie on the side of its wrap the view is on: a shape found about
     // one side of the seam shows whole wherever the camera is)
     // (o.at: the loops are about an origin that rides with their cells, where it is now)
-    const fIn = (reduced ? 1 : clamp(t / 0.5, 0, 1)) * (o.vis ?? 1);
-    if (!(fIn > 0)) return null;
+    // how far it has come in (or, its note ending, gone out again): REVEAL
+    const u = reduced ? 1 : Math.min(clamp(t / (rv === 'fade' ? 0.5 : REVEAL.dur), 0, 1), 1 - exitU);
+    const fIn = (rv === 'fade' ? u : 1) * (o.vis ?? 1);
+    if (!(fIn > 0) || !(u > 0)) return null;
     const mk = F.marks || F.open, bg = bendGrid(F), k = F.ppu, B = EDGE_BAND + EDGE_RAMP;
     // (the view's mapping is a scale and a shift: taken from where the world's origin shows, so each point costs a
     // multiply rather than a call; each point then bent by the water where it is, as each cell is, rather than all by
@@ -942,9 +954,11 @@ export function createNoteView(g) {
     // thousands of points, most of them closer than that from afar, and the path costs by its points)
     const base = (LM ? F.toScreenRaw : F.toScreen)([0, 0]);
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
+    // (the loops as drawn, kept while it comes in or goes: the reveal measures them)
+    const moving = rv !== 'fade' && u < 1, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
-      const bx = base[0] + sx * k, by = base[1] + sy * k;
+      const bx = base[0] + sx * k, by = base[1] + sy * k, keep = moving ? [] : null;
       let lx = 0, ly = 0, drawn = 0;
       for (let i = 0; i < L.length; i++) {
         let x = bx + L[i][0] * k, y = by + L[i][1] * k;
@@ -954,27 +968,93 @@ export function createNoteView(g) {
         if (drawn && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
         if (drawn) P.lineTo(x, y); else P.moveTo(x, y);
         if (!top || y < top[1]) top = [x, y];
+        if (keep) { keep.push([x, y]); bb.l = Math.min(bb.l, x); bb.r = Math.max(bb.r, x); bb.t = Math.min(bb.t, y); bb.b = Math.max(bb.b, y); }
         lx = x; ly = y; drawn++;
       }
       P.closePath();
+      if (keep && keep.length > 2) shown.push(keep);
       n += drawn;
     }
-    if (o.fill) { g.globalAlpha = a * fIn * o.fill[1]; g.fillStyle = o.fill[0]; g.fill(P, 'evenodd'); }
-    if (o.hatch) {
-      const o0 = F.toScreen([0, 0]);
-      g.globalAlpha = a * fIn * (o.hatchA ?? 0.7); g.fillStyle = hatchAt(tone, o0[0], o0[1]); g.fill(P, 'evenodd');
-    }
-    g.globalAlpha = a * fIn;
-    g.lineJoin = 'round';
-    g.lineWidth = 3; g.strokeStyle = HALO; g.stroke(P);
-    g.lineWidth = o.width || 1.2; g.strokeStyle = o.col || rgba(tone, 0.9);
-    if (o.dash) g.setLineDash(o.dash);
-    g.stroke(P);
-    g.setLineDash([]);
-    g.globalAlpha = a;
+    // the shape itself: filled, hatched, outlined (fa: how much of its fill and hatching shows)
+    const paint = (fa = 1) => {
+      if (o.fill && fa > 0) { g.globalAlpha = a * fIn * fa * o.fill[1]; g.fillStyle = o.fill[0]; g.fill(P, 'evenodd'); }
+      if (o.hatch && fa > 0) {
+        const h0 = F.toScreen([0, 0]);
+        g.globalAlpha = a * fIn * fa * (o.hatchA ?? 0.7); g.fillStyle = hatchAt(tone, h0[0], h0[1]); g.fill(P, 'evenodd');
+      }
+      g.globalAlpha = a * fIn;
+      g.lineJoin = 'round';
+      g.lineWidth = 3; g.strokeStyle = HALO; g.stroke(P);
+      g.lineWidth = o.width || 1.2; g.strokeStyle = o.col || rgba(tone, 0.9);
+      if (o.dash) g.setLineDash(o.dash);
+      g.stroke(P);
+      g.setLineDash([]);
+    };
+    if (!moving || !shown.length) paint();
+    else reveal(rv, shown, bb, ease(u), u, tone, a * fIn, paint, o);
+    g.globalAlpha = a0;
     if (stats) stats.edge = Math.max(stats.edge || 0, n);
     if (A && top) A.point('zone', owner, top[0], top[1]);
     return top;
+  }
+  // A shape coming in (or going, its note ending) by REVEAL.mode, e its eased progress (0..1):
+  // - sonar: a ring sweeps out from the note's anchor, the shape inside it shown, ticked at its quarters;
+  // - scan: a scanline runs down the shape from its top, the shape above it shown, ticked at both ends;
+  // - trace: each outline is drawn on from its top, a bright head leading, and its fill and hatching come up once it
+  //   has closed.
+  function reveal(mode, loops, bb, e, u, tone, alpha, paint, o) {
+    const line = (x0, y0, x1, y1, w, al) => { g.globalAlpha = al; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+    if (mode === 'sonar') {
+      const from = revealFrom ? (LM ? mp(revealFrom) : revealFrom) : [(bb.l + bb.r) / 2, (bb.t + bb.b) / 2];
+      let far = 1;
+      for (const L of loops) for (const p of L) far = Math.max(far, Math.hypot(p[0] - from[0], p[1] - from[1]));
+      const R = Math.max(0.5, (far + 6) * e);
+      g.save(); g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.clip(); paint(); g.restore();
+      // (the ring at its front, and a fainter one behind it, fading as it reaches the shape's farthest point)
+      const fade = alpha * Math.min(1, 4 * (1 - e)) * 0.9;
+      g.strokeStyle = HALO; g.lineWidth = 3; g.globalAlpha = fade; g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.stroke();
+      g.strokeStyle = rgba(tone, 0.95); g.lineWidth = 1.2; g.beginPath(); g.arc(from[0], from[1], R, 0, TAU); g.stroke();
+      g.setLineDash([2, 4]); g.globalAlpha = fade * 0.5; g.beginPath(); g.arc(from[0], from[1], R * 0.82, 0, TAU); g.stroke(); g.setLineDash([]);
+      for (let q = 0; q < 4; q++) {
+        const an = q * Math.PI / 2 + e * 0.6, c = Math.cos(an), s2 = Math.sin(an);
+        line(from[0] + c * (R - 5), from[1] + s2 * (R - 5), from[0] + c * (R + 7), from[1] + s2 * (R + 7), 1.4, fade);
+      }
+    } else if (mode === 'scan') {
+      const y = bb.t - 4 + (bb.b - bb.t + 8) * e, l = bb.l - 14, r = bb.r + 14;
+      g.save(); g.beginPath(); g.rect(bb.l - 40, bb.t - 40, bb.r - bb.l + 80, y - bb.t + 40); g.clip(); paint(); g.restore();
+      const fade = alpha * Math.min(1, 4 * (1 - e));
+      g.strokeStyle = HALO; line(l, y, r, y, 3, fade * 0.9);
+      g.strokeStyle = rgba(tone, 0.95); line(l, y, r, y, 1.2, fade);
+      // (a trail of fainter lines behind it, and its end ticks)
+      for (let q = 1; q <= 3; q++) line(l + 8, y - q * 4, r - 8, y - q * 4, 1, fade * 0.25 / q);
+      line(l, y - 6, l, y + 6, 1.4, fade); line(r, y - 6, r, y + 6, 1.4, fade);
+    } else {
+      // trace: the outlines drawn on together, each from its top, as far as e of its length
+      const Pp = g.newPath(), heads = [];
+      for (const L of loops) {
+        let i0 = 0;
+        for (let i = 1; i < L.length; i++) if (L[i][1] < L[i0][1]) i0 = i;
+        let len = 0;
+        for (let i = 0; i < L.length; i++) { const p = L[(i0 + i) % L.length], q = L[(i0 + i + 1) % L.length]; len += Math.hypot(q[0] - p[0], q[1] - p[1]); }
+        let left = len * e, p = L[i0];
+        Pp.moveTo(p[0], p[1]);
+        for (let i = 0; i < L.length && left > 0; i++) {
+          const q = L[(i0 + i + 1) % L.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          if (d >= left) { const f = left / Math.max(d, 1e-6); p = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; Pp.lineTo(p[0], p[1]); left = 0; break; }
+          Pp.lineTo(q[0], q[1]); left -= d; p = q;
+        }
+        heads.push(p);
+      }
+      // (its fill and hatching come up as the outline closes)
+      const fa = clamp((u - 0.7) / 0.3, 0, 1);
+      if (fa > 0) paint(fa);
+      g.globalAlpha = alpha; g.lineJoin = 'round';
+      g.lineWidth = 3; g.strokeStyle = HALO; g.stroke(Pp);
+      g.lineWidth = (o.width || 1.2) + 0.2; g.strokeStyle = o.col || rgba(tone, 0.95); g.stroke(Pp);
+      g.fillStyle = rgba(tone, 1);
+      for (const h of heads) { g.beginPath(); g.rect(h[0] - 2.5, h[1] - 2.5, 5, 5); g.fill(); g.strokeStyle = rgba(tone, 0.6); line(h[0] - 9, h[1], h[0] + 9, h[1], 1, alpha * 0.6); line(h[0], h[1] - 9, h[0], h[1] + 9, 1, alpha * 0.6); }
+    }
+    g.globalAlpha = alpha;
   }
 
   // ------------------------------------------------------------------ one note, planned
@@ -2053,6 +2133,8 @@ export function createNoteView(g) {
       const shown = P.panel ? 1 : lay.get(n.id * 2)?.shown ?? 0;
       g.globalAlpha = out * shown;
       owner = `n${n.id}`;
+      exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0;
+      revealFrom = P.anchor;
       if (A && P.anchor) A.point('anchor', n.id, P.anchor[0], P.anchor[1]);
       if (shown > 0.01) for (const d of P.draws) d(t);
       g.globalAlpha = 1;
@@ -2075,6 +2157,8 @@ export function createNoteView(g) {
           const shown = P.panel ? 1 : lay.get(n.id * 2)?.shown ?? 0, out = n.exitAt != null ? clamp(1 - (F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 1;
           if (shown <= 0.01) continue;
           g.globalAlpha = out * shown;
+          exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0;
+          revealFrom = P.anchor;
           for (const d of P.draws) d(F.now - n.born);
         }
       } finally { LM = null; A = a0; F.toScreen = toScreen; g.globalAlpha = 1; g.restore(); }
@@ -2289,5 +2373,7 @@ export function createNoteView(g) {
   const textOut = (...a) => { cur = null; owner = 'plate'; text(...a); cur = null; };
   // the audit (src/noteaudit.js): on, off ('reset' afresh), or with no argument its summary
   const audit = (on) => { if (on === undefined) return A ? A.summary() : null; A = on ? A || createAudit() : null; if (A && on === 'reset') A.reset(); return !!A; };
-  return { draw, audit, text: textOut, width: (k, s) => { const w = width(k, s); cur = null; return w; } };
+  // (how areas come in and go, REVEAL.mode, for tools that film them)
+  const revealMode = (mode) => { if (mode) REVEAL.mode = mode; return REVEAL.mode; };
+  return { draw, audit, reveal: revealMode, text: textOut, width: (k, s) => { const w = width(k, s); cur = null; return w; } };
 }
