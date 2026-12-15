@@ -342,7 +342,18 @@ async function boot(tries = 4) {
     return;
   }
   // (a browser that finds no high-performance adapter is asked once more for any: a virtual machine's Safari)
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) ?? await navigator.gpu.requestAdapter();
+  // (requestAdapter answers null when it finds no GPU and never throws, but a browser that has navigator.gpu with
+  // WebGPU still switched off rejects it with NotSupportedError: Firefox before 141, "not yet available in Release or
+  // Beta builds". That is a browser without WebGPU, said so and not reported; any other throw stays an error.)
+  let adapter;
+  try {
+    adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) ?? await navigator.gpu.requestAdapter();
+  } catch (e) {
+    if (e?.name !== 'NotSupportedError') throw e;
+    if (/Firefox\//.test(navigator.userAgent)) fail(tr('err.no-webgpu.firefox', 'This version of Firefox doesn\'t run WebGPU'), tr('err.no-webgpu.firefox.detail', 'Tidemote simulates its world on your graphics card through WebGPU, which Firefox offers on Windows from version 141. Update Firefox to run it here or use another browser with WebGPU support like Chrome or Edge.'));
+    else fail(tr('err.no-webgpu', 'This browser doesn\'t support WebGPU'), tr('err.no-webgpu.detail', 'Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.'));
+    return;
+  }
   if (!adapter) { fail(tr('err.no-adapter', 'No GPU adapter available'), tr('err.no-adapter.detail', 'WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings.')); return; }
   const hasTS = adapter.features.has('timestamp-query');
   const lim = adapter.limits;
