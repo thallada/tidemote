@@ -227,6 +227,8 @@
   "err.no-webgpu.safari-mac.detail": "Tidemote simulates its world on your graphics card through WebGPU, which Safari offers only on macOS 26 Tahoe and later. Update the system to run it here or use another browser with WebGPU support like Chrome.",
   "err.no-webgpu": "This browser doesn't support WebGPU",
   "err.no-webgpu.detail": "Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.",
+  "err.no-webgpu.firefox": "This version of Firefox doesn't run WebGPU",
+  "err.no-webgpu.firefox.detail": "Tidemote simulates its world on your graphics card through WebGPU, which Firefox offers on Windows from version 141. Update Firefox to run it here or use another browser with WebGPU support like Chrome or Edge.",
   "err.no-adapter": "No GPU adapter available",
   "err.no-adapter.detail": "WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings.",
   "err.few-buffers": "This browser's WebGPU is too limited for Tidemote",
