@@ -67,6 +67,11 @@ const SHAPE_TILE = 64, SHAPE_COLS = 32, SHAPE_CAP = 16;
 // the composite's smooth fields (fsField): a pixel of theirs every FIELD_STEP pixels of the view each way
 const FIELD_STEP = 2;
 export const MAX_STEPS = 512;
+// bytes a particle in each per-particle storage buffer that a pass binds whole (allocate): bondsNow is BW + SW words
+// and a mark (shaders.js), sense senseWords. The widest of them, not a particle's own P_BYTES, is what a GPU's
+// maxStorageBufferBindingSize must hold (a phone's 128 MiB fits 1.2M particles' sense, not 3.3M particles)
+const BONDS_BYTES = (9 + 18 + 1) * 4;
+export const particleBindBytes = (K) => Math.max(P_BYTES, LITE_BYTES, BONDS_BYTES, senseWords({ ...DEFAULT_K, ...K }) * 4, 32);
 
 // The message for a pipeline that failed to compile: "Shader compile failed", the pipeline's label, then the
 // browser's words. Safari's (WebKit) are the whole Metal source it generated with Metal's own error at the very end
@@ -525,9 +530,12 @@ class Engine {
     // need: what a world's first moments show, which the page's Begin waits for: _compileLate's late.need)
     this._later = [];
     let firsts = 0;
+    // (desc may be a function of the canvas's format, for a pipeline that draws into the canvas: _compileLate makes it
+    // for the format the canvas has when it compiles, which prepareFormat may have changed since)
     const defer = (desc, compute, set, first = false, need = first) => {
-      if (!late) return compute ? cPipe(desc) : rPipe(desc);
-      this._later.splice(first ? firsts++ : this._later.length, 0, { desc, compute, set, need });
+      if (!late) { const dsc = typeof desc === 'function' ? desc(format) : desc; return compute ? cPipe(dsc) : rPipe(dsc); }
+      const job = typeof desc === 'function' ? { descOf: desc } : { desc };
+      this._later.splice(first ? firsts++ : this._later.length, 0, { ...job, compute, set, need });
       return null;
     };
     const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has('packed_4x8_integer_dot_product');
@@ -766,8 +774,8 @@ class Engine {
     // ice, bubbles or maps for those seconds)
     // (the pipelines that draw into the canvas, by its format: _canvasJobs makes them again for another)
     const compDesc = (constants, fmt = format) => rpDesc(this.postModule, 'vsComp', 'fsComposite', 'triangle-list', undefined, fmt, constants);
-    this.pComp = defer(compDesc({}), false, (p) => { this.pComp = p; });
-    this.pCompClear = defer(compDesc({ MICRO_SUSPENSION: 0 }), false, (p) => { this.pCompClear = p; });
+    this.pComp = defer((fmt) => compDesc({}, fmt), false, (p) => { this.pComp = p; });
+    this.pCompClear = defer((fmt) => compDesc({ MICRO_SUSPENSION: 0 }, fmt), false, (p) => { this.pCompClear = p; });
     this.pCompLean = late ? rPipe(compDesc({ LEAN: 1 })) : null;
     this.pCompClearLean = late ? rPipe(compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 })) : null;
     const leanP = (constants) => d.createRenderPipelineAsync(compDesc({ LEAN: 1, ...constants }));
@@ -784,7 +792,8 @@ class Engine {
       desc: [compDesc({ LEAN: 1, ...c }), compDesc({ LEAN: 1, MICRO_SUSPENSION: 0, ...c })] }));
     const partSet = (q, i) => (p) => { if (!this._compHot) { q.p[i] = p; q.bg[i] = null; } };
     // (left out with the lean kernels, createEngine's lean: the full composite draws in their place)
-    if (late && this._leanKernels !== false) for (const q of this.compParts) q.desc.forEach((desc, i) => this._later.push({ desc, compute: false, set: partSet(q, i) }));
+    if (late && this._leanKernels !== false) for (const q of this.compParts) q.desc.forEach((desc, i) => this._later.push({
+      descOf: (fmt) => compDesc({ LEAN: 1, ...(i ? { MICRO_SUSPENSION: 0 } : {}), ...q.part }, fmt), compute: false, set: partSet(q, i) }));
     this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q) => q.desc.map((desc, i) =>
       d.createRenderPipelineAsync(desc).then(partSet(q, i))))).then(() => this._rebindLate()).catch(() => {});
     // the composite's smooth fields, drawn before it each frame (fsField: three targets at 1 / FIELD_STEP of the view
@@ -800,8 +809,8 @@ class Engine {
     b.compArgs = d.createBuffer({ size: 80, usage: U.STORAGE | U.INDIRECT });
     const loupeDesc = (fmt = format) => rpDesc(this.postModule, 'vsLoupe', 'fsLoupe', 'triangle-list', over, fmt);
     const plainDesc = (fmt = format) => rpDesc(this.postModule, 'vsFull', 'fsPlain', 'triangle-list', undefined, fmt);
-    this.pLoupe = defer(loupeDesc(), false, (p) => { this.pLoupe = p; }, true, false);
-    this.pPlain = defer(plainDesc(), false, (p) => { this.pPlain = p; });
+    this.pLoupe = defer(loupeDesc, false, (p) => { this.pLoupe = p; }, true, false);
+    this.pPlain = defer(plainDesc, false, (p) => { this.pPlain = p; });
     this.sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
 
     this.timing = null;
@@ -1034,9 +1043,17 @@ class Engine {
     this.late ??= { done: 0, total: queue.length, needDone: 0, need: queue.filter((j) => j.need).length };
     await runCompilePool(queue, 2, async (j) => {
       try {
-        j.set(await (j.compute ? d.createComputePipelineAsync(j.desc) : d.createRenderPipelineAsync(j.desc)));
+        // (one that draws into the canvas is made again if the canvas changed format while it compiled: landing in the
+        // old format over prepareFormat's, every frame's composite would fail validation)
+        let fmt, p;
+        do {
+          fmt = this.format;
+          const desc = j.descOf ? j.descOf(fmt) : j.desc;
+          p = await (j.compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc));
+        } while (j.descOf && fmt !== this.format);
+        j.set(p);
         this._rebindLate();
-      } catch (e) { console.error('[tidemote] pipeline', j.desc.label, e?.message || e); }
+      } catch (e) { console.error('[tidemote] pipeline', (j.desc ?? j.descOf(this.format)).label, e?.message || e); }
       this.late.done++;
       if (j.need) this.late.needDone++;
       this.onLate?.(this.late);
@@ -1131,7 +1148,7 @@ class Engine {
     b.aux = d.createBuffer({ size: n * 8, usage: U.STORAGE });
     b.intent = d.createBuffer({ size: n * 16, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     // (BW words a cell, then SW and a mark for the substeps: shaders.js)
-    b.bondsNow = d.createBuffer({ size: n * (9 + 18 + 1) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    b.bondsNow = d.createBuffer({ size: n * BONDS_BYTES, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     b.sense = d.createBuffer({ size: n * senseWords(this.K) * 4, usage: U.STORAGE });
     b.subL?.destroy();
     b.subL = d.createBuffer({ size: (1 + n) * 4, usage: U.STORAGE | U.COPY_DST });

@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4", environment: "production", line: 2188, debugId: "52c5a4f2-96f1-48ed-b1cc-66b556c5341f" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+cd138da7edc3", environment: "production", line: 2188, debugId: "89b4c4ed-8c99-4490-a5e8-29923153e91d" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23968,6 +23968,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
   var SHAPE_CAP = 16;
   var FIELD_STEP = 2;
   var MAX_STEPS = 512;
+  var BONDS_BYTES = (9 + 18 + 1) * 4;
+  var particleBindBytes = (K3) => Math.max(P_BYTES, LITE_BYTES, BONDS_BYTES, senseWords({ ...DEFAULT_K, ...K3 }) * 4, 32);
   function compileFailure(message, label3) {
     const m = String(message ?? "");
     const head = label3 ? `Shader compile failed (${label3}):` : "Shader compile failed:";
@@ -24357,8 +24359,12 @@ ${m}`;
       this._later = [];
       let firsts = 0;
       const defer = (desc, compute, set, first = false, need = first) => {
-        if (!late) return compute ? cPipe(desc) : rPipe(desc);
-        this._later.splice(first ? firsts++ : this._later.length, 0, { desc, compute, set, need });
+        if (!late) {
+          const dsc = typeof desc === "function" ? desc(format) : desc;
+          return compute ? cPipe(dsc) : rPipe(dsc);
+        }
+        const job = typeof desc === "function" ? { descOf: desc } : { desc };
+        this._later.splice(first ? firsts++ : this._later.length, 0, { ...job, compute, set, need });
         return null;
       };
       const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has("packed_4x8_integer_dot_product");
@@ -24558,10 +24564,10 @@ ${m}`;
       this.pUp = rp(this.postModule, "vsFull", "fsUp", "triangle-list", additive);
       this.pMurk = rp(this.postModule, "vsFull", "fsMurk", "triangle-list", void 0);
       const compDesc = (constants, fmt3 = format) => rpDesc(this.postModule, "vsComp", "fsComposite", "triangle-list", void 0, fmt3, constants);
-      this.pComp = defer(compDesc({}), false, (p2) => {
+      this.pComp = defer((fmt3) => compDesc({}, fmt3), false, (p2) => {
         this.pComp = p2;
       });
-      this.pCompClear = defer(compDesc({ MICRO_SUSPENSION: 0 }), false, (p2) => {
+      this.pCompClear = defer((fmt3) => compDesc({ MICRO_SUSPENSION: 0 }, fmt3), false, (p2) => {
         this.pCompClear = p2;
       });
       this.pCompLean = late ? rPipe(compDesc({ LEAN: 1 })) : null;
@@ -24589,7 +24595,11 @@ ${m}`;
           q2.bg[i] = null;
         }
       };
-      if (late && this._leanKernels !== false) for (const q2 of this.compParts) q2.desc.forEach((desc, i) => this._later.push({ desc, compute: false, set: partSet(q2, i) }));
+      if (late && this._leanKernels !== false) for (const q2 of this.compParts) q2.desc.forEach((desc, i) => this._later.push({
+        descOf: (fmt3) => compDesc({ LEAN: 1, ...i ? { MICRO_SUSPENSION: 0 } : {}, ...q2.part }, fmt3),
+        compute: false,
+        set: partSet(q2, i)
+      }));
       this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q2) => q2.desc.map((desc, i) => d.createRenderPipelineAsync(desc).then(partSet(q2, i))))).then(() => this._rebindLate()).catch(() => {
       });
       this.pField = rPipe({
@@ -24604,10 +24614,10 @@ ${m}`;
       b2.compArgs = d.createBuffer({ size: 80, usage: U.STORAGE | U.INDIRECT });
       const loupeDesc = (fmt3 = format) => rpDesc(this.postModule, "vsLoupe", "fsLoupe", "triangle-list", over, fmt3);
       const plainDesc = (fmt3 = format) => rpDesc(this.postModule, "vsFull", "fsPlain", "triangle-list", void 0, fmt3);
-      this.pLoupe = defer(loupeDesc(), false, (p2) => {
+      this.pLoupe = defer(loupeDesc, false, (p2) => {
         this.pLoupe = p2;
       }, true, false);
-      this.pPlain = defer(plainDesc(), false, (p2) => {
+      this.pPlain = defer(plainDesc, false, (p2) => {
         this.pPlain = p2;
       });
       this.sampler = d.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
@@ -24898,10 +24908,16 @@ ${m}`;
       this.late ??= { done: 0, total: queue.length, needDone: 0, need: queue.filter((j2) => j2.need).length };
       await runCompilePool(queue, 2, async (j2) => {
         try {
-          j2.set(await (j2.compute ? d.createComputePipelineAsync(j2.desc) : d.createRenderPipelineAsync(j2.desc)));
+          let fmt3, p2;
+          do {
+            fmt3 = this.format;
+            const desc = j2.descOf ? j2.descOf(fmt3) : j2.desc;
+            p2 = await (j2.compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc));
+          } while (j2.descOf && fmt3 !== this.format);
+          j2.set(p2);
           this._rebindLate();
         } catch (e) {
-          console.error("[tidemote] pipeline", j2.desc.label, e?.message || e);
+          console.error("[tidemote] pipeline", (j2.desc ?? j2.descOf(this.format)).label, e?.message || e);
         }
         this.late.done++;
         if (j2.need) this.late.needDone++;
@@ -25014,7 +25030,7 @@ ${m}`;
       b2.sortedLite = d.createBuffer({ size: n2 * LITE_BYTES, usage: U.STORAGE });
       b2.aux = d.createBuffer({ size: n2 * 8, usage: U.STORAGE });
       b2.intent = d.createBuffer({ size: n2 * 16, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-      b2.bondsNow = d.createBuffer({ size: n2 * (9 + 18 + 1) * 4, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+      b2.bondsNow = d.createBuffer({ size: n2 * BONDS_BYTES, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
       b2.sense = d.createBuffer({ size: n2 * senseWords(this.K) * 4, usage: U.STORAGE });
       b2.subL?.destroy();
       b2.subL = d.createBuffer({ size: (1 + n2) * 4, usage: U.STORAGE | U.COPY_DST });
@@ -50816,10 +50832,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "101ab2733e36bd28") return;
+      if (localStorage.getItem(key) === "fd50b5151a0288b3") return;
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "101ab2733e36bd28");
+          localStorage.setItem(key, "fd50b5151a0288b3");
         } catch {
         }
       }).catch(() => {
@@ -50838,7 +50854,15 @@ ${stack2}`, contentType: "text/plain" }] : [];
       else fail(tr("err.no-webgpu", "This browser doesn't support WebGPU"), tr("err.no-webgpu.detail", "Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows."));
       return;
     }
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) ?? await navigator.gpu.requestAdapter();
+    let adapter;
+    try {
+      adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) ?? await navigator.gpu.requestAdapter();
+    } catch (e) {
+      if (e?.name !== "NotSupportedError") throw e;
+      if (/Firefox\//.test(navigator.userAgent)) fail(tr("err.no-webgpu.firefox", "This version of Firefox doesn't run WebGPU"), tr("err.no-webgpu.firefox.detail", "Tidemote simulates its world on your graphics card through WebGPU, which Firefox offers on Windows from version 141. Update Firefox to run it here or use another browser with WebGPU support like Chrome or Edge."));
+      else fail(tr("err.no-webgpu", "This browser doesn't support WebGPU"), tr("err.no-webgpu.detail", "Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows."));
+      return;
+    }
     if (!adapter) {
       fail(tr("err.no-adapter", "No GPU adapter available"), tr("err.no-adapter.detail", "WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings."));
       return;
@@ -51688,7 +51712,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     }
     function maxParticles() {
       const lim = device.limits;
-      const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / 40 / 4096) * 4096;
+      const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / particleBindBytes(K3) / 4096) * 4096;
       return Math.min(hardCap, 8388608, Math.floor(MAX_CELLS * K3.density * 0.95), window.__MC_MAX || Infinity);
     }
     let measuredN = null;
