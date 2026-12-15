@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+4bf7f717863d", environment: "production", line: 2188, debugId: "17680a07-c6a4-4c7e-9f93-01df7f94e932" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.4+158a53775b82", environment: "production", line: 2188, debugId: "3f74acce-52eb-43b9-be5a-24208b3bf961" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -50846,7 +50846,13 @@ ${stack2}`, contentType: "text/plain" }] : [];
   }
   async function boot(tries = 4) {
     if (tries === 4) await freshShaders();
-    if (!navigator.gpu) {
+    let adapter;
+    try {
+      if (navigator.gpu) adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) ?? await navigator.gpu.requestAdapter();
+    } catch (e) {
+      if (e?.name !== "NotSupportedError") throw e;
+    }
+    if (!navigator.gpu || adapter === void 0) {
       const ua2 = navigator.userAgent, ios = appleTouch();
       const safari = /AppleWebKit/.test(ua2) && /Safari\//.test(ua2) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\/|OPR\/|Android/.test(ua2);
       if (safari && ios) fail(tr("err.no-webgpu.safari-ios", "Safari has WebGPU in iOS 26 or later"), tr("err.no-webgpu.safari-ios.detail", "Tidemote simulates its world on your graphics card through WebGPU, which Safari offers from iOS and iPadOS 26 and onwards. Update the system to run it here or use another browser with WebGPU support like Chrome."));
@@ -50854,7 +50860,6 @@ ${stack2}`, contentType: "text/plain" }] : [];
       else fail(tr("err.no-webgpu", "This browser doesn't support WebGPU"), tr("err.no-webgpu.detail", "Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows."));
       return;
     }
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }) ?? await navigator.gpu.requestAdapter();
     if (!adapter) {
       fail(tr("err.no-adapter", "No GPU adapter available"), tr("err.no-adapter.detail", "WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings."));
       return;

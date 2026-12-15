@@ -331,7 +331,16 @@ async function freshShaders() {
 }
 async function boot(tries = 4) {
   if (tries === 4) await freshShaders();
-  if (!navigator.gpu) {
+  // (an older Firefox, before WebGPU shipped in its release builds, has navigator.gpu but refuses every adapter with a
+  // NotSupportedError: the same screen as no WebGPU at all)
+  let adapter;
+  try {
+    // (a browser that finds no high-performance adapter is asked once more for any: a virtual machine's Safari)
+    if (navigator.gpu) adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) ?? await navigator.gpu.requestAdapter();
+  } catch (e) {
+    if (e?.name !== 'NotSupportedError') throw e;
+  }
+  if (!navigator.gpu || adapter === undefined) {
     // Safari offers WebGPU only on macOS/iOS/iPadOS 26 and later; on earlier systems even Safari 26+ has
     // no navigator.gpu and no feature flag brings it (its "WebGPU support for HDR" flag is something else)
     const ua = navigator.userAgent, ios = appleTouch();
@@ -341,8 +350,6 @@ async function boot(tries = 4) {
     else fail(tr('err.no-webgpu', 'This browser doesn\'t support WebGPU'), tr('err.no-webgpu.detail', 'Tidemote simulates its world on your graphics card through WebGPU. Try a current version of Chrome or Edge, Safari on macOS 26 or iOS 26, or Firefox on Windows.'));
     return;
   }
-  // (a browser that finds no high-performance adapter is asked once more for any: a virtual machine's Safari)
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) ?? await navigator.gpu.requestAdapter();
   if (!adapter) { fail(tr('err.no-adapter', 'No GPU adapter available'), tr('err.no-adapter.detail', 'WebGPU is supported, but no graphics adapter was found. Check that hardware acceleration is enabled in your browser settings.')); return; }
   const hasTS = adapter.features.has('timestamp-query');
   const lim = adapter.limits;
