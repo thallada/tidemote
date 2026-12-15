@@ -230,14 +230,14 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   never eased the long way round the world. A cell gone far at once (out of the view's edge, its repeat on the other
   side; another cell) is met by the label fading out and in again beside it rather than sliding across the view. A
   swimmer's or a sprinter's trail is laid back from where it is a step at a time, each the short way round the wrap.
-- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 1.5 s in from when it is first drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the note's 0.9 s exit
-  out), as a census's glyphs tick on in a sweep: `sonar` (a ring for each patch of the shape, its loops within
-  `SONAR_GAP` px of one another, sweeping out from the note's anchor where that is in the patch, else from the patch's
-  middle, the patch shown inside it, ticked at its quarters; at most `SONAR_MAX` rings, the smallest patches past that
-  coming up without one), `scan` (a scanline running down it from its top, its ends ticked) or
-  `trace` (its outline drawn on from its top behind a bright head, its fill and hatching coming up as it closes);
-  `fade` as before. Going out, it withdraws at full strength and fades only at the last. `noteView.reveal(mode)`
-  switches it.
+- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 0.8 s in from when it is first
+  drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the
+  note's 0.9 s exit out): by default `grow`, each patch of the shape (its loops within `SONAR_GAP` px of one another, a
+  hole with the loop around it) growing out from its middle and drawing back into it as its note ends, its hatching
+  fixed to the world throughout. The others: `sonar` (a ring for each patch sweeping out from the note's anchor, at
+  most `SONAR_MAX`), `scan` (a scanline running down it from its top) and `trace` (its outline drawn on from its top
+  behind a bright head); `fade` as before. Going out, it withdraws at full strength and fades only at the last.
+  `noteView.reveal(mode)` switches it.
 - A note's marks show only as its label does (never a zone or a line with nothing to say why); a label's plate is
   dark (80%), fades in as its text types on, and its corners are ticked (the auto camera's caption, `.caption` in
   `src/page.css`, sits on the same plate). A label with no room when it first would show waits hidden (its marks

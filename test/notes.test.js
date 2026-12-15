@@ -711,6 +711,8 @@ test('a stretch of the view is told as first found: the view panning over more o
 
 test('an area comes in by its sweep from when it is first drawn, however late after its note began', async () => {
   const { createNoteView, REVEAL } = await import('../src/noteview.js');
+  const mode = REVEAL.mode;
+  REVEAL.mode = 'sonar';
   const C = fakeCanvas(), view = createNoteView(C.g);
   const arcs = [];
   C.g.arc = (x, y, r) => arcs.push(r);
@@ -733,11 +735,14 @@ test('an area comes in by its sweep from when it is first drawn, however late af
   assert.ok(first >= 0 && first < 30, `the sweep begins as the area is first drawn (frame ${first})`);
   assert.ok(radii.slice(first, first + 4).some((r) => r > 5 && r < Math.max(...radii) * 0.2), 'it begins small and grows');
   const done = Math.ceil(REVEAL.dur * 30) + first + 2;
+  REVEAL.mode = mode;
   assert.ok(radii.slice(done).every((r) => r < 10), 'and is gone once the area is in (other marks draw small dots)');
 });
 
 test('sonar sweeps each patch of an area from its own middle, and at most a few at once', async () => {
-  const { createNoteView } = await import('../src/noteview.js');
+  const { createNoteView, REVEAL } = await import('../src/noteview.js');
+  const mode = REVEAL.mode;
+  REVEAL.mode = 'sonar';
   const run = (bumps) => {
     const C = fakeCanvas(), view = createNoteView(C.g);
     const arcs = [];
@@ -768,5 +773,50 @@ test('sonar sweeps each patch of an area from its own middle, and at most a few 
   const specks = [];
   for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) specks.push([10 + a * 20, 10 + b * 20, 7]);
   const many = run(specks);
+  REVEAL.mode = mode;
   assert.ok(many.most >= 2 && many.most <= 4, `a few rings, not one a speck (${many.most})`);
+});
+
+test('an area grows out from the middle of each of its patches, and draws back into them as its note ends', async () => {
+  const { createNoteView, REVEAL } = await import('../src/noteview.js');
+  assert.equal(REVEAL.mode, 'grow');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  // (the paths the area is stroked as: points, recorded)
+  let strokes = [];
+  C.g.newPath = () => { const pts = []; return { pts, moveTo: (x, y) => pts.push([x, y]), lineTo: (x, y) => pts.push([x, y]), arc() {}, rect() {}, closePath() {} }; };
+  C.g.stroke = (P) => { if (P && P.pts && P.pts.length > 2) strokes.push(P.pts); };
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  const G = NOTE_TG * NOTE_TG, field = new Array(G).fill(0), s = 100 / NOTE_TG;
+  for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) for (const [bx, by] of [[25, 25], [75, 75]]) field[j * NOTE_TG + i] = Math.max(field[j * NOTE_TG + i], 10 * (1 - Math.hypot((i + 0.5) * s - bx, (j + 0.5) * s - by) / 14));
+  const note = { id: 4, type: 'deaths', born: 0, readAt: 0, exitAt: null, track: [], pins: [],
+    data: { type: 'deaths', field, level: 4, grid: [0, 0, s], died: 41, all: 60, causes: { kill: 22, scalded: 12, starved: 7 } } };
+  // each frame: the two patches' widths (left and right of the view's middle) and their middles
+  const frame = (now) => {
+    strokes = [];
+    view.draw({ now, dt: 1 / 30, ppu: 10, world: [100, 100], notes: [note], model: N, species: () => null,
+      project: (p) => [p.x * 10, p.y * 10], radius: () => 5, open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+    const side = (keep) => {
+      const pts = strokes.flat().filter(keep);
+      if (!pts.length) return null;
+      const xs = pts.map((p) => p[0]);
+      return { w: Math.max(...xs) - Math.min(...xs), mid: (Math.max(...xs) + Math.min(...xs)) / 2 };
+    };
+    return [side((p) => p[0] < 500 && p[1] < 500), side((p) => p[0] > 500 && p[1] > 500)];
+  };
+  const seen = [];
+  for (let f = 0; f < 60; f++) seen.push(frame(5 + f / 30));
+  const first = seen.findIndex((x) => x[0] && x[1]);
+  assert.ok(first >= 0 && first < 10, 'the area is drawn');
+  const full = seen[59];
+  for (const k of [0, 1]) {
+    assert.ok(seen[first][k].w < full[k].w * 0.5, `patch ${k} begins small (${Math.round(seen[first][k].w)} of ${Math.round(full[k].w)} px)`);
+    assert.ok(Math.abs(seen[first][k].mid - full[k].mid) < 15, `patch ${k} grows about its own middle`);
+  }
+  // its note ending: it draws back in
+  note.exitAt = 7;
+  note.fade = 0.9;
+  const out = frame(7.8);
+  for (const k of [0, 1]) assert.ok(!out[k] || out[k].w < full[k].w * 0.5, `patch ${k} draws back in`);
 });
