@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+06e629e25207", environment: "production", line: 2188, debugId: "a9a46fdd-b6c3-4671-adf7-589ebcc8b4a8" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+d4cac25a98a0", environment: "production", line: 2188, debugId: "ff4889ce-f959-44f4-bcb8-23c1b5a565b2" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39371,7 +39371,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     dial: [300, 15, 0.04, "normal"]
   };
   var GRAZE_REACH = 2.5;
-  var REVEAL = { mode: "sonar", dur: 1.5 };
+  var REVEAL = { mode: "grow", dur: 0.8 };
   var SONAR_GAP = 40;
   var SONAR_MAX = 4;
   var STEADY = {
@@ -40527,7 +40527,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       if (A2 && top) A2.point("zone", owner, top[0], top[1]);
       return top;
     }
-    function patches(loops) {
+    function patches(loops, max = SONAR_MAX) {
       const box = (L2) => {
         const b2 = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
         for (const [x2, y] of L2) {
@@ -40550,15 +40550,15 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           again = true;
         }
       }
-      if (ps.length > SONAR_MAX) {
+      if (ps.length > max) {
         const size = (p2) => (p2.bb.r - p2.bb.l) * (p2.bb.b - p2.bb.t);
         ps.sort((a, b2) => size(b2) - size(a));
         const rest = { bb: null, loops: [], quiet: true };
-        for (const p2 of ps.slice(SONAR_MAX)) {
+        for (const p2 of ps.slice(max)) {
           rest.loops.push(...p2.loops);
           rest.bb = rest.bb ? join2(rest.bb, p2.bb) : p2.bb;
         }
-        ps = [...ps.slice(0, SONAR_MAX), rest];
+        ps = [...ps.slice(0, max), rest];
       }
       return ps;
     }
@@ -40571,7 +40571,17 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         g2.lineTo(x1, y1);
         g2.stroke();
       };
-      if (mode === "sonar") {
+      if (mode === "grow") {
+        for (const c of patches(loops, Infinity)) {
+          const b2 = c.bb, cx = (b2.l + b2.r) / 2, cy = (b2.t + b2.b) / 2, Q3 = g2.newPath();
+          for (const L2 of c.loops) {
+            Q3.moveTo(cx + (L2[0][0] - cx) * e, cy + (L2[0][1] - cy) * e);
+            for (let i = 1; i < L2.length; i++) Q3.lineTo(cx + (L2[i][0] - cx) * e, cy + (L2[i][1] - cy) * e);
+            Q3.closePath();
+          }
+          paint(Math.min(1, 2 * e), Q3);
+        }
+      } else if (mode === "sonar") {
         for (const c of patches(loops)) {
           const Q3 = g2.newPath();
           for (const L2 of c.loops) {

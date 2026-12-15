@@ -55,7 +55,7 @@ const GRAZE_REACH = 2.5;
 // how steadily (seconds, but for the placement's score and px)
 // how a stretch of the world (an area: a killing ground, a range, the water too warm...) comes in and goes:
 // 'sonar', 'scan', 'trace' (reveal in createNoteView), or 'fade'; over `dur` seconds in (and the note's exit out)
-export const REVEAL = { mode: 'sonar', dur: 1.5 };
+export const REVEAL = { mode: 'grow', dur: 0.8 };
 // (sonar: a ring for each patch of an area, patches SONAR_GAP px apart or more, at most SONAR_MAX rings an area)
 const SONAR_GAP = 40, SONAR_MAX = 4;
 
@@ -1013,7 +1013,7 @@ export function createNoteView(g) {
   // A shape's loops (on screen) as patches: loops whose boxes lie within SONAR_GAP px of one another together (a hole
   // with the loop around it), each with its box; past SONAR_MAX patches, the smallest are put together as one quiet
   // patch, which comes up without a ring of its own (never a ring stretched between specks across the view)
-  function patches(loops) {
+  function patches(loops, max = SONAR_MAX) {
     const box = (L) => { const b = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }; for (const [x, y] of L) { b.l = Math.min(b.l, x); b.r = Math.max(b.r, x); b.t = Math.min(b.t, y); b.b = Math.max(b.b, y); } return b; };
     const join = (a, b) => ({ l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) });
     const near = (a, b) => a.l - SONAR_GAP <= b.r && b.l - SONAR_GAP <= a.r && a.t - SONAR_GAP <= b.b && b.t - SONAR_GAP <= a.b;
@@ -1027,23 +1027,36 @@ export function createNoteView(g) {
         ps.splice(j, 1); again = true;
       }
     }
-    if (ps.length > SONAR_MAX) {
+    if (ps.length > max) {
       const size = (p) => (p.bb.r - p.bb.l) * (p.bb.b - p.bb.t);
       ps.sort((a, b) => size(b) - size(a));
       const rest = { bb: null, loops: [], quiet: true };
-      for (const p of ps.slice(SONAR_MAX)) { rest.loops.push(...p.loops); rest.bb = rest.bb ? join(rest.bb, p.bb) : p.bb; }
-      ps = [...ps.slice(0, SONAR_MAX), rest];
+      for (const p of ps.slice(max)) { rest.loops.push(...p.loops); rest.bb = rest.bb ? join(rest.bb, p.bb) : p.bb; }
+      ps = [...ps.slice(0, max), rest];
     }
     return ps;
   }
   // A shape coming in (or going, its note ending) by REVEAL.mode, e its eased progress (0..1):
-  // - sonar: a ring sweeps out from the note's anchor, the shape inside it shown, ticked at its quarters;
+  // - grow (the default): each patch grows out from its middle, and draws back into it as it goes;
+  // - sonar: a ring for each patch sweeps out from the note's anchor, the patch inside it shown, ticked at its quarters;
   // - scan: a scanline runs down the shape from its top, the shape above it shown, ticked at both ends;
   // - trace: each outline is drawn on from its top, a bright head leading, and its fill and hatching come up once it
   //   has closed.
   function reveal(mode, loops, bb, e, u, tone, alpha, paint, o) {
     const line = (x0, y0, x1, y1, w, al) => { g.globalAlpha = al; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
-    if (mode === 'sonar') {
+    if (mode === 'grow') {
+      // each patch grows out from its middle and, its note ending, draws back into it (outlines and fill scaled about
+      // the patch's middle; the hatching stays fixed to the world, as it does on the shape whole)
+      for (const c of patches(loops, Infinity)) {
+        const b = c.bb, cx = (b.l + b.r) / 2, cy = (b.t + b.b) / 2, Q = g.newPath();
+        for (const L of c.loops) {
+          Q.moveTo(cx + (L[0][0] - cx) * e, cy + (L[0][1] - cy) * e);
+          for (let i = 1; i < L.length; i++) Q.lineTo(cx + (L[i][0] - cx) * e, cy + (L[i][1] - cy) * e);
+          Q.closePath();
+        }
+        paint(Math.min(1, 2 * e), Q);
+      }
+    } else if (mode === 'sonar') {
       // a ring for each patch of the shape (its loops near one another, a hole with the loop it is in), from the note's
       // anchor where that lies in the patch, else from the patch's middle: never one ring across the whole view for
       // patches strewn over it. At most SONAR_MAX rings; the smallest patches past that come up quietly (patches)
