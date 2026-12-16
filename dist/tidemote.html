@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+d4cac25a98a0", environment: "production", line: 2188, debugId: "ff4889ce-f959-44f4-bcb8-23c1b5a565b2" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+cabc2bc42931", environment: "production", line: 2188, debugId: "b3f672c5-3d2b-41fd-a91c-eda267f37f76" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39371,7 +39371,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     dial: [300, 15, 0.04, "normal"]
   };
   var GRAZE_REACH = 2.5;
-  var REVEAL = { mode: "grow", dur: 0.8 };
+  var REVEAL = { mode: "grow", dur: 0.5 };
   var SONAR_GAP = 40;
   var SONAR_MAX = 4;
   var STEADY = {
@@ -39400,7 +39400,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     const marks2 = /* @__PURE__ */ new Map();
     const rosterSt = { at: -1e9, rows: [] }, modeSt = {};
     let A2 = null, owner = "", ref = null, stats = null;
-    let exitU = 0, revealFrom = null;
+    let exitU = 0, exitLen = 0.6, revealFrom = null;
     let revKey = null, revIdx = 0, revBase = 0;
     const revSeen = /* @__PURE__ */ new Map();
     let lastLabels = [], nextLabels = [];
@@ -40462,7 +40462,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       const a = rv !== "fade" && exitU > 0 ? a0 / Math.max(0.05, 1 - exitU) * Math.min(1, 4 * (1 - exitU)) : a0;
       let top = null, n2 = 0;
-      const u = reduced ? 1 : Math.min(clamp9(t / (rv === "fade" ? 0.5 : REVEAL.dur), 0, 1), 1 - exitU);
+      const out = rv === "fade" ? exitU : Math.min(1, exitU * exitLen / Math.min(REVEAL.dur, exitLen));
+      const u = reduced ? 1 : Math.min(clamp9(t / (rv === "fade" ? 0.5 : REVEAL.dur), 0, 1), 1 - out);
       const fIn = (rv === "fade" ? u : 1) * (o.vis ?? 1);
       if (!(fIn > 0) || !(u > 0)) return null;
       const mk = F2.marks || F2.open, bg = bendGrid(F2), k2 = F2.ppu, B2 = EDGE_BAND + EDGE_RAMP;
@@ -41910,6 +41911,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         g2.globalAlpha = out * shown;
         owner = `n${n2.id}`;
         exitU = n2.exitAt != null ? clamp9((F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 0;
+        exitLen = n2.fade || 0.6;
         revealFrom = P3.anchor;
         revKey = n2.id;
         revIdx = 0;
@@ -41944,6 +41946,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             if (shown <= 0.01) continue;
             g2.globalAlpha = out * shown;
             exitU = n2.exitAt != null ? clamp9((F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 0;
+            exitLen = n2.fade || 0.6;
             revealFrom = P3.anchor;
             revKey = n2.id;
             revIdx = 0;

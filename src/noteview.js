@@ -55,7 +55,7 @@ const GRAZE_REACH = 2.5;
 // how steadily (seconds, but for the placement's score and px)
 // how a stretch of the world (an area: a killing ground, a range, the water too warm...) comes in and goes:
 // 'sonar', 'scan', 'trace' (reveal in createNoteView), or 'fade'; over `dur` seconds in (and the note's exit out)
-export const REVEAL = { mode: 'grow', dur: 0.8 };
+export const REVEAL = { mode: 'grow', dur: 0.5 };
 // (sonar: a ring for each patch of an area, patches SONAR_GAP px apart or more, at most SONAR_MAX rings an area)
 const SONAR_GAP = 40, SONAR_MAX = 4;
 
@@ -81,7 +81,7 @@ export function createNoteView(g) {
   let A = null, owner = '', ref = null, stats = null;
   // (the note whose marks are drawing: how far it has gone out, 0..1, as it ends, and its anchor, where a shape's reveal
   // begins)
-  let exitU = 0, revealFrom = null;
+  let exitU = 0, exitLen = 0.6, revealFrom = null;
   // (an area comes in from when it is first drawn, not from its note's birth: its shape may wait on its cells' rows, or
   // its label on room, for longer than the reveal takes. Kept by note and by the order of its areas: revKey, revIdx;
   // revBase its note's age, so an area drawn late by design (t less than that) comes in that much after)
@@ -956,7 +956,9 @@ export function createNoteView(g) {
     // one side of the seam shows whole wherever the camera is)
     // (o.at: the loops are about an origin that rides with their cells, where it is now)
     // how far it has come in (or, its note ending, gone out again): REVEAL
-    const u = reduced ? 1 : Math.min(clamp(t / (rv === 'fade' ? 0.5 : REVEAL.dur), 0, 1), 1 - exitU);
+    // (going out, it draws back over REVEAL.dur too, or its note's exit if that is shorter: done before the rest fades)
+    const out = rv === 'fade' ? exitU : Math.min(1, (exitU * exitLen) / Math.min(REVEAL.dur, exitLen));
+    const u = reduced ? 1 : Math.min(clamp(t / (rv === 'fade' ? 0.5 : REVEAL.dur), 0, 1), 1 - out);
     const fIn = (rv === 'fade' ? u : 1) * (o.vis ?? 1);
     if (!(fIn > 0) || !(u > 0)) return null;
     const mk = F.marks || F.open, bg = bendGrid(F), k = F.ppu, B = EDGE_BAND + EDGE_RAMP;
@@ -2194,7 +2196,7 @@ export function createNoteView(g) {
       const shown = P.panel ? 1 : lay.get(n.id * 2)?.shown ?? 0;
       g.globalAlpha = out * shown;
       owner = `n${n.id}`;
-      exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0;
+      exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0; exitLen = n.fade || 0.6;
       revealFrom = P.anchor;
       revKey = n.id; revIdx = 0; revBase = t; revLive.add(n.id);
       if (A && P.anchor) A.point('anchor', n.id, P.anchor[0], P.anchor[1]);
@@ -2221,7 +2223,7 @@ export function createNoteView(g) {
           const shown = P.panel ? 1 : lay.get(n.id * 2)?.shown ?? 0, out = n.exitAt != null ? clamp(1 - (F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 1;
           if (shown <= 0.01) continue;
           g.globalAlpha = out * shown;
-          exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0;
+          exitU = n.exitAt != null ? clamp((F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 0; exitLen = n.fade || 0.6;
           revealFrom = P.anchor;
           revKey = n.id; revIdx = 0; revBase = F.now - n.born;
           for (const d of P.draws) d(F.now - n.born);

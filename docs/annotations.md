@@ -230,9 +230,9 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   never eased the long way round the world. A cell gone far at once (out of the view's edge, its repeat on the other
   side; another cell) is met by the label fading out and in again beside it rather than sliding across the view. A
   swimmer's or a sprinter's trail is laid back from where it is a step at a time, each the short way round the wrap.
-- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 0.8 s in from when it is first
+- A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 0.5 s in from when it is first
   drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the
-  note's 0.9 s exit out): by default `grow`, each patch of the shape (its loops within `SONAR_GAP` px of one another, a
+  same 0.5 s out, within its note's 0.9 s exit): by default `grow`, each patch of the shape (its loops within `SONAR_GAP` px of one another, a
   hole with the loop around it) growing out from its middle and drawing back into it as its note ends, its hatching
   fixed to the world throughout. The others: `sonar` (a ring for each patch sweeping out from the note's anchor, at
   most `SONAR_MAX`), `scan` (a scanline running down it from its top) and `trace` (its outline drawn on from its top
