@@ -966,3 +966,25 @@ test('barren water: one rounded piece of the empty, no sliver between crowds, no
   const gap = spread(8, (i, j, q) => (i === 7 ? null : FIRST_LIFE + 16 + (q % 3))).filter((c) => c.kind != null);
   assert.equal(barrenShape(readView(scan(gap), WORLD), WORLD, { min: 0 }), null);
 });
+
+test('a label\'s leader never runs across the view, even as its cells pass round the far side of the world', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  const N = notesX(), K = FIRST_LIFE + 16;
+  // a clump of one species about (50, 50) in a world 100 across, the view 40 across (400 px)
+  const cells = Array.from({ length: 30 }, (_, i) => ({ id: 500 + i, x: 48 + (i % 6) * 0.7, y: 48 + Math.floor(i / 6) * 0.7, kind: K }));
+  N.ingest(scan(cells)); N.ingest(scan(cells, { simTime: 10.2 })); N.update(ctx(100, { ppu: 10 }));
+  const note = { id: 11, type: 'waking', born: 0, readAt: 0, exitAt: null, track: [], pins: [], data: { type: 'waking', kind: K, count: 30, census: K } };
+  const wrapD = (d) => d - 100 * Math.round(d / 100);
+  let worst = 0;
+  // the camera panning east from over the clump, past the far side of the world from it and on
+  for (let f = 0; f < 240; f++) {
+    const cx = 50 + f * 0.4;
+    C.strokes = [];
+    view.draw({ now: 5 + f / 30, dt: 1 / 30, ppu: 10, world: [100, 100], notes: [note], model: N, species: () => null,
+      project: (p) => [200 + wrapD(p.x - cx) * 10, 200 + wrapD(p.y - 50) * 10], radius: () => 5, open: { l: 0, t: 0, r: 400, b: 400 },
+      avoid: [], phone: false, roster: false, cap: 64 });
+    for (const L of C.strokes) for (let i = 1; i < L.length; i++) worst = Math.max(worst, Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]));
+  }
+  assert.ok(worst < 0.6 * 400 + 1, `no line drawn across the view (longest ${worst.toFixed(0)} px)`);
+});

@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+8716646fb8c2", environment: "production", line: 2188, debugId: "e7490790-176c-41a1-8c76-8bdd0c7dfa3e" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+9cd67c34b05f", environment: "production", line: 2188, debugId: "8ca89f21-526e-498c-aa3a-58acbedb4444" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39048,7 +39048,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   function createAudit() {
     let S2, tracks, boxes, frame, T3 = { ox: 0, oy: 0, rx: 0, ry: 0, k: 1 };
     function reset() {
-      S2 = { frames: 0, jerk: {}, offset: {}, overlapFrames: 0, overlaps: 0, examples: [], swaps: 0, hidden: 0, blinks: 0, blinked: [] };
+      S2 = { frames: 0, jerk: {}, offset: {}, overlapFrames: 0, overlaps: 0, examples: [], swaps: 0, hidden: 0, longLeader: 0, blinks: 0, blinked: [] };
       tracks = /* @__PURE__ */ new Map();
       boxes = [];
       frame = 0;
@@ -39508,6 +39508,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
   var REVEAL = { mode: "grow", dur: 0.5 };
   var SONAR_GAP = 40;
   var SONAR_MAX = 4;
+  var LEADER_MAX = 0.6;
   var STEADY = {
     settle: 0.12,
     // a cell's mark eases out a new sample's correction
@@ -41215,7 +41216,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (st2.anchor != null) {
           const c = M2.cell(st2.anchor);
           const p2 = c && markAt(st2.anchor, c, c.kind === -1 ? kind : c.kind, F2.project, F2.dt);
-          if (p2) return [p2[0], p2[1], st2.anchor, 1];
+          if (p2 && (shows(p2, -40) || !pts.some((q2) => q2[3] > 0.99 && shows(q2, 24)))) return [p2[0], p2[1], st2.anchor, 1];
         }
         return anchorOf(st2, pts, (p2) => shows(p2, 24));
       };
@@ -42318,7 +42319,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           if (an2 && st2.fix) {
             const WX = F2.world[0] * F2.ppu, WY = F2.world[1] * F2.ppu, lx0 = st2.fix[0] + (st2.dir > 0 ? size.w / 2 : -size.w / 2);
             const im = [an2[0] + WX * Math.round((lx0 - an2[0]) / WX), an2[1] + WY * Math.round((st2.fix[1] - an2[1]) / WY)];
-            if ((im[0] !== an2[0] || im[1] !== an2[1]) && shows2(im)) an2 = [im[0], im[1], ...an2.slice(2)];
+            if ((im[0] !== an2[0] || im[1] !== an2[1]) && (shows2(im) || !shows2(an2))) an2 = [im[0], im[1], ...an2.slice(2)];
           }
           let wa2 = frozen && st2.w ? st2.w : F2.toWorld(an2);
           if (st2.w) wa2 = [st2.w[0] + wrapD2(wa2[0] - st2.w[0], F2.world[0]), st2.w[1] + wrapD2(wa2[1] - st2.w[1], F2.world[1])];
@@ -42422,7 +42423,9 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             g2.globalAlpha = alpha;
             owner = `L${id}`;
             if (A2) A2.screen("label", id, lx, ly);
-            if (!frozen) {
+            const longLeader = Math.hypot(an2[0] - ex, an2[1] - ly - 7) > LEADER_MAX * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t);
+            if (A2 && longLeader) A2.count("longLeader");
+            if (!frozen && !longLeader) {
               const under2 = F2.lens && !intoLens;
               if (under2) {
                 g2.save();

@@ -247,6 +247,12 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   never eased the long way round the world. A cell gone far at once (out of the view's edge, its repeat on the other
   side; another cell) is met by the label fading out and in again beside it rather than sliding across the view. A
   swimmer's or a sprinter's trail is laid back from where it is a step at a time, each the short way round the wrap.
+  At any zoom, a cell off the screen is taken at its repeat nearest the label: a cell left behind by a pan comes round
+  the wrap when it passes the far side of the world from the camera, and its place as the label eased it (in the
+  frame's own reference, unwrapped) stayed on the near side, so the label sat at one edge and its leader ran to the
+  other repeat, straight across the view. A label hung on a cell (`hang`) lets go of one that has left the screen for
+  one of its group that shows, and no leader longer than `LEADER_MAX` (0.6) of the view's shorter side is drawn
+  (counted as `longLeader` in the audit).
 - A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 0.5 s in from when it is first
   drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the
   same 0.5 s out, within its note's 0.9 s exit): by default `grow`, each patch of the shape (its loops within `SONAR_GAP` px of one another, a
