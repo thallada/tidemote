@@ -97,6 +97,11 @@ mean; the empty is then opened (pared back by `BARREN_OPEN` (0.9) of a square an
 transforms), so a gap narrower than about two squares is gone and every outward corner is round; only the largest piece
 is kept, and holes in it under `BARREN_HOLE` (3) squares (a few cells adrift) are filled. The note carries the distance
 field, and the view contours it as it does the water's own (`shapeLoops`).
+A read that holds only part of the cells its sample kept (the scan's word 1, kept, past what was written) is not
+looked at (`Notes.ingest`), though its events are: just after the camera jumps (a cut, a zoom out) the sample's share
+is still the last view's, more pass it than the read holds, and those it holds are the first the GPU came to, in a band
+across the view (the particles are kept in order of place), so the rest read as empty and barren water was told, and
+kept as found, over a crowd. The next read, at the share fitted to the new view, is whole.
 
 
 Every stretch of the view (the light, shelter, a range, a front, barren water, a killing ground, the richest water, a

@@ -362,7 +362,15 @@ export class Notes {
     const wrote = this.ringLast != null ? (r.count - this.ringLast) >>> 0 : 0;
     this.lost += Math.max(0, wrote - NOTE_MAX);
     this.ringLast = r.count;
-    this.view = v;
+    // (a read that holds only part of the cells its sample kept is not looked at: just after the camera jumps, the
+    // sample's share is still the last view's, more cells pass it than the read holds, and those it does hold are the
+    // first the GPU came to, which lie in a band across the view as the particles are kept in order of place; the rest
+    // of the view read as empty, barren water told over a crowd. The next read, at the share fitted to it, is whole.
+    // Its events are kept all the same.)
+    const partial = scan.head && scan.head[1] > v.n;
+    if (!partial) this.view = v;
+    // (its buffers given back for the next read: the view held stays untouched however many in a row are skipped)
+    else { this.partial = (this.partial || 0) + 1; poolAt--; }
     // each bite stands for those the steps were asked to leave out (biteKeep: the share written then)
     const w = 1 / (scan.biteKeep ?? this.biteKeep);
     for (const e of r.events) { if (e.ev === 'bite') e.w = w; this.events.push(e); }
@@ -381,7 +389,7 @@ export class Notes {
     let cut = 0;
     while (cut < this.events.length && (this.events[cut].t < old || this.events.length - cut > 20000)) cut++;
     if (cut) this.events.splice(0, cut);
-    this.fresh = true;
+    if (!partial) this.fresh = true;
   }
 
   /**
