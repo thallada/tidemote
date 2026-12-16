@@ -1294,10 +1294,21 @@ class Engine {
     const verr = await d.popErrorScope();
     const oerr = await d.popErrorScope();
     if (verr || oerr) {
-      if (verr) console.warn(`allocate: ${verr.message}`);
+      // (the first error is the one that says why: a buffer out of memory shows in the validation scope only as the
+      // bind groups made with it, "[Invalid Buffer] is invalid due to a previous error")
+      const err = oerr || verr;
+      this.allocError = { kind: oerr ? 'out-of-memory' : 'validation', message: err.message, n };
+      console.warn(`allocate ${n}: ${this.allocError.kind}: ${err.message}`);
       for (const k of names) { b[k]?.destroy(); b[k] = null; }
+      // Nothing may bind them after this: the late pipelines landing (their set: _cpBind) and _rebindLate make bind
+      // groups from _cpRes and _mk outside any error scope, and each raised an uncaptured validation error over the
+      // failed buffers (TIDEMOTE-19, an Intel ChromeOS laptop whose every count down to MIN_PARTICLES ran out of
+      // memory). The next allocate that succeeds makes them anew.
+      this._cpRes = null;
+      this._mk = null;
       return false;
     }
+    this.allocError = null;
     this.capacity = n;
     this._splatBGs();
     return true;

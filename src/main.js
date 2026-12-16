@@ -1088,7 +1088,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (await eng.allocate(n)) return n;
       n = Math.floor((n * 0.75) / 4096) * 4096;
     }
-    throw new Error(tr('err.alloc', 'Could not allocate particle memory on this GPU.'));
+    const e = new Error(tr('err.alloc', 'Could not allocate particle memory on this GPU.'));
+    // (what the GPU said of the last try, for the error report: out of memory, or a limit)
+    e.gpu = eng.allocError;
+    throw e;
   }
 
   const calText = $('calib');
@@ -1285,7 +1288,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (another count: the last world's adaptation is no guide to this one's)
     freshAdapt(true);
     flash(n === 'auto' ? tr('flash.measuring', 'Measuring the GPU') : tr('flash.particles', '{n, plural, other {# particles}}', { n }));
-    try { await calibrate(); } catch (e) { fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e, extra: { particles: n } }); return; }
+    try { await calibrate(); } catch (e) { fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e, extra: { particles: n, gpu: e?.gpu } }); return; }
     state.phase = 'running';
     renderWorld();
     view.render();
@@ -5518,7 +5521,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       busy = what; err = ''; render();
       cutNow();
       await startedP;
-      try { await fn(); } catch (e) { console.error('[tidemote] the menu:', e); err = String(e.message || e); startAfter = false; }
+      try { await fn(); } catch (e) {
+        console.error('[tidemote] the menu:', e); err = String(e.message || e); startAfter = false;
+        // (a count this GPU could not hold: reported with the GPU's own words, as the start's failure is)
+        if (e?.gpu) reportFailure('err.alloc', err, e, { gpu: e.gpu, particles: P.particles });
+      }
       busy = ''; render();
       // Begin pressed while a count was being seeded
       if (startAfter) start();
@@ -7626,7 +7633,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     $('intro-slow').hidden = true;
     $('intro').classList.add('ready');
     menu.ready();
-  }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e }));
+  }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e, extra: { gpu: e?.gpu } }));
 }
 
 // A card's link opened (a phone's camera on a card's QR code): the card first, drawn without the GPU, its sigil for
