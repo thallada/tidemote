@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+cabc2bc42931", environment: "production", line: 2188, debugId: "b3f672c5-3d2b-41fd-a91c-eda267f37f76" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+b81b577da1af", environment: "production", line: 2188, debugId: "068c1425-09a6-4da4-8d75-37c272511be8" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -40353,9 +40353,41 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             level = Math.max(0.05, rel * peak);
           }
           m.target(field, fw, fh, a0, b0, c, level, { scale: level });
+          st2.last = { pts, R: R2, c, level, at: /* @__PURE__ */ new Map() };
         }
       }
       return m;
+    }
+    function crowdShrunk(st2, e) {
+      const L0 = st2.last;
+      if (!L0 || !L0.pts.length) return [];
+      const q2 = Math.round(clamp9(e, 0, 1) * 24);
+      if (L0.at.has(q2)) return L0.at.get(q2);
+      const R2 = L0.R * q2 / 24, out = [];
+      if (R2 > 0) {
+        let c = Math.max(R2 / 3, L0.c / 2);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const [x2, y] of L0.pts) {
+          if (x2 < x0) x0 = x2;
+          if (x2 > x1) x1 = x2;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+        while (((x1 - x0) / c + 8) * ((y1 - y0) / c + 8) > 6e4) c *= 1.5;
+        const K3 = Math.ceil(R2 / c) + 1, a0 = Math.floor(x0 / c) - K3, b0 = Math.floor(y0 / c) - K3;
+        const fw = Math.ceil(x1 / c) + K3 - a0 + 1, fh = Math.ceil(y1 / c) + K3 - b0 + 1, f2 = new Float32Array(fw * fh);
+        for (const [x2, y] of L0.pts) {
+          const i0 = Math.round(x2 / c), j0 = Math.round(y / c);
+          for (let a = -K3; a <= K3; a++) for (let b2 = -K3; b2 <= K3; b2++) {
+            const d2 = ((i0 + a) * c - x2) ** 2 + ((j0 + b2) * c - y) ** 2;
+            if (d2 < R2 * R2) f2[(j0 + b2 - b0) * fw + (i0 + a - a0)] += (1 - d2 / (R2 * R2)) ** 2;
+          }
+        }
+        const level = q2 / 24 * L0.level + (1 - q2 / 24) * Math.min(L0.level, 0.5);
+        for (const C4 of contours(f2, fw, fh, level)) out.push(smooth3(C4, 2, (x2, y) => [(x2 + a0) * c, (y + b0) * c]));
+      }
+      L0.at.set(q2, out);
+      return out;
     }
     function ride(st2, rows, kind, R2, rel = 0) {
       const F2 = curF, v = F2.model.view;
@@ -40392,7 +40424,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       if (!st2.m) return null;
       st2.loops = morphed(st2.m);
-      return { loops: st2.loops, at: () => here2(st2, kind) };
+      return { loops: st2.loops, at: () => here2(st2, kind), shrink: (e) => crowdShrunk(st2.crowd, e) };
     }
     function middleOf(loops) {
       let a = 0, x2 = 0, y = 0;
@@ -40466,10 +40498,15 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const u = reduced ? 1 : Math.min(clamp9(t / (rv === "fade" ? 0.5 : REVEAL.dur), 0, 1), 1 - out);
       const fIn = (rv === "fade" ? u : 1) * (o.vis ?? 1);
       if (!(fIn > 0) || !(u > 0)) return null;
+      const into = rv === "grow" && o.shrink && u < 1;
+      if (into) {
+        loops = o.shrink(ease3(u));
+        if (!loops.length) return null;
+      }
       const mk = F2.marks || F2.open, bg = bendGrid(F2), k2 = F2.ppu, B2 = EDGE_BAND + EDGE_RAMP;
       const base = (LM ? F2.toScreenRaw : F2.toScreen)([0, 0]);
       const [W4, H4] = F2.world, c0 = F2.toWorld([(F2.open.l + F2.open.r) / 2, (F2.open.t + F2.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
-      const moving = rv !== "fade" && u < 1, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+      const moving = rv !== "fade" && u < 1 && !into, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
       for (const L2 of loops) {
         const sx = o0[0] - W4 * Math.round((L2[0][0] + o0[0] - c0[0]) / W4), sy = o0[1] - H4 * Math.round((L2[0][1] + o0[1] - c0[1]) / H4);
         const bx = base[0] + sx * k2, by = base[1] + sy * k2, keep = moving ? [] : null;
@@ -41066,7 +41103,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, vis }));
         } else {
           const sh = ride(S2.ride ||= {}, rows, d.kind, clamp9(F2.radius(d.kind) * 2.4, 16, 90) / F2.ppu);
-          if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { hatch: true, at: sh.at }));
+          if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { hatch: true, at: sh.at, shrink: sh.shrink }));
           P3.draws.push((t) => census(pts, "square", HOT, t - 0.2, an2, glyphOf(d.kind)));
         }
         const deaths = recent("scalded", d.kind, 10);
@@ -41239,7 +41276,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           return rows2;
         });
         const sh = ride(S2.ride ||= {}, rows, d.shares[0]?.kind ?? -2, d.b * 1.4, 0.2);
-        if (sh) P3.draws.push((t) => blob(sh.loops, LINE, t, F2, { width: 1.4, fill: ["rgba(150,222,230,1)", 0.05], at: sh.at }));
+        if (sh) P3.draws.push((t) => blob(sh.loops, LINE, t, F2, { width: 1.4, fill: ["rgba(150,222,230,1)", 0.05], at: sh.at, shrink: sh.shrink }));
         const an2 = hang(0, [], -2, d.anchor);
         if (!an2) return null;
         P3.anchor = an2;
@@ -41395,7 +41432,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         shapes.forEach((sh, i) => {
           if (!sh) return;
           const col = sp(parts[i].kind)?.col || rgba2(INK4, 0.9);
-          P3.draws.push((t) => blob(sh.loops, INK4, t - i * 0.3, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
+          P3.draws.push((t) => blob(sh.loops, INK4, t - i * 0.3, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
         });
         const L0 = shapes[0].loops[0];
         if (!L0) return null;
@@ -41447,7 +41484,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           return rows2;
         });
         const sh = ride(S2.ride ||= {}, rows, d.kinds[0] ?? -2, d.grid[2] * 0.7, 0.2);
-        if (sh) P3.draws.push((t) => blob(sh.loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06], at: sh.at }));
+        if (sh) P3.draws.push((t) => blob(sh.loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06], at: sh.at, shrink: sh.shrink }));
         const an2 = hang(0, [], -2, d.anchor);
         if (!an2) return null;
         P3.anchor = an2;
@@ -41464,7 +41501,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const sh = ride(S2.ride0 ||= {}, idRows("id0", d.ids, d.kind), d.kind, d.grid[2], 0.3);
         if (!sh || !sh.loops[0]) return null;
         const col = sp(d.kind)?.col || rgba2(INK4, 0.9), L0 = sh.loops.reduce((b2, l) => l.length > b2.length ? l : b2, sh.loops[0]);
-        P3.draws.push((t) => blob(sh.loops, INK4, t, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
+        P3.draws.push((t) => blob(sh.loops, INK4, t, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
         S2.mid ||= [L0.reduce((a, p2) => a + p2[0], 0) / L0.length, L0.reduce((a, p2) => a + p2[1], 0) / L0.length];
         S2.top ||= L0.reduce((b2, p2) => p2[1] < b2[1] ? p2 : b2, L0[0]);
         const o = sh.at(), mid = F2.toScreen([o[0] + S2.mid[0], o[1] + S2.mid[1]]);
@@ -41495,7 +41532,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         });
         const sh = ride(S2.ride ||= {}, rows, d.akind ?? -2, d.grid[2] * 0.7, 0.2);
         P3.tone = HOT;
-        if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { dash: [7, 3], width: 1.4, at: sh.at }));
+        if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { dash: [7, 3], width: 1.4, at: sh.at, shrink: sh.shrink }));
         const an2 = hang(0, [], d.akind ?? -2, d.anchor);
         if (!an2) return null;
         P3.anchor = an2;
@@ -41521,7 +41558,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!an2) return null;
         const sh = ride(S2.ride ||= {}, rows, -2, clamp9(F2.radius(d.kind) * 3, 18, 100) / F2.ppu);
         P3.tone = SAND;
-        if (sh) P3.draws.push((t) => blob(sh.loops, SAND, t, F2, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at }));
+        if (sh) P3.draws.push((t) => blob(sh.loops, SAND, t, F2, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at, shrink: sh.shrink }));
         P3.draws.push((t) => census(pts, "ring", SAND, t, an2, 3.5));
         pips(recent("dried", null, 10), HOT, 0.4);
         P3.anchor = an2;

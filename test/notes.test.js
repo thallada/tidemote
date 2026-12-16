@@ -820,3 +820,47 @@ test('an area grows out from the middle of each of its patches, and draws back i
   const out = frame(7.45);
   for (const k of [0, 1]) assert.ok(!out[k] || out[k].w < full[k].w * 0.5, `patch ${k} draws back in`);
 });
+
+test('a crowd\'s area (scalding) grows out of each of its cells and shrinks back into them, not toward one middle', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  let paths = [];
+  C.g.newPath = () => { const P = { loops: [], moveTo: (x, y) => P.loops.push([[x, y]]), lineTo: (x, y) => P.loops.at(-1)?.push([x, y]), arc() {}, rect() {}, closePath() {} }; return P; };
+  C.g.stroke = (P) => { if (P && P.loops) paths.push(P.loops.filter((L) => L.length > 2)); };
+  const N = notes();
+  // two clumps of too-warm cells, 30 units apart
+  const cells = [];
+  for (let k = 0; k < 6; k++) cells.push({ id: 10 + k, x: 20 + (k % 3) * 0.6, y: 20 + Math.floor(k / 3) * 0.6, kind: Wd, tx: 1.75 }, { id: 30 + k, x: 50 + (k % 3) * 0.6, y: 20 + Math.floor(k / 3) * 0.6, kind: Wd, tx: 1.75 });
+  N.ingest(scan(cells, { temps: 31 }));
+  N.ingest(scan(cells, { temps: 31, simTime: 10.2, tick: 612 }));
+  const on = told(N, 100);
+  const d = on.find((n) => n.type === 'heat');
+  assert.ok(d, 'scalding is told');
+  const note = { ...d, born: 0, readAt: 0, exitAt: null };
+  const draw = (now) => {
+    paths = [];
+    view.draw({ now, dt: 1 / 30, ppu: 20, world: WORLD, notes: [note], model: N, species: (k) => SP[k] || null,
+      project: (p) => [p.x * 20, p.y * 20], radius: () => 6, pool: 31, open: { l: 0, t: 0, r: 1600, b: 900 }, avoid: [], phone: false, roster: false, cap: 64 });
+    // the area's loops: the paths stroked with more than a few points
+    return paths.flat().filter((L) => L.length > 12);
+  };
+  const frames = [];
+  for (let f = 0; f < 30; f++) frames.push(draw(200 + f / 30));
+  const first = frames.findIndex((ls) => ls.length);
+  assert.ok(first >= 0, 'the area is drawn');
+  const full = frames[29], early = frames[first];
+  // (the drawing rides its cells' frame, so it is measured against itself: each loop's width and middle)
+  const span = (L) => Math.max(...L.map((p) => p[0])) - Math.min(...L.map((p) => p[0]));
+  const mid = (L) => L.reduce((a, p) => a + p[0], 0) / L.length;
+  const widest = (ls) => Math.max(...ls.map(span));
+  assert.ok(early.length > full.length, `as it begins it is in more parts, one about each cell (${early.length} against ${full.length})`);
+  assert.ok(widest(early) < widest(full) * 0.5, `each small (${Math.round(widest(early))} px against ${Math.round(widest(full))})`);
+  // every early part lies within one of the two clumps' whole shapes, never out in the gap between them
+  const clumps = full.map((L) => [Math.min(...L.map((p) => p[0])), Math.max(...L.map((p) => p[0]))]);
+  for (const L of early) assert.ok(clumps.some(([a, b]) => mid(L) >= a && mid(L) <= b), `a part sits within a clump (${Math.round(mid(L))})`);
+  // going: it shrinks back into them
+  note.exitAt = 201.5;
+  note.fade = 0.9;
+  const going = draw(201.5 + 0.4);
+  assert.ok(!going.length || (going.length > full.length && widest(going) < widest(full) * 0.6), 'it shrinks back into its cells');
+});
