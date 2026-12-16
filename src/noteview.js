@@ -972,6 +972,24 @@ export function createNoteView(g) {
     const by = (v[k + 1] * (1 - fx) + v[k + 3] * fx) * (1 - fy) + (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * fy;
     return [x + bx, y + by];
   }
+  // A closed loop of screen points with its corners cut (Chaikin's) until no run between two points is longer than
+  // SMOOTH_PX, three cuts at most, and never for a loop already of many points
+  const SMOOTH_PX = 4;
+  function rounded(L) {
+    for (let pass = 0; pass < 3 && L.length > 2 && L.length < 4000; pass++) {
+      let far = 0;
+      for (let i = 0; i < L.length; i++) { const p = L[i], q = L[(i + 1) % L.length]; far = Math.max(far, Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1])); }
+      if (far <= SMOOTH_PX * 1.4) break;
+      const out = new Array(2 * L.length);
+      for (let i = 0; i < L.length; i++) {
+        const p = L[i], q = L[(i + 1) % L.length];
+        out[2 * i] = [0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]];
+        out[2 * i + 1] = [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]];
+      }
+      L = out;
+    }
+    return L;
+  }
   // the loops drawn: hatched (fixed to the world), filled, outlined solid, dotted or dashed; fading in
   function blob(loops, tone, t, F, o = {}) {
     const rk = revKey != null ? revKey * 64 + revIdx++ : null;
@@ -1011,17 +1029,24 @@ export function createNoteView(g) {
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
       const bx = base[0] + sx * k, by = base[1] + sy * k, keep = moving ? [] : null;
-      let lx = 0, ly = 0, drawn = 0;
+      let lx = 0, ly = 0, sp = [];
       for (let i = 0; i < L.length; i++) {
         let x = bx + L[i][0] * k, y = by + L[i][1] * k;
         if (bg) [x, y] = bentAt(bg, [x, y]);
         if (x - mk.l < B || mk.r - x < B || y - mk.t < B || mk.b - y < B) [x, y] = edgeward([x, y], mk);
         if (LM) [x, y] = mp([x, y]);
-        if (drawn && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
-        if (drawn) P.lineTo(x, y); else P.moveTo(x, y);
+        if (sp.length && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
+        sp.push([x, y]); lx = x; ly = y;
+      }
+      // (rounded where its points lie far apart on the screen: a shape traced on a coarse lattice, or simplified, and
+      // seen up close would turn at corners between straight runs; corners cut until no run is longer than SMOOTH_PX)
+      sp = rounded(sp);
+      const drawn = sp.length;
+      for (let i = 0; i < drawn; i++) {
+        const [x, y] = sp[i];
+        if (i) P.lineTo(x, y); else P.moveTo(x, y);
         if (!top || y < top[1]) top = [x, y];
         if (keep) { keep.push([x, y]); bb.l = Math.min(bb.l, x); bb.r = Math.max(bb.r, x); bb.t = Math.min(bb.t, y); bb.b = Math.max(bb.b, y); }
-        lx = x; ly = y; drawn++;
       }
       P.closePath();
       if (keep && keep.length > 2) shown.push(keep);

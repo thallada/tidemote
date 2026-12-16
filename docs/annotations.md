@@ -174,7 +174,9 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   fades in and one leaving fades out (0.25 s); past a census's cap the sample is by id hash, its share changed only by
   quarter octaves, so the same cells stay marked.
 - A stretch of the world is an organic shape (`src/contour.js`: marching squares, then Chaikin's corner cutting): the
-  loops where a field crosses a level, fixed in the world, drawn each frame where the view shows them. Every one morphs
+  loops where a field crosses a level, fixed in the world, drawn each frame where the view shows them (and, as drawn,
+  their corners cut again until no run is longer than `SMOOTH_PX` on the screen, `rounded` in `src/noteview.js`: a
+  shape traced on a coarse lattice and seen up close would otherwise turn at corners between straight runs). Every one morphs
   (`src/morph.js`): each look's field is only a target, normalized so its level is 0 and its background -1, and the
   field drawn follows it through two exponential stages (0.35 s each, a critically damped follow) and is contoured
   afresh every frame. So a shape grows, shrinks, splits and joins continuously however noisy its looks: an island is
