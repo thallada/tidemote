@@ -851,7 +851,9 @@ export function createNoteView(g) {
   }
   // An area of a note's (a stretch of the world it draws): kept on its plan, so areas of different notes can be kept
   // apart (areaClashes), and its draw passed on
-  function zone(P, loops, at, draw) { P.areas.push({ loops, at }); return draw; }
+  // (its draw marked as an area's: drawn before the note's other marks, clipped only by the panels that are plates,
+  // never by the auto camera's caption, under which it may lie)
+  function zone(P, loops, at, draw) { P.areas.push({ loops, at }); draw.area = true; return draw; }
   // The areas of a plan on the screen, roughly (each loop as at most ZONE_PTS of its points, unbent, each moved by the
   // world's size to the side of its wrap the view is on), with their box
   const ZONE_PTS = 64;
@@ -1364,6 +1366,44 @@ export function createNoteView(g) {
   // in hot). Each level's tags are ordered under their eaters, so the arrows cross as little as they can.
   const WEB_W = 510, WEB_TIER = 78, NODE_W = 126, NODE_H = 46;
   const webH = (W2, F) => 44 + webTiers(W2, F).length * WEB_TIER + 22;
+  // Steadied (steadyWeb): what each look finds of the web jumped about as the view panned and species came into it or
+  // left it. A species joins the web once it has been in it WEB_JOIN seconds on end; one gone from it stays WEB_HOLD
+  // seconds (with what it last ate and was eaten of) before it leaves, but only a second and a half once the view holds
+  // another scene (under a third of those shown still in it). Joining it fades and grows in as its arrows draw out to
+  // it; leaving, it fades and shrinks out; the others glide to their new places, and the panel to its new height.
+  // (the first look's are shown at once)
+  const WEB_JOIN = 3, WEB_HOLD = 8, WEB_FADE = 0.5, WEB_GLIDE = 0.3;
+  function steadyWeb(S, d, F) {
+    const st = (S.web ||= { recs: new Map(), edges: new Map(), at: null, pos: new Map(), top: new Set(), H: null });
+    const now = F.now, first = st.at == null, dt = first ? 0 : clamp(now - st.at, 0, 0.25);
+    st.at = now;
+    const here = new Map(d.nodes.map((nd) => [nd.kind, nd]));
+    let shown = 0, kept = 0;
+    for (const r of st.recs.values()) if (r.shown && !r.leaving) { shown++; if (here.has(r.kind)) kept++; }
+    const hold = shown && kept < shown / 3 ? 1.5 : WEB_HOLD;
+    for (const [k, nd] of here) {
+      let r = st.recs.get(k);
+      if (!r) st.recs.set(k, (r = { kind: k, since: now, shown: first, a: first ? 1 : 0 }));
+      r.seen = now; r.nd = nd; r.leaving = false;
+      if (!r.shown && now - r.since >= WEB_JOIN) r.shown = true;
+    }
+    for (const e of d.edges) st.edges.set(`${e.from}>${e.to}`, { ...e, seen: now });
+    const f = reduced ? 1 : dt / WEB_FADE;
+    for (const [k, r] of st.recs) {
+      if (!here.has(k)) { if (!r.shown) { st.recs.delete(k); continue; } if (now - r.seen > hold) r.leaving = true; }
+      r.a = clamp(r.a + (r.shown && !r.leaving ? f : -f), 0, 1);
+      if (r.leaving && r.a <= 0) { st.recs.delete(k); st.pos.delete(k); }
+    }
+    const on = (k) => st.recs.get(k)?.shown;
+    const nodes = [], edges = [];
+    for (const r of st.recs.values()) if (r.shown) nodes.push({ ...r.nd, a: r.a });
+    for (const [key, e] of st.edges) {
+      // (a meal no longer found is kept as long as a species gone is)
+      if (!st.recs.has(e.from) || !st.recs.has(e.to) || now - e.seen > hold) { st.edges.delete(key); continue; }
+      if (on(e.from) && on(e.to)) edges.push({ ...e, a: Math.min(st.recs.get(e.from).a, st.recs.get(e.to).a) });
+    }
+    return { edges, nodes, st, dt };
+  }
   function webTiers(W2, F) {
     const level = (k) => { const gd = F.species(k)?.guild; return gd === 'predator' ? 0 : gd === 'producer' ? 2 : 1; };
     const vol = new Map(), ate = new Map(), eaten = new Map();
@@ -1374,10 +1414,17 @@ export function createNoteView(g) {
     }
     const rows = [[], [], []];
     for (const nd of W2.nodes) rows[level(nd.kind)].push({ ...nd, vol: vol.get(nd.kind) || 0, ate: ate.get(nd.kind) || 0, eaten: eaten.get(nd.kind) || 0 });
-    return rows.map((r, lv) => ({ lv, row: r.sort((p, q) => q.vol - p.vol).slice(0, 3) })).filter((T) => T.row.length);
+    // (three a level at most: those with the most to do with the rest, those shown already counting half again, so two
+    // near the cut do not trade places look by look)
+    const top = W2.st?.top, w = (nd) => nd.vol * (top?.has(nd.kind) ? 1.5 : 1);
+    const tiers = rows.map((r, lv) => ({ lv, row: r.sort((p, q) => w(q) - w(p)).slice(0, 3) })).filter((T) => T.row.length);
+    if (top) { top.clear(); for (const T of tiers) for (const nd of T.row) top.add(nd.kind); }
+    return tiers;
   }
   function web(W2, x, y, t, F) {
-    const a = g.globalAlpha, tiers = webTiers(W2, F), H = webH(W2, F);
+    const a = g.globalAlpha, tiers = webTiers(W2, F), st = W2.st, glide = st && !reduced ? 1 - Math.exp(-W2.dt / WEB_GLIDE) : 1;
+    let H = 44 + tiers.length * WEB_TIER + 22;
+    if (st) { st.H = st.H == null ? H : st.H + (H - st.H) * glide; H = st.H; }
     g.globalAlpha = a * (reduced ? 1 : clamp(t / 0.4, 0, 1));
     g.fillStyle = PLATE; g.fillRect(x, y, WEB_W, H);
     g.strokeStyle = rgba(LINE, 0.28); g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, WEB_W - 1, H - 1);
@@ -1395,7 +1442,16 @@ export function createNoteView(g) {
       const cy = y + 44 + r * WEB_TIER + NODE_H / 2;
       const bary = (nd) => { let sx = 0, n2 = 0; for (const e of W2.edges) if (e.from === nd.kind && at.has(e.to)) { sx += at.get(e.to).cx; n2++; } return n2 ? sx / n2 : null; };
       if (r > 0) row.sort((p, q) => (bary(p) ?? 1e9) - (bary(q) ?? 1e9));
-      row.forEach((nd, i) => { const cx = x0 + (w0 * (i + 0.5)) / row.length; at.set(nd.kind, { cx, cy, l: cx - NODE_W / 2, r: cx + NODE_W / 2, t: cy - NODE_H / 2, b: cy + NODE_H / 2, nd }); });
+      row.forEach((nd, i) => {
+        let cx = x0 + (w0 * (i + 0.5)) / row.length, cy2 = cy;
+        // (glided to its place from where it was, in the panel's own frame)
+        if (st) {
+          const p = st.pos.get(nd.kind);
+          if (!p) st.pos.set(nd.kind, { x: cx - x, y: cy - y });
+          else { p.x += (cx - x - p.x) * glide; p.y += (cy - y - p.y) * glide; cx = x + p.x; cy2 = y + p.y; }
+        }
+        at.set(nd.kind, { cx, cy: cy2, l: cx - NODE_W / 2, r: cx + NODE_W / 2, t: cy2 - NODE_H / 2, b: cy2 + NODE_H / 2, nd });
+      });
       text('micro', [tr('notes.web.hunters', 'PREDATORS'), tr('notes.web.grazers', 'GRAZERS'), tr('notes.web.producers', 'PRODUCERS')][lv], x + 12, cy + 4, rgba(INK3, 1));
     });
     // the arrows, under the tags, spread where several meet one tag
@@ -1411,8 +1467,14 @@ export function createNoteView(g) {
       const s1 = [q.cx + spread(e.to, 'i', degree(e.to, 'in')), upward ? q.b : q.t];
       const k = (s1[1] - s0[1]) * 0.45, c0 = [s0[0], s0[1] + k], c1 = [s1[0], s1[1] - k];
       const at2 = (v) => { const m = 1 - v; return [m * m * m * s0[0] + 3 * m * m * v * c0[0] + 3 * m * v * v * c1[0] + v * v * v * s1[0], m * m * m * s0[1] + 3 * m * m * v * c0[1] + 3 * m * v * v * c1[1] + v * v * v * s1[1]]; };
-      stroke(() => { g.beginPath(); g.moveTo(...s0); for (let i = 1; i <= 20; i++) g.lineTo(...at2((i / 20) * u)); }, rgba(tone, e.kills ? 0.9 : 0.7), w);
-      if (u >= 1) {
+      // (an arrow to or from a species joining draws out as it comes in, and back as one leaves)
+      const ea = e.a ?? 1, ue = u * ease(ea);
+      if (ue <= 0.01) continue;
+      const a1 = g.globalAlpha;
+      g.globalAlpha = a1 * Math.min(1, 2 * ea);
+      stroke(() => { g.beginPath(); g.moveTo(...s0); for (let i = 1; i <= 20; i++) g.lineTo(...at2((i / 20) * ue)); }, rgba(tone, e.kills ? 0.9 : 0.7), w);
+      g.globalAlpha = a1;
+      if (ue >= 0.999) {
         const q2 = at2(0.9), an2 = Math.atan2(s1[1] - q2[1], s1[0] - q2[0]);
         g.fillStyle = rgba(tone, 0.95);
         g.beginPath(); g.moveTo(s1[0], s1[1]); g.lineTo(s1[0] - Math.cos(an2 - 0.45) * 8, s1[1] - Math.sin(an2 - 0.45) * 8); g.lineTo(s1[0] - Math.cos(an2 + 0.45) * 8, s1[1] - Math.sin(an2 + 0.45) * 8); g.closePath(); g.fill();
@@ -1420,9 +1482,22 @@ export function createNoteView(g) {
     }
     // the tags over them
     for (const [k, b2] of at) {
+      // (one joining or leaving fades and grows or shrinks about its middle)
+      const na = b2.nd.a ?? 1, a2 = g.globalAlpha;
+      if (na <= 0.01) continue;
       const sp = F.species(k), hot = isActive(k), words = up(sp?.name).split(' ');
-      g.fillStyle = 'rgba(6,9,10,0.96)'; g.fillRect(b2.l, b2.t, NODE_W, NODE_H);
-      g.strokeStyle = rgba(hot ? HOT : LINE, hot ? 0.9 : 0.45); g.lineWidth = 1; g.strokeRect(b2.l + 0.5, b2.t + 0.5, NODE_W - 1, NODE_H - 1);
+      if (na < 1) {
+        // (its plate opening out from its middle, then its words)
+        const e2 = ease(clamp(na * 1.6, 0, 1)), w2 = NODE_W * (0.2 + 0.8 * e2), h2 = NODE_H * (0.2 + 0.8 * e2);
+        g.globalAlpha = a2 * Math.min(1, na * 2);
+        g.fillStyle = 'rgba(6,9,10,0.96)'; g.fillRect(b2.cx - w2 / 2, b2.cy - h2 / 2, w2, h2);
+        g.strokeStyle = rgba(hot ? HOT : LINE, hot ? 0.9 : 0.45); g.lineWidth = 1; g.strokeRect(b2.cx - w2 / 2 + 0.5, b2.cy - h2 / 2 + 0.5, w2 - 1, h2 - 1);
+        g.globalAlpha = a2 * clamp((na - 0.5) * 2, 0, 1);
+        if (g.globalAlpha <= 0.01) { g.globalAlpha = a2; continue; }
+      } else {
+        g.fillStyle = 'rgba(6,9,10,0.96)'; g.fillRect(b2.l, b2.t, NODE_W, NODE_H);
+        g.strokeStyle = rgba(hot ? HOT : LINE, hot ? 0.9 : 0.45); g.lineWidth = 1; g.strokeRect(b2.l + 0.5, b2.t + 0.5, NODE_W - 1, NODE_H - 1);
+      }
       // its glyph in its own color, as its cells show
       spGlyph(k, b2.l + 10, b2.t + 13, 4.5);
       text('micro', fit('micro', words[0] || '', NODE_W - 26), b2.l + 20, b2.t + 12, rgba(INK2, 1));
@@ -1430,6 +1505,7 @@ export function createNoteView(g) {
       // i18n: Live annotations: in the food web, how many of others a species ate ({ate}) and how many of it were eaten ({eaten}), each when there were any
       const nd = b2.nd, flow = tr('notes.web.flow', '{has, select, both {ATE {ate} · EATEN {eaten}} ate {ATE {ate}} eaten {EATEN {eaten}} other {}}', { has: nd.ate && nd.eaten ? 'both' : nd.ate ? 'ate' : nd.eaten ? 'eaten' : 'none', ate: Math.round(nd.ate || 0), eaten: Math.round(nd.eaten || 0) });
       text('data', fit('data', flow, NODE_W - 12), b2.l + 6, b2.t + 41, rgba(INK3, 1));
+      g.globalAlpha = a2;
     }
     // the key: which way the arrows run
     text('micro', tr('notes.web.key', 'ARROWS RUN FROM THE EATEN UP TO THE EATER'), x + 12, y + H - 9, rgba(INK3, 1));
@@ -1741,7 +1817,8 @@ export function createNoteView(g) {
     } else if (d.type === 'web') {
       // the food web: a panel, its species marked in the view by their guild's glyph
       if (F.phone) return null;
-      P.panel = { draw: (x, y, t) => web(d, x, y, t, F) };
+      const W2 = steadyWeb(S, d, F);
+      P.panel = { draw: (x, y, t) => web(W2, x, y, t, F) };
       P.anchor = null;
     } else if (d.type === 'balance') {
       const pts = group('c', M.rows(d.kind));
@@ -2309,7 +2386,7 @@ export function createNoteView(g) {
     const gaugeArea = { l: F.open.r - 130, t: F.open.b - 154, r: F.open.r, b: F.open.b };
     // (a panel note, the food web, top left)
     const webNote = !F.phone && F.notes.find((n) => n.type === 'web');
-    const panelArea = { l: F.open.l + 14, t: F.open.t + 34, r: F.open.l + 14 + WEB_W, b: F.open.t + 42 + (webNote ? webH(webNote.data, F) : 200) };
+    const panelArea = { l: F.open.l + 14, t: F.open.t + 34, r: F.open.l + 14 + WEB_W, b: F.open.t + 42 + (webNote ? noteState(webNote.id).web?.H ?? webH(webNote.data, F) : 200) };
     const panelOn = !!webNote;
     F.block = [...(F.phone ? [] : [rosterBox, gaugeArea, { l: F.open.l, t: F.open.b - 120, r: F.open.l + KEY_W, b: F.open.b }, panelOn ? panelArea : null]),
       // (the mode's tag at the top: a link's verb keeps off it too)
@@ -2335,25 +2412,37 @@ export function createNoteView(g) {
     const panelP = plans.find(({ P }) => P.panel);
     // (only what has a plate of its own: the roster, the food web's panel, the page's caption and nameplate; the gauge
     // and the key stand bare on the scene, the marks showing beneath them)
-    const panels = [rosterBox, panelP ? panelArea : null, ...F.avoid].filter(Boolean);
-    for (let i = 0; i < panels.length; i++) for (let j = i + 1; j < panels.length; j++) {
-      const a = panels[i], b = panels[j];
-      if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) {
-        panels[i] = { l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) };
-        panels.splice(j, 1); j = i;
+    // (the areas, the stretches of world, lie under the auto camera's caption rather than cut off at it: the caption
+    // changes size from shot to shot, and a shape cut to the last one's box looked broken)
+    const holes = (list) => {
+      const out = list.filter(Boolean);
+      for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+        const a = out[i], b = out[j];
+        if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) {
+          out[i] = { l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) };
+          out.splice(j, 1); j = i;
+        }
       }
-    }
+      return out;
+    };
+    const panels = holes([rosterBox, panelP ? panelArea : null, ...F.avoid]);
+    const areaHoles = F.capBox ? holes([rosterBox, panelP ? panelArea : null, ...F.avoid.filter((b) => b !== F.capBox)]) : panels;
     // marks, clipped to the open world less the panels (and the loupe, which shows them magnified); labels and their
     // leaders lie over them
     g.save();
     if (F.lens) { const { x, y, r } = F.lens; g.beginPath(); g.rect(-1e4, -1e4, 2e4, 2e4); g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); g.clip('evenodd'); }
-    g.save();
-    g.beginPath();
     const mk = F.marks || F.open;
-    g.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
-    for (const b of panels) { g.moveTo(b.l, b.t); g.lineTo(b.l, b.b); g.lineTo(b.r, b.b); g.lineTo(b.r, b.t); g.closePath(); }
-    g.clip('evenodd');
+    const clipTo = (hs) => {
+      g.beginPath();
+      g.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
+      for (const b of hs) { g.moveTo(b.l, b.t); g.lineTo(b.l, b.b); g.lineTo(b.r, b.b); g.lineTo(b.r, b.t); g.closePath(); }
+      g.clip('evenodd');
+    };
     const allPts = [], revLive = new Set();
+    // (the areas first, under the rest of the marks; then the rest, kept from under the caption too)
+    for (const areas of areaHoles === panels ? [null] : [true, false]) {
+    g.save();
+    clipTo(areas ? areaHoles : panels);
     for (const { n, P, keep, frozen } of plans) {
       if (frozen) continue;
       const t = F.now - n.born, out = keep * (n.exitAt != null ? clamp(1 - (F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 1);
@@ -2365,14 +2454,16 @@ export function createNoteView(g) {
       revealFrom = P.anchor;
       revKey = n.id; revIdx = 0; revBase = t; revLive.add(n.id);
       if (A && P.anchor) A.point('anchor', n.id, P.anchor[0], P.anchor[1]);
-      if (shown > 0.01) for (const d of P.draws) d(t);
+      if (shown > 0.01) for (const d of P.draws) if (areas == null || !!d.area === areas) d(t);
       g.globalAlpha = 1;
+      if (areas) continue;
       for (const p of P.pts.slice(0, 120)) allPts.push(p);
       for (const b of P.boxes) taken.push(b);
     }
+    g.restore();
+    }
     revKey = null;
     if (revSeen.size > 64) for (const k2 of revSeen.keys()) if (!revLive.has(Math.floor(k2 / 64))) revSeen.delete(k2);
-    g.restore();
     g.restore();
     // the same marks again within the loupe, magnified as it magnifies the world (the audit counts them once)
     if (F.lens && plans.length) {
