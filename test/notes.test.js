@@ -988,3 +988,22 @@ test('a label\'s leader never runs across the view, even as its cells pass round
   }
   assert.ok(worst < 0.6 * 400 + 1, `no line drawn across the view (longest ${worst.toFixed(0)} px)`);
 });
+
+test('a read holding only part of the cells its sample kept (the camera just jumped) is not looked at: no barren water told over a crowd', () => {
+  const N = notesX();
+  const cells = spread(10, (i, j, q) => FIRST_LIFE + 16 + (q % 3));
+  look(N, cells);
+  const whole = N.view;
+  assert.equal(whole.n, cells.length);
+  // the first rows of the view alone written, though all were kept: as a jump's first read
+  const band = cells.filter((c) => c.y < 2 * sq), part = scan(band, { simTime: 10.4 });
+  part.head[1] = cells.length; part.u32[1] = cells.length;
+  N.ingest(part);
+  assert.equal(N.view, whole, 'the whole view is kept');
+  assert.equal(N.view.n, cells.length, 'its cells untouched');
+  N.update(ctx(101, { ppu: 10 }));
+  assert.equal(N.cands.find((c) => c.type === 'barren'), undefined, 'no barren water');
+  // the next whole read is looked at
+  N.ingest(scan(cells, { simTime: 10.6 }));
+  assert.notEqual(N.view, whole);
+});

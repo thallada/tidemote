@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+9cd67c34b05f", environment: "production", line: 2188, debugId: "8ca89f21-526e-498c-aa3a-58acbedb4444" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+15941f33cccc", environment: "production", line: 2188, debugId: "6757b446-5ea8-4e30-8c61-69db918de308" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -37567,7 +37567,12 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const wrote2 = this.ringLast != null ? r.count - this.ringLast >>> 0 : 0;
       this.lost += Math.max(0, wrote2 - NOTE_MAX);
       this.ringLast = r.count;
-      this.view = v;
+      const partial = scan.head && scan.head[1] > v.n;
+      if (!partial) this.view = v;
+      else {
+        this.partial = (this.partial || 0) + 1;
+        poolAt--;
+      }
       const w2 = 1 / (scan.biteKeep ?? this.biteKeep);
       for (const e of r.events) {
         if (e.ev === "bite") e.w = w2;
@@ -37583,7 +37588,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       let cut2 = 0;
       while (cut2 < this.events.length && (this.events[cut2].t < old || this.events.length - cut2 > 2e4)) cut2++;
       if (cut2) this.events.splice(0, cut2);
-      this.fresh = true;
+      if (!partial) this.fresh = true;
     }
     /**
      * The events worth writing at this zoom (Engine.watchEv, a bit per NOTE_EV): a wide view tells only its water's
