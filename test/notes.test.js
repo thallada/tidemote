@@ -817,6 +817,6 @@ test('an area grows out from the middle of each of its patches, and draws back i
   // its note ending: it draws back in
   note.exitAt = 7;
   note.fade = 0.9;
-  const out = frame(7.8);
+  const out = frame(7.45);
   for (const k of [0, 1]) assert.ok(!out[k] || out[k].w < full[k].w * 0.5, `patch ${k} draws back in`);
 });
