@@ -6979,15 +6979,16 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // (where the auto camera is flying to: the world it will show)
       dest: flying && shot.target ? { x: shot.target.x, y: shot.target.y, w: shot.target.w, h: shot.target.w * (noteOpen.b - noteOpen.t) / Math.max(1, noteOpen.r - noteOpen.l) } : null });
     const avoid = [];
-    // (the caption's place, while it shows and while it is between one caption and the next)
+    // (the caption's place, while it shows and while it is between one caption and the next; the areas may lie under it)
     const cr = capEl.classList.contains('on') ? capEl.getBoundingClientRect() : null;
     if (cr && cr.width) noteCap = { l: cr.left - 8, t: cr.top - 8, r: cr.right + 8, b: cr.bottom + 8, at: now };
-    if (noteCap && (cr?.width || (director.active && now - noteCap.at < 30))) avoid.push(noteCap);
+    const capBox = noteCap && (cr?.width || (director.active && now - noteCap.at < 30)) ? noteCap : null;
+    if (capBox) avoid.push(capBox);
     if (plateRect) avoid.push(plateRect);
     const sh = director.active ? director.shot : null;
     const mode = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
     noteView.draw({ now, dt: dtMs / 1000, ppu: cssPPU(), world: eng.grid, flow: noteFlow, shade: noteShade, lens: noteLens, notes: list, model: notes, species: (k) => notes.sp(k), project: noteProject, bend: noteBend, radius: noteRadius,
-      open: noteOpen, marks: markArea(), avoid, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
+      open: noteOpen, marks: markArea(), avoid, capBox, mode, pool: eng.tbg, phone: phone(), roster: true, since: notesSince, cap: cssPPU() >= notes.T.close ? 400 : 220 });
     const ms = performance.now() - t0;
     notes.ms.draw += ms;
     notes.worst('draw', ms, { ...(notes.ms.lastParts || {}) });

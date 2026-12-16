@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+15941f33cccc", environment: "production", line: 2188, debugId: "6757b446-5ea8-4e30-8c61-69db918de308" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+0097d14b5f0c", environment: "production", line: 2188, debugId: "d9a8812d-c9fa-4091-a8f6-21b0871e67de" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -40509,6 +40509,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     function zone(P3, loops, at2, draw2) {
       P3.areas.push({ loops, at: at2 });
+      draw2.area = true;
       return draw2;
     }
     const ZONE_PTS = 64;
@@ -41082,6 +41083,54 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     }
     const WEB_W = 510, WEB_TIER = 78, NODE_W = 126, NODE_H = 46;
     const webH = (W22, F2) => 44 + webTiers(W22, F2).length * WEB_TIER + 22;
+    const WEB_JOIN = 3, WEB_HOLD = 8, WEB_FADE = 0.5, WEB_GLIDE = 0.3;
+    function steadyWeb(S2, d, F2) {
+      const st2 = S2.web ||= { recs: /* @__PURE__ */ new Map(), edges: /* @__PURE__ */ new Map(), at: null, pos: /* @__PURE__ */ new Map(), top: /* @__PURE__ */ new Set(), H: null };
+      const now = F2.now, first = st2.at == null, dt2 = first ? 0 : clamp9(now - st2.at, 0, 0.25);
+      st2.at = now;
+      const here3 = new Map(d.nodes.map((nd) => [nd.kind, nd]));
+      let shown = 0, kept = 0;
+      for (const r of st2.recs.values()) if (r.shown && !r.leaving) {
+        shown++;
+        if (here3.has(r.kind)) kept++;
+      }
+      const hold = shown && kept < shown / 3 ? 1.5 : WEB_HOLD;
+      for (const [k2, nd] of here3) {
+        let r = st2.recs.get(k2);
+        if (!r) st2.recs.set(k2, r = { kind: k2, since: now, shown: first, a: first ? 1 : 0 });
+        r.seen = now;
+        r.nd = nd;
+        r.leaving = false;
+        if (!r.shown && now - r.since >= WEB_JOIN) r.shown = true;
+      }
+      for (const e of d.edges) st2.edges.set(`${e.from}>${e.to}`, { ...e, seen: now });
+      const f2 = reduced ? 1 : dt2 / WEB_FADE;
+      for (const [k2, r] of st2.recs) {
+        if (!here3.has(k2)) {
+          if (!r.shown) {
+            st2.recs.delete(k2);
+            continue;
+          }
+          if (now - r.seen > hold) r.leaving = true;
+        }
+        r.a = clamp9(r.a + (r.shown && !r.leaving ? f2 : -f2), 0, 1);
+        if (r.leaving && r.a <= 0) {
+          st2.recs.delete(k2);
+          st2.pos.delete(k2);
+        }
+      }
+      const on2 = (k2) => st2.recs.get(k2)?.shown;
+      const nodes = [], edges = [];
+      for (const r of st2.recs.values()) if (r.shown) nodes.push({ ...r.nd, a: r.a });
+      for (const [key2, e] of st2.edges) {
+        if (!st2.recs.has(e.from) || !st2.recs.has(e.to) || now - e.seen > hold) {
+          st2.edges.delete(key2);
+          continue;
+        }
+        if (on2(e.from) && on2(e.to)) edges.push({ ...e, a: Math.min(st2.recs.get(e.from).a, st2.recs.get(e.to).a) });
+      }
+      return { edges, nodes, st: st2, dt: dt2 };
+    }
     function webTiers(W22, F2) {
       const level = (k2) => {
         const gd = F2.species(k2)?.guild;
@@ -41097,10 +41146,21 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       const rows = [[], [], []];
       for (const nd of W22.nodes) rows[level(nd.kind)].push({ ...nd, vol: vol.get(nd.kind) || 0, ate: ate.get(nd.kind) || 0, eaten: eaten.get(nd.kind) || 0 });
-      return rows.map((r, lv) => ({ lv, row: r.sort((p2, q2) => q2.vol - p2.vol).slice(0, 3) })).filter((T3) => T3.row.length);
+      const top = W22.st?.top, w2 = (nd) => nd.vol * (top?.has(nd.kind) ? 1.5 : 1);
+      const tiers = rows.map((r, lv) => ({ lv, row: r.sort((p2, q2) => w2(q2) - w2(p2)).slice(0, 3) })).filter((T3) => T3.row.length);
+      if (top) {
+        top.clear();
+        for (const T3 of tiers) for (const nd of T3.row) top.add(nd.kind);
+      }
+      return tiers;
     }
     function web(W22, x2, y, t, F2) {
-      const a = g2.globalAlpha, tiers = webTiers(W22, F2), H4 = webH(W22, F2);
+      const a = g2.globalAlpha, tiers = webTiers(W22, F2), st2 = W22.st, glide = st2 && !reduced ? 1 - Math.exp(-W22.dt / WEB_GLIDE) : 1;
+      let H4 = 44 + tiers.length * WEB_TIER + 22;
+      if (st2) {
+        st2.H = st2.H == null ? H4 : st2.H + (H4 - st2.H) * glide;
+        H4 = st2.H;
+      }
       g2.globalAlpha = a * (reduced ? 1 : clamp9(t / 0.4, 0, 1));
       g2.fillStyle = PLATE;
       g2.fillRect(x2, y, WEB_W, H4);
@@ -41132,8 +41192,18 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         };
         if (r > 0) row.sort((p2, q2) => (bary(p2) ?? 1e9) - (bary(q2) ?? 1e9));
         row.forEach((nd, i) => {
-          const cx = x0 + w0 * (i + 0.5) / row.length;
-          at2.set(nd.kind, { cx, cy, l: cx - NODE_W / 2, r: cx + NODE_W / 2, t: cy - NODE_H / 2, b: cy + NODE_H / 2, nd });
+          let cx = x0 + w0 * (i + 0.5) / row.length, cy2 = cy;
+          if (st2) {
+            const p2 = st2.pos.get(nd.kind);
+            if (!p2) st2.pos.set(nd.kind, { x: cx - x2, y: cy - y });
+            else {
+              p2.x += (cx - x2 - p2.x) * glide;
+              p2.y += (cy - y - p2.y) * glide;
+              cx = x2 + p2.x;
+              cy2 = y + p2.y;
+            }
+          }
+          at2.set(nd.kind, { cx, cy: cy2, l: cx - NODE_W / 2, r: cx + NODE_W / 2, t: cy2 - NODE_H / 2, b: cy2 + NODE_H / 2, nd });
         });
         text2("micro", [tr("notes.web.hunters", "PREDATORS"), tr("notes.web.grazers", "GRAZERS"), tr("notes.web.producers", "PRODUCERS")][lv], x2 + 12, cy + 4, rgba2(INK32, 1));
       });
@@ -41156,12 +41226,17 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           const m = 1 - v;
           return [m * m * m * s0[0] + 3 * m * m * v * c0[0] + 3 * m * v * v * c1[0] + v * v * v * s1[0], m * m * m * s0[1] + 3 * m * m * v * c0[1] + 3 * m * v * v * c1[1] + v * v * v * s1[1]];
         };
+        const ea2 = e.a ?? 1, ue2 = u * ease3(ea2);
+        if (ue2 <= 0.01) continue;
+        const a1 = g2.globalAlpha;
+        g2.globalAlpha = a1 * Math.min(1, 2 * ea2);
         stroke(() => {
           g2.beginPath();
           g2.moveTo(...s0);
-          for (let i = 1; i <= 20; i++) g2.lineTo(...at22(i / 20 * u));
+          for (let i = 1; i <= 20; i++) g2.lineTo(...at22(i / 20 * ue2));
         }, rgba2(tone, e.kills ? 0.9 : 0.7), w2);
-        if (u >= 1) {
+        g2.globalAlpha = a1;
+        if (ue2 >= 0.999) {
           const q22 = at22(0.9), an2 = Math.atan2(s1[1] - q22[1], s1[0] - q22[0]);
           g2.fillStyle = rgba2(tone, 0.95);
           g2.beginPath();
@@ -41173,17 +41248,35 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         }
       }
       for (const [k2, b2] of at2) {
+        const na2 = b2.nd.a ?? 1, a2 = g2.globalAlpha;
+        if (na2 <= 0.01) continue;
         const sp = F2.species(k2), hot = isActive(k2), words = up(sp?.name).split(" ");
-        g2.fillStyle = "rgba(6,9,10,0.96)";
-        g2.fillRect(b2.l, b2.t, NODE_W, NODE_H);
-        g2.strokeStyle = rgba2(hot ? HOT : LINE, hot ? 0.9 : 0.45);
-        g2.lineWidth = 1;
-        g2.strokeRect(b2.l + 0.5, b2.t + 0.5, NODE_W - 1, NODE_H - 1);
+        if (na2 < 1) {
+          const e2 = ease3(clamp9(na2 * 1.6, 0, 1)), w2 = NODE_W * (0.2 + 0.8 * e2), h2 = NODE_H * (0.2 + 0.8 * e2);
+          g2.globalAlpha = a2 * Math.min(1, na2 * 2);
+          g2.fillStyle = "rgba(6,9,10,0.96)";
+          g2.fillRect(b2.cx - w2 / 2, b2.cy - h2 / 2, w2, h2);
+          g2.strokeStyle = rgba2(hot ? HOT : LINE, hot ? 0.9 : 0.45);
+          g2.lineWidth = 1;
+          g2.strokeRect(b2.cx - w2 / 2 + 0.5, b2.cy - h2 / 2 + 0.5, w2 - 1, h2 - 1);
+          g2.globalAlpha = a2 * clamp9((na2 - 0.5) * 2, 0, 1);
+          if (g2.globalAlpha <= 0.01) {
+            g2.globalAlpha = a2;
+            continue;
+          }
+        } else {
+          g2.fillStyle = "rgba(6,9,10,0.96)";
+          g2.fillRect(b2.l, b2.t, NODE_W, NODE_H);
+          g2.strokeStyle = rgba2(hot ? HOT : LINE, hot ? 0.9 : 0.45);
+          g2.lineWidth = 1;
+          g2.strokeRect(b2.l + 0.5, b2.t + 0.5, NODE_W - 1, NODE_H - 1);
+        }
         spGlyph(k2, b2.l + 10, b2.t + 13, 4.5);
         text2("micro", fit3("micro", words[0] || "", NODE_W - 26), b2.l + 20, b2.t + 12, rgba2(INK22, 1));
         text2("data", fit3("data", words.slice(1).join(" ") || words[0] || "", NODE_W - 26), b2.l + 20, b2.t + 24, rgba2(INK4, 0.98));
         const nd = b2.nd, flow = tr("notes.web.flow", "{has, select, both {ATE {ate} · EATEN {eaten}} ate {ATE {ate}} eaten {EATEN {eaten}} other {}}", { has: nd.ate && nd.eaten ? "both" : nd.ate ? "ate" : nd.eaten ? "eaten" : "none", ate: Math.round(nd.ate || 0), eaten: Math.round(nd.eaten || 0) });
         text2("data", fit3("data", flow, NODE_W - 12), b2.l + 6, b2.t + 41, rgba2(INK32, 1));
+        g2.globalAlpha = a2;
       }
       text2("micro", tr("notes.web.key", "ARROWS RUN FROM THE EATEN UP TO THE EATER"), x2 + 12, y + H4 - 9, rgba2(INK32, 1));
       g2.globalAlpha = a;
@@ -41490,7 +41583,8 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.keys.push({ glyph: "cross", text: tr("notes.key.quarry", "QUARRY"), tone: INK4 });
       } else if (d.type === "web") {
         if (F2.phone) return null;
-        P3.panel = { draw: (x2, y, t) => web(d, x2, y, t, F2) };
+        const W22 = steadyWeb(S2, d, F2);
+        P3.panel = { draw: (x2, y, t) => web(W22, x2, y, t, F2) };
         P3.anchor = null;
       } else if (d.type === "balance") {
         const pts = group("c", M2.rows(d.kind));
@@ -42148,7 +42242,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const modeAt = F2.mode ? [(F2.open.l + F2.open.r) / 2, F2.open.t + 14] : null;
       const gaugeArea = { l: F2.open.r - 130, t: F2.open.b - 154, r: F2.open.r, b: F2.open.b };
       const webNote = !F2.phone && F2.notes.find((n2) => n2.type === "web");
-      const panelArea = { l: F2.open.l + 14, t: F2.open.t + 34, r: F2.open.l + 14 + WEB_W, b: F2.open.t + 42 + (webNote ? webH(webNote.data, F2) : 200) };
+      const panelArea = { l: F2.open.l + 14, t: F2.open.t + 34, r: F2.open.l + 14 + WEB_W, b: F2.open.t + 42 + (webNote ? noteState(webNote.id).web?.H ?? webH(webNote.data, F2) : 200) };
       const panelOn = !!webNote;
       F2.block = [
         ...F2.phone ? [] : [rosterBox, gaugeArea, { l: F2.open.l, t: F2.open.b - 120, r: F2.open.l + KEY_W, b: F2.open.b }, panelOn ? panelArea : null],
@@ -42175,15 +42269,20 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       for (const { P: P3 } of plans) for (const k2 of P3.keys) if (!keys.some((x2) => x2.text === k2.text)) keys.push(k2);
       const keyBox = keys.length && !F2.phone ? { l: F2.open.l, t: F2.open.b - 12 - 17 * Math.min(6, keys.length) - 6, r: F2.open.l + KEY_W, b: F2.open.b } : null;
       const panelP = plans.find(({ P: P3 }) => P3.panel);
-      const panels = [rosterBox, panelP ? panelArea : null, ...F2.avoid].filter(Boolean);
-      for (let i = 0; i < panels.length; i++) for (let j2 = i + 1; j2 < panels.length; j2++) {
-        const a = panels[i], b2 = panels[j2];
-        if (a.l < b2.r && b2.l < a.r && a.t < b2.b && b2.t < a.b) {
-          panels[i] = { l: Math.min(a.l, b2.l), t: Math.min(a.t, b2.t), r: Math.max(a.r, b2.r), b: Math.max(a.b, b2.b) };
-          panels.splice(j2, 1);
-          j2 = i;
+      const holes = (list) => {
+        const out = list.filter(Boolean);
+        for (let i = 0; i < out.length; i++) for (let j2 = i + 1; j2 < out.length; j2++) {
+          const a = out[i], b2 = out[j2];
+          if (a.l < b2.r && b2.l < a.r && a.t < b2.b && b2.t < a.b) {
+            out[i] = { l: Math.min(a.l, b2.l), t: Math.min(a.t, b2.t), r: Math.max(a.r, b2.r), b: Math.max(a.b, b2.b) };
+            out.splice(j2, 1);
+            j2 = i;
+          }
         }
-      }
+        return out;
+      };
+      const panels = holes([rosterBox, panelP ? panelArea : null, ...F2.avoid]);
+      const areaHoles = F2.capBox ? holes([rosterBox, panelP ? panelArea : null, ...F2.avoid.filter((b2) => b2 !== F2.capBox)]) : panels;
       g2.save();
       if (F2.lens) {
         const { x: x2, y, r: r2 } = F2.lens;
@@ -42193,43 +42292,51 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         g2.arc(x2, y, r2, 0, TAU3);
         g2.clip("evenodd");
       }
-      g2.save();
-      g2.beginPath();
       const mk = F2.marks || F2.open;
-      g2.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
-      for (const b2 of panels) {
-        g2.moveTo(b2.l, b2.t);
-        g2.lineTo(b2.l, b2.b);
-        g2.lineTo(b2.r, b2.b);
-        g2.lineTo(b2.r, b2.t);
-        g2.closePath();
-      }
-      g2.clip("evenodd");
+      const clipTo = (hs) => {
+        g2.beginPath();
+        g2.rect(mk.l, mk.t, mk.r - mk.l, mk.b - mk.t);
+        for (const b2 of hs) {
+          g2.moveTo(b2.l, b2.t);
+          g2.lineTo(b2.l, b2.b);
+          g2.lineTo(b2.r, b2.b);
+          g2.lineTo(b2.r, b2.t);
+          g2.closePath();
+        }
+        g2.clip("evenodd");
+      };
       const allPts = [], revLive = /* @__PURE__ */ new Set();
-      for (const { n: n2, P: P3, keep, frozen } of plans) {
-        if (frozen) continue;
-        const t = F2.now - n2.born, out = keep * (n2.exitAt != null ? clamp9(1 - (F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 1);
-        const shown = P3.panel ? 1 : lay.get(n2.id * 2)?.shown ?? 0;
-        g2.globalAlpha = out * shown;
-        owner = `n${n2.id}`;
-        exitU = n2.exitAt != null ? clamp9((F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 0;
-        exitLen = n2.fade || 0.6;
-        revealFrom = P3.anchor;
-        revKey = n2.id;
-        revIdx = 0;
-        revBase = t;
-        revLive.add(n2.id);
-        if (A2 && P3.anchor) A2.point("anchor", n2.id, P3.anchor[0], P3.anchor[1]);
-        if (shown > 0.01) for (const d of P3.draws) d(t);
-        g2.globalAlpha = 1;
-        for (const p2 of P3.pts.slice(0, 120)) allPts.push(p2);
-        for (const b2 of P3.boxes) taken.push(b2);
+      for (const areas of areaHoles === panels ? [null] : [true, false]) {
+        g2.save();
+        clipTo(areas ? areaHoles : panels);
+        for (const { n: n2, P: P3, keep, frozen } of plans) {
+          if (frozen) continue;
+          const t = F2.now - n2.born, out = keep * (n2.exitAt != null ? clamp9(1 - (F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 1);
+          const shown = P3.panel ? 1 : lay.get(n2.id * 2)?.shown ?? 0;
+          g2.globalAlpha = out * shown;
+          owner = `n${n2.id}`;
+          exitU = n2.exitAt != null ? clamp9((F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 0;
+          exitLen = n2.fade || 0.6;
+          revealFrom = P3.anchor;
+          revKey = n2.id;
+          revIdx = 0;
+          revBase = t;
+          revLive.add(n2.id);
+          if (A2 && P3.anchor) A2.point("anchor", n2.id, P3.anchor[0], P3.anchor[1]);
+          if (shown > 0.01) {
+            for (const d of P3.draws) if (areas == null || !!d.area === areas) d(t);
+          }
+          g2.globalAlpha = 1;
+          if (areas) continue;
+          for (const p2 of P3.pts.slice(0, 120)) allPts.push(p2);
+          for (const b2 of P3.boxes) taken.push(b2);
+        }
+        g2.restore();
       }
       revKey = null;
       if (revSeen.size > 64) {
         for (const k2 of revSeen.keys()) if (!revLive.has(Math.floor(k2 / 64))) revSeen.delete(k2);
       }
-      g2.restore();
       g2.restore();
       if (F2.lens && plans.length) {
         const { x: x2, y, r: r2 } = F2.lens, toScreen = F2.toScreen, a0 = A2;
@@ -59022,7 +59129,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const avoid = [];
       const cr2 = capEl.classList.contains("on") ? capEl.getBoundingClientRect() : null;
       if (cr2 && cr2.width) noteCap = { l: cr2.left - 8, t: cr2.top - 8, r: cr2.right + 8, b: cr2.bottom + 8, at: now };
-      if (noteCap && (cr2?.width || director.active && now - noteCap.at < 30)) avoid.push(noteCap);
+      const capBox = noteCap && (cr2?.width || director.active && now - noteCap.at < 30) ? noteCap : null;
+      if (capBox) avoid.push(capBox);
       if (plateRect) avoid.push(plateRect);
       const sh = director.active ? director.shot : null;
       const mode2 = director.active ? NOTE_MODE[sh && sh.why && sh.why.kind] || NOTE_MODE.auto : NOTE_MODE.observe;
@@ -59043,6 +59151,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         open: noteOpen,
         marks: markArea(),
         avoid,
+        capBox,
         mode: mode2,
         pool: eng.tbg,
         phone: phone(),

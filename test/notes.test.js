@@ -595,7 +595,7 @@ function fakeCanvas() {
   const noopPath = () => ({ moveTo() {}, lineTo() {}, arc() {}, rect() {}, closePath() {} });
   out.g = {
     font: '', fontStretch: 'normal', letterSpacing: '0px', textAlign: 'left', fillStyle: '', strokeStyle: '', lineWidth: 1, lineJoin: 'miter', globalAlpha: 1,
-    save() {}, restore() {}, translate() {}, rotate() {}, clip() {}, fill() {}, setLineDash() {}, arc() {}, rect() {}, fillRect() {}, strokeText() {},
+    save() {}, restore() {}, translate() {}, rotate() {}, clip() {}, fill() {}, setLineDash() {}, arc() {}, rect() {}, fillRect() {}, strokeRect() {}, strokeText() {},
     beginPath() { path = []; cur = null; }, closePath() {},
     moveTo(x, y) { cur = [[x, y]]; path.push(cur); }, lineTo(x, y) { if (cur) cur.push([x, y]); },
     stroke() { for (const p of path) { if (p.length > 2) out.lines.push(p); if (p.length > 1) (out.strokes ||= []).push(p); } },
@@ -1006,4 +1006,73 @@ test('a read holding only part of the cells its sample kept (the camera just jum
   // the next whole read is looked at
   N.ingest(scan(cells, { simTime: 10.6 }));
   assert.notEqual(N.view, whole);
+});
+
+test('an area lies under the auto camera\'s caption, never cut off at its box; the other marks keep from under it', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  // (each clip: the boxes cut out of it; each stroke of a path: the clip it was drawn under)
+  let clip = [], under = [];
+  C.g.beginPath = () => { clip = []; };
+  C.g.moveTo = (x, y) => clip.push([[x, y]]);
+  C.g.lineTo = (x, y) => clip.at(-1)?.push([x, y]);
+  let now = [];
+  C.g.clip = () => { now = clip.map((r) => r.map((p) => p.join()).join(';')); };
+  C.g.save = () => {}; C.g.restore = () => {};
+  C.g.newPath = () => { const P = { loops: [], moveTo: (x, y) => P.loops.push([[x, y]]), lineTo: (x, y) => P.loops.at(-1)?.push([x, y]), arc() {}, rect() {}, closePath() {} }; return P; };
+  C.g.stroke = (P) => { if (P && P.loops && P.loops.some((L) => L.length > 12)) under.push(now); };
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  const G = NOTE_TG * NOTE_TG, field = new Array(G).fill(0), s = 100 / NOTE_TG;
+  for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) field[j * NOTE_TG + i] = Math.max(0, 12 - Math.hypot((i + 0.5) * s - 50, (j + 0.5) * s - 85));
+  const note = { id: 6, type: 'deaths', born: 0, readAt: 0, exitAt: null, track: [], pins: [],
+    data: { type: 'deaths', field, level: 4, grid: [0, 0, s], died: 41, all: 60, causes: { kill: 22, scalded: 12, starved: 7 } } };
+  const capBox = { l: 300, t: 800, r: 700, b: 900 }, capKey = [[300, 800], [300, 900], [700, 900], [700, 800]].map((p) => p.join()).join(';');
+  for (let f = 0; f < 40; f++) {
+    under = [];
+    view.draw({ now: 5 + f / 30, dt: 1 / 30, ppu: 10, world: [100, 100], notes: [note], model: N, species: () => null,
+      project: (p) => [p.x * 10, p.y * 10], radius: () => 5, open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [capBox], capBox, phone: false, roster: false, cap: 64 });
+  }
+  assert.ok(under.length, 'the area drawn');
+  for (const c of under) assert.ok(!c.includes(capKey), 'never under a clip that cuts the caption out');
+});
+
+test('the food web holds still: a species joins once it has stayed, one gone stays a while, each fading in or out', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  const K = (i) => FIRST_LIFE + 10 + i;
+  const SPW = { [K(0)]: { name: 'Apex one', guild: 'predator' }, [K(1)]: { name: 'Graze two', guild: 'grazer' }, [K(2)]: { name: 'Weed three', guild: 'producer' },
+    [K(3)]: { name: 'Graze four', guild: 'grazer' }, [K(4)]: { name: 'Weed five', guild: 'producer' } };
+  const d = { type: 'web', edges: [], nodes: [] };
+  const set = (kinds, edges) => { d.nodes = kinds.map((k) => ({ kind: K(k), n: 10 })); d.edges = edges.map(([a, b]) => ({ from: K(a), to: K(b), bites: 5, kills: 0 })); };
+  const note = { id: 12, type: 'web', born: 0, readAt: 0, exitAt: null, track: [], pins: [], data: d };
+  const names = (now) => {
+    C.texts.length = 0;
+    view.draw({ now, dt: 1 / 30, ppu: 10, world: [100, 100], notes: [note], model: N, species: (k) => SPW[k] || null,
+      project: (p) => [p.x * 10, p.y * 10], radius: () => 5, open: { l: 0, t: 0, r: 1400, b: 900 }, avoid: [], phone: false, roster: false, cap: 64 });
+    return new Set(C.texts.filter((x) => x.a > 0.5).map((x) => x.s));
+  };
+  set([0, 1, 2], [[1, 0], [2, 1]]);
+  let t = 5;
+  for (; t < 6; t += 1 / 30) names(t);
+  assert.ok(names(t).has('THREE'), 'the first look\'s species shown at once');
+  // a new grazer in the web: not at once, but once it has stayed
+  set([0, 1, 2, 3], [[1, 0], [2, 1], [3, 0]]);
+  for (const end = t + 1.5; t < end; t += 1 / 30) assert.ok(!names(t).has('FOUR'), 'a newcomer waits');
+  for (const end = t + 3; t < end; t += 1 / 30) names(t);
+  assert.ok(names(t).has('FOUR'), 'and joins once it has stayed');
+  // the weed gone from the web: kept a while, then gone
+  set([0, 1, 3], [[1, 0], [3, 0]]);
+  for (const end = t + 5; t < end; t += 1 / 30) assert.ok(names(t).has('THREE'), 'one gone is held');
+  for (const end = t + 5; t < end; t += 1 / 30) names(t);
+  assert.ok(!names(t).has('THREE'), 'then leaves');
+  // a brief visitor never shows
+  set([0, 1, 3, 4], [[1, 0], [3, 0], [4, 3]]);
+  for (const end = t + 1; t < end; t += 1 / 30) names(t);
+  set([0, 1, 3], [[1, 0], [3, 0]]);
+  for (const end = t + 4; t < end; t += 1 / 30) assert.ok(!names(t).has('FIVE'), 'a passing species never joins');
 });
