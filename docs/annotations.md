@@ -175,9 +175,10 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   quarter octaves, so the same cells stay marked.
 - A stretch of the world is an organic shape (`src/contour.js`: marching squares, then Chaikin's corner cutting): the
   loops where a field crosses a level, fixed in the world, drawn each frame where the view shows them (and, as drawn,
-  as a curve through their points, a centripetal Catmull-Rom spline filled in every `SMOOTH_PX` on the screen,
-  `rounded` in `src/noteview.js`: a shape traced on a coarse lattice, or simplified, and seen up close would otherwise
-  turn at corners between straight runs). Two notes' areas never overlap: where one would lie over an older note's
+  as a curve through their points, a centripetal Catmull-Rom spline, `rounded` in `src/noteview.js`: a shape traced
+  on a coarse lattice, or simplified, and seen up close would otherwise turn at corners between straight runs; done
+  once a trace, not every frame, and only where a run is 8 px or more and the loop turns at its ends, with as many
+  points as keep the curve within `SMOOTH_DEV` px of its chords and turning `SMOOTH_TURN` at most at each). Two notes' areas never overlap: where one would lie over an older note's
   (`areaClashes`, measured on the screen four times a second), the newer gives way as a label with no room does,
   never shown or, once it has been read, hidden, and so its note ended. Every one morphs
   (`src/morph.js`): each look's field is only a target, normalized so its level is 0 and its background -1, and the

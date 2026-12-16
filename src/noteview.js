@@ -792,7 +792,7 @@ export function createNoteView(g) {
       for (const L of m.shownLoops) {
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (const [x, y] of L) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(simplify(L, tol));
+        if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(rounded(simplify(L, tol), SMOOTH_DEV / curF.ppu));
       }
     }
     return m.simple;
@@ -925,7 +925,7 @@ export function createNoteView(g) {
       }
       // (a crowd told by a share of its own peak keeps that level whole, and comes down to a lone cell's half as it shrinks)
       const level = (q / 24) * L0.level + (1 - q / 24) * Math.min(L0.level, 0.5);
-      for (const C of contours(f, fw, fh, level)) out.push(smooth(C, 2, (x, y) => [(x + a0) * c, (y + b0) * c]));
+      for (const C of contours(f, fw, fh, level)) out.push(rounded(smooth(C, 2, (x, y) => [(x + a0) * c, (y + b0) * c]), SMOOTH_DEV / curF.ppu));
     }
     L0.at.set(q, out);
     return out;
@@ -1030,23 +1030,39 @@ export function createNoteView(g) {
     const by = (v[k + 1] * (1 - fx) + v[k + 3] * fx) * (1 - fy) + (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * fy;
     return [x + bx, y + by];
   }
-  // A closed loop of screen points drawn as a curve through them: each run longer than SMOOTH_PX is filled in along
-  // a centripetal Catmull-Rom spline (a curve through every point with no loops or overshoot where runs differ in
-  // length), every SMOOTH_PX or so; runs already short are kept as they are. Never past SMOOTH_MAX points.
-  const SMOOTH_PX = 3, SMOOTH_MAX = 24000;
-  function rounded(L) {
+  // A closed loop drawn as a curve through its points (in the loop's own units, dev the same: done once a trace, in
+  // morphed and crowdShrunk, not every frame): a run is filled in along a centripetal Catmull-Rom
+  // spline (a curve through every point, with no loops or overshoot where runs differ in length) with as many points
+  // as keep the curve within dev (SMOOTH_DEV px on the screen) of its chords, and turning no more than SMOOTH_TURN at
+  // a point where its runs are long enough to see (by how long the run is and how much the loop turns at its ends:
+  // none on a straight stretch or a run under 8 px). Never past SMOOTH_MAX points.
+  const SMOOTH_DEV = 0.6, SMOOTH_TURN = 0.12, SMOOTH_MAX = 24000;
+  const turnAt = (a, b, c) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+    return Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+  };
+  function rounded(L, dev = SMOOTH_DEV) {
     const n = L.length;
     if (n < 4) return L;
+    // (the points each run needs: a chord of length l turning through th deviates from its arc by about l th / 8)
+    const turns = new Float32Array(n), adds = new Uint16Array(n);
+    for (let i = 0; i < n; i++) turns[i] = turnAt(L[(i + n - 1) % n], L[i], L[(i + 1) % n]);
     let need = 0;
-    for (let i = 0; i < n; i++) { const p = L[i], q = L[(i + 1) % n]; need += Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / SMOOTH_PX); }
-    if (need <= n) return L;
-    const k = need > SMOOTH_MAX ? need / SMOOTH_MAX : 1, out = [];
-    const tj = (a, b) => Math.max(1e-6, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
     for (let i = 0; i < n; i++) {
-      const p0 = L[(i + n - 1) % n], p1 = L[i], p2 = L[(i + 1) % n], p3 = L[(i + 2) % n];
-      out.push(p1);
-      const m = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / (SMOOTH_PX * k));
-      if (m < 2) continue;
+      const p = L[i], q = L[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]), th = Math.max(turns[i], turns[(i + 1) % n]);
+      const m = l < 13 * dev ? 1 : Math.min(64, Math.floor(l / (7 * dev)), Math.max(Math.ceil(Math.sqrt((l * th) / (8 * dev))), Math.ceil(th / SMOOTH_TURN)));
+      adds[i] = m > 1 ? m - 1 : 0; need += adds[i];
+    }
+    if (!need || n + need > SMOOTH_MAX) return L;
+    const out = new Array(n + need);
+    const tj = (a, b) => Math.max(1e-6, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    let w = 0;
+    for (let i = 0; i < n; i++) {
+      const p1 = L[i];
+      out[w++] = p1;
+      const k = adds[i];
+      if (!k) continue;
+      const p0 = L[(i + n - 1) % n], p2 = L[(i + 1) % n], p3 = L[(i + 2) % n], m = k + 1;
       const t1 = tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
       for (let s = 1; s < m; s++) {
         const t = t1 + ((t2 - t1) * s) / m, xy = [0, 0];
@@ -1055,7 +1071,7 @@ export function createNoteView(g) {
           const b1 = ((t2 - t) * a1 + t * a2) / t2, b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
           xy[c] = ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
         }
-        out.push(xy);
+        out[w++] = xy;
       }
     }
     return out;
@@ -1099,24 +1115,17 @@ export function createNoteView(g) {
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
       const bx = base[0] + sx * k, by = base[1] + sy * k, keep = moving ? [] : null;
-      let lx = 0, ly = 0, sp = [];
+      let lx = 0, ly = 0, drawn = 0;
       for (let i = 0; i < L.length; i++) {
         let x = bx + L[i][0] * k, y = by + L[i][1] * k;
         if (bg) [x, y] = bentAt(bg, [x, y]);
         if (x - mk.l < B || mk.r - x < B || y - mk.t < B || mk.b - y < B) [x, y] = edgeward([x, y], mk);
         if (LM) [x, y] = mp([x, y]);
-        if (sp.length && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
-        sp.push([x, y]); lx = x; ly = y;
-      }
-      // (rounded where its points lie far apart on the screen: a shape traced on a coarse lattice, or simplified, and
-      // seen up close would turn at corners between straight runs; corners cut until no run is longer than SMOOTH_PX)
-      sp = rounded(sp);
-      const drawn = sp.length;
-      for (let i = 0; i < drawn; i++) {
-        const [x, y] = sp[i];
-        if (i) P.lineTo(x, y); else P.moveTo(x, y);
+        if (drawn && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
+        if (drawn) P.lineTo(x, y); else P.moveTo(x, y);
         if (!top || y < top[1]) top = [x, y];
         if (keep) { keep.push([x, y]); bb.l = Math.min(bb.l, x); bb.r = Math.max(bb.r, x); bb.t = Math.min(bb.t, y); bb.b = Math.max(bb.b, y); }
+        lx = x; ly = y; drawn++;
       }
       P.closePath();
       if (keep && keep.length > 2) shown.push(keep);
