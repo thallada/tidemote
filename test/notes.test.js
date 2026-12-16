@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Notes, readRing, readView, squareOf, EV, TUNE } from '../src/notes.js';
+import { Notes, readRing, readView, squareOf, EV, TUNE, barrenShape } from '../src/notes.js';
 import { NOTE_MAX, NOTE_W, NOTE_WORDS, NOTE_HEAD, NOTE_REC, NOTE_TG, NOTE_TEMPS, FIRST_LIFE, CYST } from '../src/shaders.js';
 
 const NONE = 0xffffffff;
@@ -929,4 +929,40 @@ test('two notes\' areas never overlap: the newer gives way, never shown over the
   const apart = run([75, 75]);
   assert.equal(apart.a.hiddenAt ?? null, null);
   assert.equal(apart.b.hiddenAt ?? null, null, 'apart, both show');
+});
+
+test('barren water: one rounded piece of the empty, no sliver between crowds, no scatter, small holes filled', async () => {
+  // life everywhere but the left third (a few cells adrift in it), a gap one square wide, and an empty corner
+  const cells = spread(10, (i, j, q) => (i < 5 && !(i === 2 && j === 8 && q < 3)) || i === 10 || (i >= 13 && j < 2) ? null : FIRST_LIFE + 10 + 6 + (q % 3))
+    .filter((c) => c.kind != null);
+  const v = readView(scan(cells), WORLD), sh = barrenShape(v, WORLD, { min: 0 });
+  assert.ok(sh && sh.share > 0.2 && sh.share < 0.4, `about the left third (${sh?.share})`);
+  const at = (x, y) => sh.f[(Math.floor(y / sh.c) - sh.j0) * sh.nx + (Math.floor(x / sh.c) - sh.i0)];
+  assert.ok(at(2 * sq, 8 * sq) >= 0, 'the few cells adrift are inside: their hole filled');
+  assert.ok(at(1 * sq, 3 * sq) >= 0 && at(4 * sq, 12 * sq) >= 0, 'the empty third is inside');
+  assert.ok(at(10.5 * sq, 8 * sq) < 0, 'the one-square gap is no sliver of it');
+  assert.ok(at(14.5 * sq, 0.8 * sq) < 0, 'the empty corner, a piece apart, is left out: one piece');
+  assert.ok(at(8 * sq, 8 * sq) < 0, 'the crowd is outside');
+  // the note found, drawn as one loop
+  const N = notesX(), b = look(N, cells).find((c) => c.type === 'barren');
+  assert.ok(b && b.shape && Math.abs(b.share - b.shape.share) < 1e-9);
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  let paths = [];
+  C.g.newPath = () => { const P = { loops: [], moveTo: (x, y) => P.loops.push([[x, y]]), lineTo: (x, y) => P.loops.at(-1)?.push([x, y]), arc() {}, rect() {}, closePath() {} }; return P; };
+  C.g.stroke = (P) => { if (P && P.loops) paths.push(...P.loops.filter((L) => L.length > 12)); };
+  const note = { id: 9, type: 'barren', born: 0, readAt: 0, exitAt: null, track: [], pins: [], data: b };
+  for (let f = 0; f < 40; f++) {
+    paths = [];
+    view.draw({ now: 5 + f / 30, dt: 1 / 30, ppu: 10, world: WORLD, notes: [note], model: N, species: () => null,
+      project: (p) => [p.x * 10, p.y * 10], radius: () => 5, open: { l: 0, t: 0, r: 1000, b: 1000 }, avoid: [], phone: false, roster: false, cap: 64 });
+  }
+  // (drawn twice over, its halo and its dashes: one loop, as tall as the view and a third as wide)
+  const one = new Set(paths.map((L) => L.map((p) => p.map(Math.round).join()).join(';')));
+  assert.equal(one.size, 1, 'its outline one loop');
+  const L = paths[0], w = Math.max(...L.map((p) => p[0])) - Math.min(...L.map((p) => p[0])), h = Math.max(...L.map((p) => p[1])) - Math.min(...L.map((p) => p[1]));
+  assert.ok(w / h > 0.25 && w / h < 0.5, `about the empty third (${(w / h).toFixed(2)})`);
+  // a gap one square wide alone: no barren water at all
+  const gap = spread(8, (i, j, q) => (i === 7 ? null : FIRST_LIFE + 16 + (q % 3))).filter((c) => c.kind != null);
+  assert.equal(barrenShape(readView(scan(gap), WORLD), WORLD, { min: 0 }), null);
 });

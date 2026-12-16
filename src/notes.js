@@ -143,6 +143,140 @@ export function squareOf(v, x, y, world) {
   return i >= 0 && j >= 0 && i < NOTE_TG && j < NOTE_TG ? j * NOTE_TG + i : -1;
 }
 
+// ------------------------------------------------------------------ barren water's shape
+// Barren water drawn as the view's squares found it (sixteen across) was a crude shape: a single row of empty squares
+// between two crowds a sliver, an empty corner a staircase, a few scattered empty squares several pieces at once, and
+// the squares the view's edge cuts (seen only in part) emptier than they are. Instead, on a lattice four to a square
+// over the stretch scanned: the living counted at each point and spread over about a square (the scan's edge taken as
+// where it was seen, never as empty beyond it), empty where that falls under BARREN_FEW of the view's mean; then
+// opened (the empty pared back by BARREN_OPEN squares and grown back as far, so anything narrower than twice that, a
+// sliver or a gap between crowds, is gone and every outward corner is round), only the largest piece kept, and the
+// small holes in it (a few cells adrift in the empty) filled. The result is a distance field: inside where >= 0.
+export const BARREN_FEW = 0.3, BARREN_OPEN = 0.9, BARREN_Q = 4, BARREN_HOLE = 3;
+// (squared distance transform of one line, Felzenszwalb and Huttenlocher's: d[i] = min_j (i - j)^2 + f[j])
+function edt1(f, n, d, v, z) {
+  let k = 0;
+  v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    if (f[q] === Infinity) continue;
+    if (f[v[k]] === Infinity) { v[k] = q; continue; }
+    let s;
+    for (;;) {
+      s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      if (s <= z[k] && k > 0) k--; else break;
+    }
+    if (s <= z[k]) { v[k] = q; z[k + 1] = Infinity; continue; }
+    k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1] < q) k++;
+    const dq = q - v[k];
+    d[q] = f[v[k]] === Infinity ? Infinity : dq * dq + f[v[k]];
+  }
+}
+/** Euclidean distance (lattice units) from each point to the nearest where src is set (Infinity if none). */
+export function distanceTo(src, nx, ny) {
+  const g = new Float64Array(nx * ny), n = Math.max(nx, ny), f = new Float64Array(n), d = new Float64Array(n), vv = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let k = 0; k < g.length; k++) g[k] = src[k] ? 0 : Infinity;
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) f[j] = g[j * nx + i];
+    edt1(f, ny, d, vv, z);
+    for (let j = 0; j < ny; j++) g[j * nx + i] = d[j];
+  }
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) f[i] = g[j * nx + i];
+    edt1(f, nx, d, vv, z);
+    for (let i = 0; i < nx; i++) g[j * nx + i] = Math.sqrt(d[i]);
+  }
+  return g;
+}
+// the pieces of a mask (4-connected): a label per point (0 none) and each piece's size counted where `count` is set
+function pieces(mask, nx, ny, count) {
+  const lab = new Int32Array(nx * ny), sizes = [0], stack = [];
+  for (let k0 = 0; k0 < mask.length; k0++) {
+    if (!mask[k0] || lab[k0]) continue;
+    const id = sizes.length;
+    let size = 0;
+    lab[k0] = id; stack.push(k0);
+    while (stack.length) {
+      const k = stack.pop(), i = k % nx;
+      if (!count || count[k]) size++;
+      for (const n of [i > 0 ? k - 1 : -1, i < nx - 1 ? k + 1 : -1, k - nx, k + nx]) if (n >= 0 && n < mask.length && mask[n] && !lab[n]) { lab[n] = id; stack.push(n); }
+    }
+    sizes.push(size);
+  }
+  return { lab, sizes };
+}
+/**
+ * Barren water in the view (v: readView's, world [W, H]): { f, nx, ny, i0, j0, c, share } (f a distance field on the
+ * lattice side c from lattice point (i0, j0), points at ((i + 0.5) c, (j + 0.5) c), inside >= 0; share the part of
+ * the stretch scanned that it covers), or null when none is worth a mark (under `min` of the view).
+ */
+export function barrenShape(v, world, { min = 0.12 } = {}) {
+  const [W, H] = world, [ox, oy, s] = v.grid, Q = BARREN_Q, c = s / Q, rect = v.rect;
+  if (!(c > 0)) return null;
+  const cx = rect[0] + rect[2] / 2, cy = rect[1] + rect[3] / 2, rw = Math.min(rect[2], W), rh = Math.min(rect[3], H);
+  // the lattice: the stretch scanned (once, where wider than the world) and two squares about it
+  const M = 2 * Q, I0 = Math.floor((cx - rw / 2 - ox) / c), J0 = Math.floor((cy - rh / 2 - oy) / c);
+  const iw = Math.max(1, Math.ceil((cx + rw / 2 - ox) / c) - I0), jh = Math.max(1, Math.ceil((cy + rh / 2 - oy) / c) - J0);
+  if (iw * jh > 40000) return null;
+  const nx = iw + 2 * M, ny = jh + 2 * M;
+  // the living counted at each point seen, then spread over a square (a tent Q points each way, each side)
+  const cnt = new Float32Array(iw * jh);
+  let n = 0;
+  for (let i = 0; i < v.n; i++) {
+    if (!isLiving(v.kind[i])) continue;
+    const x = v.x[i] - W * Math.round((v.x[i] - cx) / W), y = v.y[i] - H * Math.round((v.y[i] - cy) / H);
+    const a = Math.floor((x - ox) / c) - I0, b = Math.floor((y - oy) / c) - J0;
+    if (a < 0 || b < 0 || a >= iw || b >= jh) continue;
+    cnt[b * iw + a]++; n++;
+  }
+  const tent = (src, w, h, horiz) => {
+    const out = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      let sum = 0, wt = 0;
+      for (let d = -Q; d <= Q; d++) {
+        const a = horiz ? i + d : i, b = horiz ? j : j + d;
+        if (a < 0 || b < 0 || a >= w || b >= h) continue;
+        const t = Q + 1 - Math.abs(d);
+        sum += t * src[b * w + a]; wt += t;
+      }
+      out[j * w + i] = sum / wt;
+    }
+    return out;
+  };
+  const dens = tent(tent(cnt, iw, jh, true), iw, jh, false), mean = n / (iw * jh);
+  if (!(mean > 0)) return null;
+  // empty where under BARREN_FEW of the mean; past the stretch scanned, as the nearest point seen
+  const full = new Uint8Array(nx * ny), seen = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = Math.min(iw - 1, Math.max(0, i - M)), b = Math.min(jh - 1, Math.max(0, j - M)), k = j * nx + i;
+    full[k] = dens[b * iw + a] >= BARREN_FEW * mean ? 1 : 0;
+    seen[k] = a === i - M && b === j - M ? 1 : 0;
+  }
+  // opened: pared back by r (the core), the largest piece of it kept, grown back by r
+  const r = BARREN_OPEN * Q, toFull = distanceTo(full, nx, ny), core = new Uint8Array(nx * ny);
+  for (let k = 0; k < core.length; k++) core[k] = toFull[k] >= r ? 1 : 0;
+  const P = pieces(core, nx, ny, seen);
+  let best = 0;
+  for (let id = 1; id < P.sizes.length; id++) if (P.sizes[id] > (P.sizes[best] || 0)) best = id;
+  if (!best) return null;
+  for (let k = 0; k < core.length; k++) core[k] = P.lab[k] === best ? 1 : 0;
+  const toCore = distanceTo(core, nx, ny), f = new Float32Array(nx * ny), out = new Uint8Array(nx * ny);
+  for (let k = 0; k < f.length; k++) { f[k] = Math.max(-r, r - toCore[k]); out[k] = f[k] < 0 ? 1 : 0; }
+  // the small holes in it filled (pieces of the outside that do not reach the lattice's edge, under BARREN_HOLE squares)
+  const H2 = pieces(out, nx, ny, null), edge = new Set();
+  for (let i = 0; i < nx; i++) { edge.add(H2.lab[i]); edge.add(H2.lab[(ny - 1) * nx + i]); }
+  for (let j = 0; j < ny; j++) { edge.add(H2.lab[j * nx]); edge.add(H2.lab[j * nx + nx - 1]); }
+  for (let k = 0; k < f.length; k++) { const id = H2.lab[k]; if (id && !edge.has(id) && H2.sizes[id] <= BARREN_HOLE * Q * Q) f[k] = 0.5; }
+  let inside = 0, all = 0;
+  for (let k = 0; k < f.length; k++) if (seen[k]) { all++; if (f[k] >= 0) inside++; }
+  const share = inside / Math.max(1, all);
+  if (share < min) return null;
+  return { f, nx, ny, i0: Math.round(ox / c) + I0 - M, j0: Math.round(oy / c) + J0 - M, c, r, share };
+}
+
 /**
  * The ring's records written since `last` (its running count, wrapping), oldest first, each with the sim time it
  * happened (the scan's tick against its time at the steps' end). On the first read (last null) none: what lies in
@@ -751,13 +885,13 @@ export class Notes {
       // (a square nearly empty for the view: a tenth of its mean or less, the view's cells being a sample when it is wide)
       const meanN = inSq.reduce((a, k) => a + sqN[k], 0) / inSq.length, few = 0.1 * meanN;
       const empty = inSq.filter((k) => sqN[k] <= few);
-      if (meanN >= 5 && empty.length >= 0.25 * inSq.length && empty.length >= 6) {
+      const shape = meanN >= 5 && empty.length >= 0.25 * inSq.length && empty.length >= 6 ? barrenShape(v, [Ww, Hw], { min: 0.15 }) : null;
+      if (shape) {
         const avg = (ks, f) => ks.reduce((a, k) => a + f(k), 0) / Math.max(1, ks.length), full = inSq.filter((k) => sqN[k] > few);
         const lightE = ctx.light ? avg(empty, (k) => ctx.light(...sqMid(k))) : 0, lightF = ctx.light ? avg(full, (k) => ctx.light(...sqMid(k))) : 0;
         const tE = avg(empty, (k) => v.temps[k]), tF = avg(full, (k) => v.temps[k]), iceE = avg(empty, (k) => v.ice[k]), stoneE = avg(empty, (k) => v.stone[k]);
         const why = iceE > 0.4 ? 'ice' : stoneE >= 6 ? 'stone' : lightE < 0.8 * lightF ? 'dark' : tE < tF - 3 ? 'cold' : tE > tF + 3 ? 'warm' : 'unsettled';
-        out.push({ type: 'barren', key: 'barren', lock: true, prio: 0.36, strength: empty.length / inSq.length * 10, share: empty.length / inSq.length, why,
-          field: Array.from(sqN), level: Math.max(0.5, 1.5 * few), grid: [...v.grid], lightE, lightF, tE, tF });
+        out.push({ type: 'barren', key: 'barren', lock: true, prio: 0.36, strength: shape.share * 10, share: shape.share, why, shape, grid: [...v.grid], lightE, lightF, tE, tF });
       }
       // A killing ground: where most died here lately, and of what.
       const dead = new Float32Array(G), causes = {};
