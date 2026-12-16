@@ -767,6 +767,12 @@ export function createNoteView(g) {
     }
     return morphed(m);
   }
+  // From a distance field on a lattice of its own (barrenShape's: inside >= 0, points at square middles)
+  function shapeLoops(st, sh) {
+    const m = (st.morph ||= new Morph({ off: 0.5, passes: 3 }));
+    if (st.of !== sh) { st.of = sh; m.target(sh.f, sh.nx, sh.ny, sh.i0, sh.j0, sh.c, 0, { scale: sh.r }); }
+    return morphed(m);
+  }
   // a morph eased to this frame (once a frame, however many times its note is planned) and its loops
   // (traced afresh only every few frames when a trace is dear: a big crowd's field can take milliseconds to contour,
   // and between two traces a few frames apart its eased edge has barely moved; each trace's cost picks the next gap)
@@ -1913,9 +1919,8 @@ export function createNoteView(g) {
       for (const x of parts) P.keys.push({ glyph: 'ring', text: tr('notes.key.range', 'RANGE OF {name}', { name: nm(x.kind) }), tone: INK });
     } else if (d.type === 'barren') {
       // barren water: where no cell lives in view, and what it lacks
-      const es = (S.empty ||= {});
-      if (es.of !== d.field) { es.of = d.field; es.neg = d.field.map((x) => -x); }
-      const loops = gridLoops(es, es.neg, d.grid, -d.level, M.view.sqIn, true);
+      // (one rounded piece, from barrenShape: no slivers, no scatter of pieces, small holes filled)
+      const loops = shapeLoops((S.empty ||= {}), d.shape);
       if (!loops.length) return null;
       P.draws.push(zone(P, loops, null, (t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 })));
       P.anchor = onLoops(loops, (ls) => { const L = biggest(ls); return [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length]; });

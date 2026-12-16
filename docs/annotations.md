@@ -78,7 +78,7 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | shelter | prey crowding among stone (squares with 6+ grains, counted by the scan: `NOTE_STONE`), 1.5× as dense as in the open, with hunters about (up close) | the stone's patches dashed; rings on the cells among them; kills there against the water's share |
 | range | a species with a quarter of the living in view | its range (where it is thickest) in its own color, riding with its cells |
 | front | the two most numerous, each 15%+, holding ground side by side: squares each holds most bordering one another, and where each is thick (past 0.3 of its peak square) overlapping over no more than a third of the smaller (two crowds mixed through each other are not a meeting) | both ranges in their colors, each riding with its cells; a table of the two |
-| barren | a quarter of the view or more nearly empty (a tenth of the view's mean or less a square) | the empty water dotted; what it lacks (ice, stone, light, warmth, or nothing yet settled) |
+| barren | a quarter of the view or more nearly empty (a tenth of the view's mean or less a square), and one rounded piece of it 15% of the view or more (`barrenShape`, below) | that piece dotted; what it lacks (ice, stone, light, warmth, or nothing yet settled) |
 | deaths | 30+ deaths in 30 s, half in a fifth of the view or less | where they died, hatched; of what |
 | stranded | 5+ living cells on dry ground (the scan's flag: the water's level below the floor there, as `pondWith` has it) | a sandy shape about them, rings on them; how many rest as cysts; how many dried |
 | frozen | 5+ torpid cells where the water has frozen (its squares' ice past half), two squares or more iced | the ice hatched, rings on the cells in it; how many froze |
@@ -87,6 +87,16 @@ Each story is found from the events and the view, every 0.35 s at most, as a can
 | rich | the richest water: the squares with the most species (of those with 8+ cells), 5+ and 1.6× a typical square's, in a fifth of the view or less | an outline about the cells found living there, riding with them as a community's does, told as found (the squares' own counts, in a sampled view, jumped from look to look, and their contour wandered over the view), dashed in cyan; how many species there, in a typical square and in view; the commonest there |
 | migrate | a species on the move: 20+ swimmers (its genome's swim past 0.1) heading one way together, against the water (each cell's motion less the current's share that carries it, its `advect`: 0.04 units a second or more, aligned half or better) | its range riding with its cells, an arrow the way they head; its speed, heading, with, across or against the current |
 | hunters | the hunters' ground: 15+ predators in view, half of them in a quarter of the view or less, 1.4× as thick among the rest there as across the view | an outline about the predators found gathered there, riding with them, told as found, dashed in hot; the share of the predators, how much thicker, kills there in 30 s, the commonest hunter |
+
+Barren water's shape (`barrenShape` in `src/notes.js`, tested) is not drawn from the view's sixteen squares across,
+whose contour was a sliver wherever a single row of squares lay empty between two crowds, a staircase about an empty
+corner, several pieces for a few scattered empty squares, and too empty along the view's edge, where squares are seen
+only in part. On a lattice four to a square over the stretch scanned, the living are counted and spread over about a
+square (past the scan's edge, as the nearest point seen), empty where that falls under `BARREN_FEW` (0.3) of the view's
+mean; the empty is then opened (pared back by `BARREN_OPEN` (0.9) of a square and grown back as far, by distance
+transforms), so a gap narrower than about two squares is gone and every outward corner is round; only the largest piece
+is kept, and holes in it under `BARREN_HOLE` (3) squares (a few cells adrift) are filled. The note carries the distance
+field, and the view contours it as it does the water's own (`shapeLoops`).
 
 
 Every stretch of the view (the light, shelter, a range, a front, barren water, a killing ground, the richest water, a
@@ -194,7 +204,7 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   (every frame on the tool's own clock; `--types heat,light,...` to tell only those). Every shape runs to the screen's edge: marks are clipped to the whole
   screen but the side panels that cover the world (`markArea` in `src/main.js`; the rail and dock are see-through and a
   film has neither, so clipping to the open area left a straight cut short of the edge), the shapes read from the view's
-  squares (a killing ground, barren water) reach one square past them, each taking the value of the square inward of
+  squares (a killing ground) reach one square past them, each taking the value of the square inward of
   it, and any edge that comes within 28 px of the screen's edge is carried out past it (`edgeward`: each screen
   coordinate mapped monotonically, unchanged from 68 px in), since what is read of the world ends a little past the
   screen and a crowd's or a dense square's edge would otherwise close just short of it. In a storm's sea, which bends the view, every
