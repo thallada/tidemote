@@ -864,3 +864,36 @@ test('a crowd\'s area (scalding) grows out of each of its cells and shrinks back
   const going = draw(201.5 + 0.4);
   assert.ok(!going.length || (going.length > full.length && widest(going) < widest(full) * 0.6), 'it shrinks back into its cells');
 });
+
+test('an area\'s edge turns smoothly up close, never at a corner between long straight runs', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const C = fakeCanvas(), view = createNoteView(C.g);
+  let paths = [];
+  C.g.newPath = () => { const P = { loops: [], moveTo: (x, y) => P.loops.push([[x, y]]), lineTo: (x, y) => P.loops.at(-1)?.push([x, y]), arc() {}, rect() {}, closePath() {} }; return P; };
+  C.g.stroke = (P) => { if (P && P.loops) paths.push(...P.loops.filter((L) => L.length > 12)); };
+  const N = notesX();
+  N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+  N.update(ctx(10));
+  // a killing ground of a few squares, seen up close (a square some 100 px across)
+  const G = NOTE_TG * NOTE_TG, field = new Array(G).fill(0), s = 100 / NOTE_TG;
+  for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) field[j * NOTE_TG + i] = Math.max(0, 10 * (1 - Math.hypot((i + 0.5) * s - 30, (j + 0.5) * s - 30) / 9));
+  const note = { id: 5, type: 'deaths', born: 0, readAt: 0, exitAt: null, track: [], pins: [],
+    data: { type: 'deaths', field, level: 4, grid: [0, 0, s], died: 41, all: 60, causes: { kill: 22, scalded: 12, starved: 7 } } };
+  for (let f = 0; f < 40; f++) {
+    paths = [];
+    view.draw({ now: 5 + f / 30, dt: 1 / 30, ppu: 30, world: [100, 100], notes: [note], model: N, species: () => null,
+      project: (p) => [p.x * 30, p.y * 30], radius: () => 5, open: { l: 0, t: 0, r: 2000, b: 2000 }, avoid: [], phone: false, roster: false, cap: 64 });
+  }
+  assert.ok(paths.length, 'the area is drawn');
+  let worst = 0, longest = 0;
+  for (const L of paths) for (let i = 0; i < L.length; i++) {
+    const a = L[(i + L.length - 1) % L.length], b = L[i], c = L[(i + 1) % L.length];
+    const t1 = Math.atan2(b[1] - a[1], b[0] - a[0]), t2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+    const turn = Math.abs(((t2 - t1 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI), run = Math.min(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1]));
+    // (a turn matters where the runs either side of it are long enough to see as straight)
+    if (run > 3) worst = Math.max(worst, turn);
+    longest = Math.max(longest, Math.hypot(c[0] - b[0], c[1] - b[1]));
+  }
+  assert.ok(longest <= 6, `no straight run past a few pixels (${longest.toFixed(1)} px)`);
+  assert.ok(worst < 0.35, `no sharp turn between visible runs (${worst.toFixed(2)} rad)`);
+});
