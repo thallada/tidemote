@@ -59,6 +59,8 @@ export const REVEAL = { mode: 'grow', dur: 0.5 };
 // (sonar: a ring for each patch of an area, patches SONAR_GAP px apart or more, at most SONAR_MAX rings an area)
 const SONAR_GAP = 40, SONAR_MAX = 4;
 
+// the longest a label's leader is drawn, as a share of the view's shorter side
+const LEADER_MAX = 0.6;
 const STEADY = {
   settle: 0.12,    // a cell's mark eases out a new sample's correction
   fade: 0.25,      // a cell's mark fades in or out
@@ -1474,7 +1476,9 @@ export function createNoteView(g) {
       if (st.anchor != null) {
         const c = M.cell(st.anchor);
         const p = c && markAt(st.anchor, c, c.kind === -1 ? kind : c.kind, F.project, F.dt);
-        if (p) return [p[0], p[1], st.anchor, 1];
+        // (a cell the view has left behind is let go for one of the group that shows, where one does: a label kept on a
+        // cell gone off the screen reached its leader across the view after it)
+        if (p && (shows(p, -40) || !pts.some((q) => q[3] > 0.99 && shows(q, 24)))) return [p[0], p[1], st.anchor, 1];
       }
       return anchorOf(st, pts, (p) => shows(p, 24));
     };
@@ -2453,10 +2457,13 @@ export function createNoteView(g) {
         // label keeps to the repeat nearest it that shows, rather than reaching, or sliding, across the view to another
         // as the anchor's place comes out on the far side of the world's wrap)
         const shows2 = (p) => p[0] > F.open.l + 12 && p[0] < F.open.r - 12 && p[1] > F.open.t + 12 && p[1] < F.open.b - 12;
+        // (and an anchor off the screen is always taken at its repeat nearest the label: an anchor near the far side of
+        // the world from the view's middle, its place eased (st.w) on one side of the wrap and its cell on the other, put
+        // the label by one repeat and its leader to the other, a line straight across the view)
         if (an && st.fix) {
           const WX = F.world[0] * F.ppu, WY = F.world[1] * F.ppu, lx0 = st.fix[0] + (st.dir > 0 ? size.w / 2 : -size.w / 2);
           const im = [an[0] + WX * Math.round((lx0 - an[0]) / WX), an[1] + WY * Math.round((st.fix[1] - an[1]) / WY)];
-          if ((im[0] !== an[0] || im[1] !== an[1]) && shows2(im)) an = [im[0], im[1], ...an.slice(2)];
+          if ((im[0] !== an[0] || im[1] !== an[1]) && (shows2(im) || !shows2(an))) an = [im[0], im[1], ...an.slice(2)];
         }
         // what the label hangs from: its anchor's place in the world, the anchor's own small motions (a swimmer's
         // beat) smoothed away, then shown where the camera shows it now, so the label rides the view's pans and zooms
@@ -2561,7 +2568,11 @@ export function createNoteView(g) {
           // (a label held on the screen: its steadiness there, not in the world)
           if (A) A.screen('label', id, lx, ly);
           // (a leader to a cell the loupe does not show passes under it: it would point at nothing there)
-          if (!frozen) {
+          // (and never a leader across the view: one that would reach past LEADER_MAX of it, its cell left far off the
+          // screen, is not drawn; the label glides back beside its cell or its note ends)
+          const longLeader = Math.hypot(an[0] - ex, an[1] - ly - 7) > LEADER_MAX * Math.min(F.open.r - F.open.l, F.open.b - F.open.t);
+          if (A && longLeader) A.count('longLeader');
+          if (!frozen && !longLeader) {
             const under = F.lens && !intoLens;
             if (under) { g.save(); g.beginPath(); g.rect(-1e4, -1e4, 2e4, 2e4); g.moveTo(F.lens.x + F.lens.r, F.lens.y); g.arc(F.lens.x, F.lens.y, F.lens.r, 0, TAU); g.clip('evenodd'); }
             leader(an[0], an[1], ex, ly + 7, L.tone || INK, t - 0.15 - k * 0.5);
