@@ -792,7 +792,7 @@ export function createNoteView(g) {
       for (const L of m.shownLoops) {
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (const [x, y] of L) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(rounded(simplify(L, tol), SMOOTH_DEV / curF.ppu));
+        if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(rounded(simplify(L, 1.5 * tol), 1 / curF.ppu));
       }
     }
     return m.simple;
@@ -846,7 +846,7 @@ export function createNoteView(g) {
   function zone(P, loops, at, draw) { P.areas.push({ loops, at }); return draw; }
   // The areas of a plan on the screen, roughly (each loop as at most ZONE_PTS of its points, unbent, each moved by the
   // world's size to the side of its wrap the view is on), with their box
-  const ZONE_PTS = 160;
+  const ZONE_PTS = 64;
   function zonesOnScreen(P, F) {
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), polys = [];
     const bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
@@ -925,7 +925,7 @@ export function createNoteView(g) {
       }
       // (a crowd told by a share of its own peak keeps that level whole, and comes down to a lone cell's half as it shrinks)
       const level = (q / 24) * L0.level + (1 - q / 24) * Math.min(L0.level, 0.5);
-      for (const C of contours(f, fw, fh, level)) out.push(rounded(smooth(C, 2, (x, y) => [(x + a0) * c, (y + b0) * c]), SMOOTH_DEV / curF.ppu));
+      for (const C of contours(f, fw, fh, level)) out.push(rounded(smooth(C, 2, (x, y) => [(x + a0) * c, (y + b0) * c]), 1 / curF.ppu));
     }
     L0.at.set(q, out);
     return out;
@@ -1030,27 +1030,46 @@ export function createNoteView(g) {
     const by = (v[k + 1] * (1 - fx) + v[k + 3] * fx) * (1 - fy) + (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * fy;
     return [x + bx, y + by];
   }
+  // (the same into BENT, for blob's every point: no array made a point)
+  const BENT = [0, 0];
+  function bentInto(d, x, y) {
+    const gx = clamp((x / d.w) * BEND_W, 0, BEND_W), gy = clamp((y / d.h) * BEND_H, 0, BEND_H);
+    const i = Math.min(BEND_W - 1, Math.floor(gx)), j = Math.min(BEND_H - 1, Math.floor(gy)), fx = gx - i, fy = gy - j, v = d.v;
+    const k = 2 * (j * (BEND_W + 1) + i), k2 = k + 2 * (BEND_W + 1);
+    BENT[0] = x + (v[k] * (1 - fx) + v[k + 2] * fx) * (1 - fy) + (v[k2] * (1 - fx) + v[k2 + 2] * fx) * fy;
+    BENT[1] = y + (v[k + 1] * (1 - fx) + v[k + 3] * fx) * (1 - fy) + (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * fy;
+    return BENT;
+  }
   // A closed loop drawn as a curve through its points (in the loop's own units, dev the same: done once a trace, in
   // morphed and crowdShrunk, not every frame): a run is filled in along a centripetal Catmull-Rom
   // spline (a curve through every point, with no loops or overshoot where runs differ in length) with as many points
   // as keep the curve within dev (SMOOTH_DEV px on the screen) of its chords, and turning no more than SMOOTH_TURN at
   // a point where its runs are long enough to see (by how long the run is and how much the loop turns at its ends:
   // none on a straight stretch or a run under 8 px). Never past SMOOTH_MAX points.
-  const SMOOTH_DEV = 0.6, SMOOTH_TURN = 0.12, SMOOTH_MAX = 24000;
+  const SMOOTH_DEV = 0.8, SMOOTH_TURN = 0.2, SMOOTH_RUN = 8, SMOOTH_MAX = 24000;
   const turnAt = (a, b, c) => {
     const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
     return Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
   };
-  function rounded(L, dev = SMOOTH_DEV) {
+  // (one coordinate of a centripetal Catmull-Rom spline at t, its knots 0, t1, t2, t3: Barry and Goldman's)
+  const cr = (q0, q1, q2, q3, t, t1, t2, t3) => {
+    const a1 = ((t1 - t) * q0 + t * q1) / t1, a2 = ((t2 - t) * q1 + (t - t1) * q2) / (t2 - t1), a3 = ((t3 - t) * q2 + (t - t2) * q3) / (t3 - t2);
+    const b1 = ((t2 - t) * a1 + t * a2) / t2, b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
+    return ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
+  };
+  // (px: a screen pixel in the loop's units)
+  function rounded(L, px) {
     const n = L.length;
     if (n < 4) return L;
     // (the points each run needs: a chord of length l turning through th deviates from its arc by about l th / 8)
-    const turns = new Float32Array(n), adds = new Uint16Array(n);
+    const turns = new Float32Array(n), adds = new Uint16Array(n), dev = SMOOTH_DEV * px, run = SMOOTH_RUN * px;
     for (let i = 0; i < n; i++) turns[i] = turnAt(L[(i + n - 1) % n], L[i], L[(i + 1) % n]);
     let need = 0;
     for (let i = 0; i < n; i++) {
-      const p = L[i], q = L[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]), th = Math.max(turns[i], turns[(i + 1) % n]);
-      const m = l < 13 * dev ? 1 : Math.min(64, Math.floor(l / (7 * dev)), Math.max(Math.ceil(Math.sqrt((l * th) / (8 * dev))), Math.ceil(th / SMOOTH_TURN)));
+      const p = L[i], q = L[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < run) continue;
+      const th = Math.max(turns[i], turns[(i + 1) % n]);
+      const m = Math.min(64, Math.floor(l / (0.6 * run)), Math.max(Math.ceil(Math.sqrt((l * th) / (8 * dev))), Math.ceil(th / SMOOTH_TURN)));
       adds[i] = m > 1 ? m - 1 : 0; need += adds[i];
     }
     if (!need || n + need > SMOOTH_MAX) return L;
@@ -1065,13 +1084,9 @@ export function createNoteView(g) {
       const p0 = L[(i + n - 1) % n], p2 = L[(i + 1) % n], p3 = L[(i + 2) % n], m = k + 1;
       const t1 = tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
       for (let s = 1; s < m; s++) {
-        const t = t1 + ((t2 - t1) * s) / m, xy = [0, 0];
-        for (let c = 0; c < 2; c++) {
-          const a1 = ((t1 - t) * p0[c] + t * p1[c]) / t1, a2 = ((t2 - t) * p1[c] + (t - t1) * p2[c]) / (t2 - t1), a3 = ((t3 - t) * p2[c] + (t - t2) * p3[c]) / (t3 - t2);
-          const b1 = ((t2 - t) * a1 + t * a2) / t2, b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
-          xy[c] = ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
-        }
-        out[w++] = xy;
+        // (each point made whole at once, of doubles, as the loop's others are: one shape of array for blob's loop)
+        const t = t1 + ((t2 - t1) * s) / m;
+        out[w++] = [cr(p0[0], p1[0], p2[0], p3[0], t, t1, t2, t3), cr(p0[1], p1[1], p2[1], p3[1], t, t1, t2, t3)];
       }
     }
     return out;
@@ -1111,14 +1126,14 @@ export function createNoteView(g) {
     const base = (LM ? F.toScreenRaw : F.toScreen)([0, 0]);
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
     // (the loops as drawn, kept while it comes in or goes: the reveal measures them)
-    const moving = rv !== 'fade' && u < 1 && !into, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+    const moving = rv !== 'fade' && u < 1 && !into, shown = moving ? [] : null, bb = moving ? { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity } : null;
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
       const bx = base[0] + sx * k, by = base[1] + sy * k, keep = moving ? [] : null;
       let lx = 0, ly = 0, drawn = 0;
       for (let i = 0; i < L.length; i++) {
         let x = bx + L[i][0] * k, y = by + L[i][1] * k;
-        if (bg) [x, y] = bentAt(bg, [x, y]);
+        if (bg) { const q = bentInto(bg, x, y); x = q[0]; y = q[1]; }
         if (x - mk.l < B || mk.r - x < B || y - mk.t < B || mk.b - y < B) [x, y] = edgeward([x, y], mk);
         if (LM) [x, y] = mp([x, y]);
         if (drawn && Math.abs(x - lx) < 1 && Math.abs(y - ly) < 1) continue;
