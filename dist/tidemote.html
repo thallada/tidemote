@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+d11563a74ec7", environment: "production", line: 2188, debugId: "f14895bf-24ff-4956-8df7-9c3db48b1d44" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+09494e07276d", environment: "production", line: 2188, debugId: "7a0d64e3-cf72-408a-985e-ccc1ae944082" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -40303,7 +40303,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             if (y < y0) y0 = y;
             if (y > y1) y1 = y;
           }
-          if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(simplify(L2, tol));
+          if (x1 - x0 >= speck || y1 - y0 >= speck) m.simple.push(rounded(simplify(L2, tol), SMOOTH_DEV / curF.ppu));
         }
       }
       return m.simple;
@@ -40451,7 +40451,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           }
         }
         const level = q2 / 24 * L0.level + (1 - q2 / 24) * Math.min(L0.level, 0.5);
-        for (const C4 of contours(f2, fw, fh, level)) out.push(smooth3(C4, 2, (x2, y) => [(x2 + a0) * c, (y + b0) * c]));
+        for (const C4 of contours(f2, fw, fh, level)) out.push(rounded(smooth3(C4, 2, (x2, y) => [(x2 + a0) * c, (y + b0) * c]), SMOOTH_DEV / curF.ppu));
       }
       L0.at.set(q2, out);
       return out;
@@ -40550,23 +40550,33 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const by = (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * (1 - fy) + (v[k22 + 1] * (1 - fx) + v[k22 + 3] * fx) * fy;
       return [x2 + bx, y + by];
     }
-    const SMOOTH_PX = 3, SMOOTH_MAX = 24e3;
-    function rounded(L2) {
+    const SMOOTH_DEV = 0.6, SMOOTH_TURN = 0.12, SMOOTH_MAX = 24e3;
+    const turnAt = (a, b2, c) => {
+      const ux = b2[0] - a[0], uy = b2[1] - a[1], vx = c[0] - b2[0], vy = c[1] - b2[1];
+      return Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+    };
+    function rounded(L2, dev = SMOOTH_DEV) {
       const n2 = L2.length;
       if (n2 < 4) return L2;
+      const turns = new Float32Array(n2), adds = new Uint16Array(n2);
+      for (let i = 0; i < n2; i++) turns[i] = turnAt(L2[(i + n2 - 1) % n2], L2[i], L2[(i + 1) % n2]);
       let need = 0;
       for (let i = 0; i < n2; i++) {
-        const p2 = L2[i], q2 = L2[(i + 1) % n2];
-        need += Math.ceil(Math.hypot(q2[0] - p2[0], q2[1] - p2[1]) / SMOOTH_PX);
+        const p2 = L2[i], q2 = L2[(i + 1) % n2], l = Math.hypot(q2[0] - p2[0], q2[1] - p2[1]), th = Math.max(turns[i], turns[(i + 1) % n2]);
+        const m = l < 13 * dev ? 1 : Math.min(64, Math.floor(l / (7 * dev)), Math.max(Math.ceil(Math.sqrt(l * th / (8 * dev))), Math.ceil(th / SMOOTH_TURN)));
+        adds[i] = m > 1 ? m - 1 : 0;
+        need += adds[i];
       }
-      if (need <= n2) return L2;
-      const k2 = need > SMOOTH_MAX ? need / SMOOTH_MAX : 1, out = [];
+      if (!need || n2 + need > SMOOTH_MAX) return L2;
+      const out = new Array(n2 + need);
       const tj = (a, b2) => Math.max(1e-6, Math.sqrt(Math.hypot(b2[0] - a[0], b2[1] - a[1])));
+      let w2 = 0;
       for (let i = 0; i < n2; i++) {
-        const p0 = L2[(i + n2 - 1) % n2], p1 = L2[i], p2 = L2[(i + 1) % n2], p3 = L2[(i + 2) % n2];
-        out.push(p1);
-        const m = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / (SMOOTH_PX * k2));
-        if (m < 2) continue;
+        const p1 = L2[i];
+        out[w2++] = p1;
+        const k2 = adds[i];
+        if (!k2) continue;
+        const p0 = L2[(i + n2 - 1) % n2], p2 = L2[(i + 1) % n2], p3 = L2[(i + 2) % n2], m = k2 + 1;
         const t1 = tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
         for (let s = 1; s < m; s++) {
           const t = t1 + (t2 - t1) * s / m, xy = [0, 0];
@@ -40575,7 +40585,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             const b1 = ((t2 - t) * a1 + t * a2) / t2, b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
             xy[c] = ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
           }
-          out.push(xy);
+          out[w2++] = xy;
         }
       }
       return out;
@@ -40607,22 +40617,14 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       for (const L2 of loops) {
         const sx = o0[0] - W4 * Math.round((L2[0][0] + o0[0] - c0[0]) / W4), sy = o0[1] - H4 * Math.round((L2[0][1] + o0[1] - c0[1]) / H4);
         const bx = base[0] + sx * k2, by = base[1] + sy * k2, keep = moving ? [] : null;
-        let lx = 0, ly = 0, sp = [];
+        let lx = 0, ly = 0, drawn = 0;
         for (let i = 0; i < L2.length; i++) {
           let x2 = bx + L2[i][0] * k2, y = by + L2[i][1] * k2;
           if (bg) [x2, y] = bentAt(bg, [x2, y]);
           if (x2 - mk.l < B2 || mk.r - x2 < B2 || y - mk.t < B2 || mk.b - y < B2) [x2, y] = edgeward([x2, y], mk);
           if (LM) [x2, y] = mp([x2, y]);
-          if (sp.length && Math.abs(x2 - lx) < 1 && Math.abs(y - ly) < 1) continue;
-          sp.push([x2, y]);
-          lx = x2;
-          ly = y;
-        }
-        sp = rounded(sp);
-        const drawn = sp.length;
-        for (let i = 0; i < drawn; i++) {
-          const [x2, y] = sp[i];
-          if (i) P3.lineTo(x2, y);
+          if (drawn && Math.abs(x2 - lx) < 1 && Math.abs(y - ly) < 1) continue;
+          if (drawn) P3.lineTo(x2, y);
           else P3.moveTo(x2, y);
           if (!top || y < top[1]) top = [x2, y];
           if (keep) {
@@ -40632,6 +40634,9 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
             bb.t = Math.min(bb.t, y);
             bb.b = Math.max(bb.b, y);
           }
+          lx = x2;
+          ly = y;
+          drawn++;
         }
         P3.closePath();
         if (keep && keep.length > 2) shown.push(keep);
