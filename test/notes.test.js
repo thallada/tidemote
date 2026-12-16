@@ -987,6 +987,8 @@ test('a label\'s leader never runs across the view, even as its cells pass round
     for (const L of C.strokes) for (let i = 1; i < L.length; i++) worst = Math.max(worst, Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1]));
   }
   assert.ok(worst < 0.6 * 400 + 1, `no line drawn across the view (longest ${worst.toFixed(0)} px)`);
+  // (its cells far off the screen, its label goes, and its note with it, rather than pinned at the edge)
+  assert.ok(note.hiddenAt != null, 'the label left pointing at nothing goes');
 });
 
 test('a read holding only part of the cells its sample kept (the camera just jumped) is not looked at: no barren water told over a crowd', () => {

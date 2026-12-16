@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+0097d14b5f0c", environment: "production", line: 2188, debugId: "d9a8812d-c9fa-4091-a8f6-21b0871e67de" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+b992a5859f9a", environment: "production", line: 2188, debugId: "d0192921-3337-4452-896f-eda236d281cf" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -42468,16 +42468,16 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           st2.a = 1;
           if (!st2.fix) st2.fix = [at2.x, at2.y];
           else {
-            const reach = clamp9(STEADY.reach * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t), 60, 140), far = Math.hypot(at2.x - st2.fix[0], at2.y - st2.fix[1]);
-            if (far > Math.max(2.5 * reach, 0.35 * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t))) {
+            const reach = clamp9(STEADY.reach * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t), 60, 140), far2 = Math.hypot(at2.x - st2.fix[0], at2.y - st2.fix[1]);
+            if (far2 > Math.max(2.5 * reach, 0.35 * Math.min(F2.open.r - F2.open.l, F2.open.b - F2.open.t))) {
               st2.fix = [at2.x, at2.y];
               st2.glide = false;
               st2.vis = Math.min(st2.vis ?? 0, 0.2);
-            } else if (far > reach) st2.glide = true;
+            } else if (far2 > reach) st2.glide = true;
             if (st2.glide) {
               const f2 = reduced ? 1 : 1 - Math.exp(-F2.dt / STEADY.glide);
               st2.fix = [st2.fix[0] + (at2.x - st2.fix[0]) * f2, st2.fix[1] + (at2.y - st2.fix[1]) * f2];
-              if (far < reach / 3) st2.glide = false;
+              if (far2 < reach / 3) st2.glide = false;
             }
             st2.fix = clampFix(st2.fix);
           }
@@ -42494,7 +42494,13 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           }
           const near = st2.dir > 0 ? an2[0] <= lx + size.w / 2 : an2[0] >= lx - size.w / 2;
           const ex = near ? lx - st2.dir * 4 : lx + st2.dir * (size.w + 4);
-          const over = taken.filter((r2) => r2.hard && area(box, r2) > 4), blocked = over.length > 0 && !(F2.now - (st2.movedAt ?? -1e9) < 1) || clashes.has(n2.id);
+          const vw = F2.open.r - F2.open.l, vh = F2.open.b - F2.open.t;
+          const far = !frozen && (an2[0] < F2.open.l - 0.25 * vw || an2[0] > F2.open.r + 0.25 * vw || an2[1] < F2.open.t - 0.25 * vh || an2[1] > F2.open.b + 0.25 * vh);
+          if (far && (st2.readFrom == null || F2.now - st2.readFrom >= 1.6)) {
+            st2.hide = true;
+            st2.gone = true;
+          }
+          const over = taken.filter((r2) => r2.hard && area(box, r2) > 4), blocked = far || over.length > 0 && !(F2.now - (st2.movedAt ?? -1e9) < 1) || clashes.has(n2.id);
           const staying = st2.seenAt != null && F2.now - st2.seenAt < STEADY.minShow;
           if (st2.vis == null) {
             st2.vis = blocked ? 0 : 1;
