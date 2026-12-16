@@ -234,7 +234,9 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the
   same 0.5 s out, within its note's 0.9 s exit): by default `grow`, each patch of the shape (its loops within `SONAR_GAP` px of one another, a
   hole with the loop around it) growing out from its middle and drawing back into it as its note ends, its hatching
-  fixed to the world throughout. The others: `sonar` (a ring for each patch sweeping out from the note's anchor, at
+  fixed to the world throughout; a crowd's shape (scalding, a range, the richest water, ...: one that rides its cells)
+  instead grows out of and shrinks back into each of its own cells, its field traced again with every cell's bump
+  narrowed (`crowdShrunk`), so it parts around them rather than shrinking toward one middle. The others: `sonar` (a ring for each patch sweeping out from the note's anchor, at
   most `SONAR_MAX`), `scan` (a scanline running down it from its top) and `trace` (its outline drawn on from its top
   behind a bright head); `fade` as before. Going out, it withdraws at full strength and fades only at the last.
   `noteView.reveal(mode)` switches it.

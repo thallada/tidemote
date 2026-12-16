@@ -15,7 +15,7 @@ import { NOTE_TG } from './shaders.js';
 import { createAudit } from './noteaudit.js';
 import { fmtLen, lenParts, UM_PER_UNIT } from './fmt.js';
 import { Morph } from './morph.js';
-import { simplify } from './contour.js';
+import { simplify, contours, smooth } from './contour.js';
 import { squareOf } from './notes.js';
 import { tr } from './i18n.js';
 
@@ -834,9 +834,43 @@ export function createNoteView(g) {
         let level = 0.5;
         if (rel) { let peak = 0; for (const w of field) peak = Math.max(peak, w); level = Math.max(0.05, rel * peak); }
         m.target(field, fw, fh, a0, b0, c, level, { scale: level });
+        // (kept for drawing it shrunk into its cells: crowdShrunk)
+        st.last = { pts, R, c, level, at: new Map() };
       }
     }
     return m;
+  }
+  // A crowd's shape shrunk into its own cells (an area coming in or going, REVEAL 'grow'): the same field with each
+  // cell's bump narrowed to e of its radius, so the shape parts around each cell and shrinks into it rather than
+  // toward one middle; at e = 1 it is the shape as last found. Traced on a lattice fine enough for the narrowed bumps
+  // (to half the crowd's own side), each e (to 1/24) once a look.
+  function crowdShrunk(st, e) {
+    const L0 = st.last;
+    if (!L0 || !L0.pts.length) return [];
+    const q = Math.round(clamp(e, 0, 1) * 24);
+    if (L0.at.has(q)) return L0.at.get(q);
+    const R = (L0.R * q) / 24, out = [];
+    if (R > 0) {
+      let c = Math.max(R / 3, L0.c / 2);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of L0.pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      // (a lattice of at most 60,000 points: a frame or two of these as an area comes or goes, a look apart)
+      while (((x1 - x0) / c + 8) * ((y1 - y0) / c + 8) > 60000) c *= 1.5;
+      const K = Math.ceil(R / c) + 1, a0 = Math.floor(x0 / c) - K, b0 = Math.floor(y0 / c) - K;
+      const fw = Math.ceil(x1 / c) + K - a0 + 1, fh = Math.ceil(y1 / c) + K - b0 + 1, f = new Float32Array(fw * fh);
+      for (const [x, y] of L0.pts) {
+        const i0 = Math.round(x / c), j0 = Math.round(y / c);
+        for (let a = -K; a <= K; a++) for (let b = -K; b <= K; b++) {
+          const d2 = ((i0 + a) * c - x) ** 2 + ((j0 + b) * c - y) ** 2;
+          if (d2 < R * R) f[(j0 + b - b0) * fw + (i0 + a - a0)] += (1 - d2 / (R * R)) ** 2;
+        }
+      }
+      // (a crowd told by a share of its own peak keeps that level whole, and comes down to a lone cell's half as it shrinks)
+      const level = (q / 24) * L0.level + (1 - q / 24) * Math.min(L0.level, 0.5);
+      for (const C of contours(f, fw, fh, level)) out.push(smooth(C, 2, (x, y) => [(x + a0) * c, (y + b0) * c]));
+    }
+    L0.at.set(q, out);
+    return out;
   }
   // A crowd's shape that rides with it, as each cell's mark does. At each look it is built afresh from its cells (past
   // RIDE_CAP of them, a steady sample: those whose ids hash under a share changed only by quarter octaves) about an
@@ -871,7 +905,7 @@ export function createNoteView(g) {
     }
     if (!st.m) return null;
     st.loops = morphed(st.m);
-    return { loops: st.loops, at: () => here(st, kind) };
+    return { loops: st.loops, at: () => here(st, kind), shrink: (e) => crowdShrunk(st.crowd, e) };
   }
   // (for the audit: the middle of an outline's loops, by area)
   function middleOf(loops) {
@@ -961,6 +995,9 @@ export function createNoteView(g) {
     const u = reduced ? 1 : Math.min(clamp(t / (rv === 'fade' ? 0.5 : REVEAL.dur), 0, 1), 1 - out);
     const fIn = (rv === 'fade' ? u : 1) * (o.vis ?? 1);
     if (!(fIn > 0) || !(u > 0)) return null;
+    // (a crowd's shape grows out of and shrinks into its own cells: drawn whole as it is at that size)
+    const into = rv === 'grow' && o.shrink && u < 1;
+    if (into) { loops = o.shrink(ease(u)); if (!loops.length) return null; }
     const mk = F.marks || F.open, bg = bendGrid(F), k = F.ppu, B = EDGE_BAND + EDGE_RAMP;
     // (the view's mapping is a scale and a shift: taken from where the world's origin shows, so each point costs a
     // multiply rather than a call; each point then bent by the water where it is, as each cell is, rather than all by
@@ -970,7 +1007,7 @@ export function createNoteView(g) {
     const base = (LM ? F.toScreenRaw : F.toScreen)([0, 0]);
     const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), o0 = o.at ? o.at() : [0, 0];
     // (the loops as drawn, kept while it comes in or goes: the reveal measures them)
-    const moving = rv !== 'fade' && u < 1, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+    const moving = rv !== 'fade' && u < 1 && !into, shown = moving ? [] : null, bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
     for (const L of loops) {
       const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
       const bx = base[0] + sx * k, by = base[1] + sy * k, keep = moving ? [] : null;
@@ -1461,7 +1498,7 @@ export function createNoteView(g) {
       } else {
         // its too-warm cells' ground: a shape about them that rides with them, eased from look to look
         const sh = ride((S.ride ||= {}), rows, d.kind, clamp(F.radius(d.kind) * 2.4, 16, 90) / F.ppu);
-        if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { hatch: true, at: sh.at }));
+        if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { hatch: true, at: sh.at, shrink: sh.shrink }));
         P.draws.push((t) => census(pts, 'square', HOT, t - 0.2, an, glyphOf(d.kind)));
       }
       const deaths = recent('scalded', d.kind, 10);
@@ -1615,7 +1652,7 @@ export function createNoteView(g) {
       // a bar in their colors; why it may hold together
       const rows = viewRows('c', d.ids, (v) => { const rows = []; for (const id of d.ids || []) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
       const sh = ride((S.ride ||= {}), rows, d.shares[0]?.kind ?? -2, d.b * 1.4, 0.2);
-      if (sh) P.draws.push((t) => blob(sh.loops, LINE, t, F, { width: 1.4, fill: ['rgba(150,222,230,1)', 0.05], at: sh.at }));
+      if (sh) P.draws.push((t) => blob(sh.loops, LINE, t, F, { width: 1.4, fill: ['rgba(150,222,230,1)', 0.05], at: sh.at, shrink: sh.shrink }));
       const an = hang(0, [], -2, d.anchor);
       if (!an) return null;
       P.anchor = an;
@@ -1737,7 +1774,7 @@ export function createNoteView(g) {
       shapes.forEach((sh, i) => {
         if (!sh) return;
         const col = sp(parts[i].kind)?.col || rgba(INK, 0.9);
-        P.draws.push((t) => blob(sh.loops, INK, t - i * 0.3, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
+        P.draws.push((t) => blob(sh.loops, INK, t - i * 0.3, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
       });
       // hung on the range's top as first drawn, riding with it
       const L0 = shapes[0].loops[0];
@@ -1787,7 +1824,7 @@ export function createNoteView(g) {
       // their middle
       const rows = viewRows('r', d.ids, (v) => { const rows = []; for (const id of d.ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
       const sh = ride((S.ride ||= {}), rows, d.kinds[0] ?? -2, d.grid[2] * 0.7, 0.2);
-      if (sh) P.draws.push((t) => blob(sh.loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06], at: sh.at }));
+      if (sh) P.draws.push((t) => blob(sh.loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06], at: sh.at, shrink: sh.shrink }));
       const an = hang(0, [], -2, d.anchor);
       if (!an) return null;
       P.anchor = an;
@@ -1801,7 +1838,7 @@ export function createNoteView(g) {
       const sh = ride((S.ride0 ||= {}), idRows('id0', d.ids, d.kind), d.kind, d.grid[2], 0.3);
       if (!sh || !sh.loops[0]) return null;
       const col = sp(d.kind)?.col || rgba(INK, 0.9), L0 = sh.loops.reduce((b, l) => (l.length > b.length ? l : b), sh.loops[0]);
-      P.draws.push((t) => blob(sh.loops, INK, t, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at }));
+      P.draws.push((t) => blob(sh.loops, INK, t, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
       // (the arrow from the middle of its largest stretch, as long as a sixth of the view's shorter side at most)
       S.mid ||= [L0.reduce((a, p) => a + p[0], 0) / L0.length, L0.reduce((a, p) => a + p[1], 0) / L0.length];
       S.top ||= L0.reduce((b, p) => (p[1] < b[1] ? p : b), L0[0]);
@@ -1822,7 +1859,7 @@ export function createNoteView(g) {
       const rows = viewRows('h', d.ids, (v) => { const rows = []; for (const id of d.ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
       const sh = ride((S.ride ||= {}), rows, d.akind ?? -2, d.grid[2] * 0.7, 0.2);
       P.tone = HOT;
-      if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { dash: [7, 3], width: 1.4, at: sh.at }));
+      if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { dash: [7, 3], width: 1.4, at: sh.at, shrink: sh.shrink }));
       const an = hang(0, [], d.akind ?? -2, d.anchor);
       if (!an) return null;
       P.anchor = an;
@@ -1839,7 +1876,7 @@ export function createNoteView(g) {
       if (!an) return null;
       const sh = ride((S.ride ||= {}), rows, -2, clamp(F.radius(d.kind) * 3, 18, 100) / F.ppu);
       P.tone = SAND;
-      if (sh) P.draws.push((t) => blob(sh.loops, SAND, t, F, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at }));
+      if (sh) P.draws.push((t) => blob(sh.loops, SAND, t, F, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at, shrink: sh.shrink }));
       P.draws.push((t) => census(pts, 'ring', SAND, t, an, 3.5));
       pips(recent('dried', null, 10), HOT, 0.4);
       P.anchor = an;
