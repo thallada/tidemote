@@ -2628,7 +2628,13 @@ export function createNoteView(g) {
         // (against another label, the newer gives way once it has been read a moment and a half, past a blink)
         // (gliding to a clear place, it may pass over another a moment: not covered)
         // (or its area over an older note's: areaClashes)
-        const over = taken.filter((r) => r.hard && area(box, r) > 4), blocked = (over.length > 0 && !(F.now - (st.movedAt ?? -1e9) < 1)) || clashes.has(n.id);
+        // (its cell left far off the screen, more than a quarter of the view past its edge, as the camera flies on: the
+        // label pinned at the edge pointed at nothing there; it goes once read a moment and a half, its note with it,
+        // rather than waiting out its note's least)
+        const vw = F.open.r - F.open.l, vh = F.open.b - F.open.t;
+        const far = !frozen && (an[0] < F.open.l - 0.25 * vw || an[0] > F.open.r + 0.25 * vw || an[1] < F.open.t - 0.25 * vh || an[1] > F.open.b + 0.25 * vh);
+        if (far && (st.readFrom == null || F.now - st.readFrom >= 1.6)) { st.hide = true; st.gone = true; }
+        const over = taken.filter((r) => r.hard && area(box, r) > 4), blocked = far || (over.length > 0 && !(F.now - (st.movedAt ?? -1e9) < 1)) || clashes.has(n.id);
         // (covered, it stays a moment and a half once read, past a blink, then gives way)
         const staying = st.seenAt != null && F.now - st.seenAt < STEADY.minShow;
         if (st.vis == null) { st.vis = blocked ? 0 : 1; st.hide = blocked; }

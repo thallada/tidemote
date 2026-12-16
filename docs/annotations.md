@@ -260,7 +260,9 @@ The marks ride the scene as what they mark does, however the auto camera pans an
   frame's own reference, unwrapped) stayed on the near side, so the label sat at one edge and its leader ran to the
   other repeat, straight across the view. A label hung on a cell (`hang`) lets go of one that has left the screen for
   one of its group that shows, and no leader longer than `LEADER_MAX` (0.6) of the view's shorter side is drawn
-  (counted as `longLeader` in the audit).
+  (counted as `longLeader` in the audit). A label whose cell has gone more than a quarter of the view past the screen's edge (the camera
+  flying on: the label held in the view was pinned at the edge, its leader stretching after the cell for as long as
+  the note's least, up to 6 s) goes once it has been read a moment and a half, its note with it, and never begins so.
 - A stretch of the world comes in and goes by `REVEAL` in `src/noteview.js` (over 0.5 s in from when it is first
   drawn, not when its note began, so a shape that waits on its cells or its label on room still comes in whole; the
   same 0.5 s out, within its note's 0.9 s exit): by default `grow`, each patch of the shape (its loops within `SONAR_GAP` px of one another, a
