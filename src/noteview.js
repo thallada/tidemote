@@ -82,6 +82,7 @@ export function createNoteView(g) {
   // (the note whose marks are drawing: how far it has gone out, 0..1, as it ends, and its anchor, where a shape's reveal
   // begins)
   let exitU = 0, exitLen = 0.6, revealFrom = null;
+  const zoneSt = new Map();
   // (an area comes in from when it is first drawn, not from its note's birth: its shape may wait on its cells' rows, or
   // its label on room, for longer than the reveal takes. Kept by note and by the order of its areas: revKey, revIdx;
   // revBase its note's age, so an area drawn late by design (t less than that) comes in that much after)
@@ -840,6 +841,63 @@ export function createNoteView(g) {
     }
     return m;
   }
+  // An area of a note's (a stretch of the world it draws): kept on its plan, so areas of different notes can be kept
+  // apart (areaClashes), and its draw passed on
+  function zone(P, loops, at, draw) { P.areas.push({ loops, at }); return draw; }
+  // The areas of a plan on the screen, roughly (each loop as at most ZONE_PTS of its points, unbent, each moved by the
+  // world's size to the side of its wrap the view is on), with their box
+  const ZONE_PTS = 160;
+  function zonesOnScreen(P, F) {
+    const [W, H] = F.world, c0 = F.toWorld([(F.open.l + F.open.r) / 2, (F.open.t + F.open.b) / 2]), polys = [];
+    const bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+    for (const Z of P.areas) {
+      const o0 = Z.at ? Z.at() : [0, 0];
+      for (const L of Z.loops) {
+        if (L.length < 3) continue;
+        const sx = o0[0] - W * Math.round((L[0][0] + o0[0] - c0[0]) / W), sy = o0[1] - H * Math.round((L[0][1] + o0[1] - c0[1]) / H);
+        const step = Math.max(1, Math.floor(L.length / ZONE_PTS)), poly = [];
+        for (let i = 0; i < L.length; i += step) {
+          const p = F.toScreen([L[i][0] + sx, L[i][1] + sy]);
+          poly.push(p); bb.l = Math.min(bb.l, p[0]); bb.r = Math.max(bb.r, p[0]); bb.t = Math.min(bb.t, p[1]); bb.b = Math.max(bb.b, p[1]);
+        }
+        polys.push(poly);
+      }
+    }
+    return polys.length ? { polys, bb } : null;
+  }
+  // (inside a set of loops, even-odd, as they are filled)
+  function insideZones(polys, [x, y]) {
+    let inside = false;
+    for (const L of polys) for (let i = 0, j = L.length - 1; i < L.length; j = i++) {
+      const a = L[i], b = L[j];
+      if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+    return inside;
+  }
+  // Notes whose areas overlap an older note's (on the screen, a few pixels' margin aside): the newer gives way, its
+  // label never shown or, once its time to be read is up, hidden, and so its note ended (never two stretches of the
+  // world drawn over one another). Measured every ZONE_EVERY s a note.
+  const ZONE_EVERY = 0.25;
+  function areaClashes(plans, F) {
+    const out = new Set(), seen = [];
+    const order = plans.filter((x) => !x.frozen && x.P.areas.length).sort((a, b) => a.n.born - b.n.born || a.n.id - b.n.id);
+    for (const { n, P } of order) {
+      const zs = (zoneSt.get(n.id) || {});
+      if (!(F.now - (zs.at ?? -1e9) < ZONE_EVERY)) { zs.at = F.now; zs.z = zonesOnScreen(P, F); zoneSt.set(n.id, zs); }
+      const z = zs.z;
+      if (!z) continue;
+      let clash = false;
+      for (const o of seen) {
+        const a = z.bb, b = o.bb, M = 4;
+        if (a.l > b.r + M || b.l > a.r + M || a.t > b.b + M || b.t > a.b + M) continue;
+        if (z.polys.some((L) => L.some((p) => insideZones(o.polys, p))) || o.polys.some((L) => L.some((p) => insideZones(z.polys, p)))) { clash = true; break; }
+      }
+      if (clash) out.add(n.id);
+      else seen.push(z);
+    }
+    if (zoneSt.size > 64) { const live = new Set(plans.map((x) => x.n.id)); for (const k of zoneSt.keys()) if (!live.has(k)) zoneSt.delete(k); }
+    return out;
+  }
   // A crowd's shape shrunk into its own cells (an area coming in or going, REVEAL 'grow'): the same field with each
   // cell's bump narrowed to e of its radius, so the shape parts around each cell and shrinks into it rather than
   // toward one middle; at e = 1 it is the shape as last found. Traced on a lattice fine enough for the narrowed bumps
@@ -972,23 +1030,35 @@ export function createNoteView(g) {
     const by = (v[k + 1] * (1 - fx) + v[k + 3] * fx) * (1 - fy) + (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * fy;
     return [x + bx, y + by];
   }
-  // A closed loop of screen points with its corners cut (Chaikin's) until no run between two points is longer than
-  // SMOOTH_PX, three cuts at most, and never for a loop already of many points
-  const SMOOTH_PX = 4;
+  // A closed loop of screen points drawn as a curve through them: each run longer than SMOOTH_PX is filled in along
+  // a centripetal Catmull-Rom spline (a curve through every point with no loops or overshoot where runs differ in
+  // length), every SMOOTH_PX or so; runs already short are kept as they are. Never past SMOOTH_MAX points.
+  const SMOOTH_PX = 3, SMOOTH_MAX = 24000;
   function rounded(L) {
-    for (let pass = 0; pass < 3 && L.length > 2 && L.length < 4000; pass++) {
-      let far = 0;
-      for (let i = 0; i < L.length; i++) { const p = L[i], q = L[(i + 1) % L.length]; far = Math.max(far, Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1])); }
-      if (far <= SMOOTH_PX * 1.4) break;
-      const out = new Array(2 * L.length);
-      for (let i = 0; i < L.length; i++) {
-        const p = L[i], q = L[(i + 1) % L.length];
-        out[2 * i] = [0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]];
-        out[2 * i + 1] = [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]];
+    const n = L.length;
+    if (n < 4) return L;
+    let need = 0;
+    for (let i = 0; i < n; i++) { const p = L[i], q = L[(i + 1) % n]; need += Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / SMOOTH_PX); }
+    if (need <= n) return L;
+    const k = need > SMOOTH_MAX ? need / SMOOTH_MAX : 1, out = [];
+    const tj = (a, b) => Math.max(1e-6, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    for (let i = 0; i < n; i++) {
+      const p0 = L[(i + n - 1) % n], p1 = L[i], p2 = L[(i + 1) % n], p3 = L[(i + 2) % n];
+      out.push(p1);
+      const m = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / (SMOOTH_PX * k));
+      if (m < 2) continue;
+      const t1 = tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
+      for (let s = 1; s < m; s++) {
+        const t = t1 + ((t2 - t1) * s) / m, xy = [0, 0];
+        for (let c = 0; c < 2; c++) {
+          const a1 = ((t1 - t) * p0[c] + t * p1[c]) / t1, a2 = ((t2 - t) * p1[c] + (t - t1) * p2[c]) / (t2 - t1), a3 = ((t3 - t) * p2[c] + (t - t2) * p3[c]) / (t3 - t2);
+          const b1 = ((t2 - t) * a1 + t * a2) / t2, b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
+          xy[c] = ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
+        }
+        out.push(xy);
       }
-      L = out;
     }
-    return L;
+    return out;
   }
   // the loops drawn: hatched (fixed to the world), filled, outlined solid, dotted or dashed; fading in
   function blob(loops, tone, t, F, o = {}) {
@@ -1378,7 +1448,7 @@ export function createNoteView(g) {
       }
       return anchorOf(st, pts, (p) => shows(p, 24));
     };
-    const P = { tone: INK, draws: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
+    const P = { tone: INK, draws: [], areas: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
     // the rows in this look of the cells a note was found with (by id: told as found, its shape rides with those cells
     // rather than with whatever of the species the view has come to hold), else of the species
     const idRows = (key, ids, kind) => (ids ? viewRows(key, ids, (v) => { const rows = []; for (const id of ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; }) : M.rows(kind));
@@ -1519,11 +1589,11 @@ export function createNoteView(g) {
         const loops = gridLoops(hs, M.view.temps, M.view.grid, g2.topt + 0.8 * g2.tol, M.view.sqOnce);
         hs.morph.on = hs.on;
         const vis = hs.morph.vis;
-        P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true, vis }));
+        P.draws.push(zone(P, loops, null, (t) => blob(loops, HOT, t, F, { hatch: true, vis })));
       } else {
         // its too-warm cells' ground: a shape about them that rides with them, eased from look to look
         const sh = ride((S.ride ||= {}), rows, d.kind, clamp(F.radius(d.kind) * 2.4, 16, 90) / F.ppu);
-        if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { hatch: true, at: sh.at, shrink: sh.shrink }));
+        if (sh) P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, HOT, t, F, { hatch: true, at: sh.at, shrink: sh.shrink })));
         P.draws.push((t) => census(pts, 'square', HOT, t - 0.2, an, glyphOf(d.kind)));
       }
       const deaths = recent('scalded', d.kind, 10);
@@ -1560,7 +1630,7 @@ export function createNoteView(g) {
       if (wide) {
         // the ice, where it lies
         const loops = gridLoops((S.ice ||= {}), M.view.ice, M.view.grid, 0.3, M.view.sqOnce);
-        P.draws.push((t) => blob(loops, CYAN, t, F, { hatch: true }));
+        P.draws.push(zone(P, loops, null, (t) => blob(loops, CYAN, t, F, { hatch: true })));
       } else P.draws.push((t) => census(pts, 'ring', CYAN, t, an));
       const froze = recent('froze', null, 10);
       pips(froze, HOT, 0.4);
@@ -1677,7 +1747,7 @@ export function createNoteView(g) {
       // a bar in their colors; why it may hold together
       const rows = viewRows('c', d.ids, (v) => { const rows = []; for (const id of d.ids || []) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
       const sh = ride((S.ride ||= {}), rows, d.shares[0]?.kind ?? -2, d.b * 1.4, 0.2);
-      if (sh) P.draws.push((t) => blob(sh.loops, LINE, t, F, { width: 1.4, fill: ['rgba(150,222,230,1)', 0.05], at: sh.at, shrink: sh.shrink }));
+      if (sh) P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, LINE, t, F, { width: 1.4, fill: ['rgba(150,222,230,1)', 0.05], at: sh.at, shrink: sh.shrink })));
       const an = hang(0, [], -2, d.anchor);
       if (!an) return null;
       P.anchor = an;
@@ -1754,7 +1824,7 @@ export function createNoteView(g) {
       // brightest), hatched in sunlight's color; the producers there
       const loops = gridLoops((S.light ||= {}), d.light, d.grid, d.level, M.view.sqOnce);
       P.tone = SUN;
-      P.draws.push((t) => blob(loops, SUN, t, F, { hatch: true, hatchA: 0.5 }));
+      P.draws.push(zone(P, loops, null, (t) => blob(loops, SUN, t, F, { hatch: true, hatchA: 0.5 })));
       // hung on the brightest square's middle (a place in the world)
       if (!S.at) { let k0 = 0; d.light.forEach((x, k) => { if (M.view.sqIn[k] && x > d.light[k0]) k0 = k; }); S.at = [d.grid[0] + ((k0 % NOTE_TG) + 0.5) * d.grid[2], d.grid[1] + (Math.floor(k0 / NOTE_TG) + 0.5) * d.grid[2]]; }
       P.anchor = F.toScreen(S.at);
@@ -1779,7 +1849,7 @@ export function createNoteView(g) {
       });
       const pts = group('s', rows), an = hang(0, pts, -2);
       if (!an) return null;
-      P.draws.push((t) => blob(loops, INK2, t, F, { dash: [4, 3], width: 1.2 }));
+      P.draws.push(zone(P, loops, null, (t) => blob(loops, INK2, t, F, { dash: [4, 3], width: 1.2 })));
       P.draws.push((t) => census(pts, 'ring', INK, t, an, 3.5));
       P.anchor = an;
       P.pts = pts;
@@ -1799,7 +1869,7 @@ export function createNoteView(g) {
       shapes.forEach((sh, i) => {
         if (!sh) return;
         const col = sp(parts[i].kind)?.col || rgba(INK, 0.9);
-        P.draws.push((t) => blob(sh.loops, INK, t - i * 0.3, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
+        P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, INK, t - i * 0.3, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink })));
       });
       // hung on the range's top as first drawn, riding with it
       const L0 = shapes[0].loops[0];
@@ -1823,7 +1893,7 @@ export function createNoteView(g) {
       if (es.of !== d.field) { es.of = d.field; es.neg = d.field.map((x) => -x); }
       const loops = gridLoops(es, es.neg, d.grid, -d.level, M.view.sqIn, true);
       if (!loops.length) return null;
-      P.draws.push((t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 }));
+      P.draws.push(zone(P, loops, null, (t) => blob(loops, INK3, t, F, { dash: [2, 4], width: 1.2 })));
       P.anchor = onLoops(loops, (ls) => { const L = biggest(ls); return [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length]; });
       // i18n: Live annotations: why water is barren: {pct} percent less light, {t} degrees against {tf} where life is
       const why = d.why === 'ice' ? tr('notes.barren.ice', 'ICE LOCKS IT') : d.why === 'stone' ? tr('notes.barren.stone', 'STONE FILLS IT')
@@ -1837,7 +1907,7 @@ export function createNoteView(g) {
       const loops = gridLoops((S.dead ||= {}), d.field, d.grid, d.level, M.view.sqIn, true);
       if (!loops.length) return null;
       P.tone = HOT;
-      P.draws.push((t) => blob(loops, HOT, t, F, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
+      P.draws.push(zone(P, loops, null, (t) => blob(loops, HOT, t, F, { hatch: true, hatchA: 0.4, dash: [3, 3] })));
       P.anchor = onLoops(loops, topOf);
       const top = causeList(Object.entries(d.causes).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, k]) => tr('notes.cause-count', '{cause} {n}', { cause: causeUp(c), n: k })));
       // i18n: Live annotations: where most died lately, of what, and {pct} of all the deaths in view
@@ -1849,7 +1919,7 @@ export function createNoteView(g) {
       // their middle
       const rows = viewRows('r', d.ids, (v) => { const rows = []; for (const id of d.ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
       const sh = ride((S.ride ||= {}), rows, d.kinds[0] ?? -2, d.grid[2] * 0.7, 0.2);
-      if (sh) P.draws.push((t) => blob(sh.loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06], at: sh.at, shrink: sh.shrink }));
+      if (sh) P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, CYAN, t, F, { dash: [6, 3], width: 1.4, fill: [rgba(CYAN, 1), 0.06], at: sh.at, shrink: sh.shrink })));
       const an = hang(0, [], -2, d.anchor);
       if (!an) return null;
       P.anchor = an;
@@ -1863,7 +1933,7 @@ export function createNoteView(g) {
       const sh = ride((S.ride0 ||= {}), idRows('id0', d.ids, d.kind), d.kind, d.grid[2], 0.3);
       if (!sh || !sh.loops[0]) return null;
       const col = sp(d.kind)?.col || rgba(INK, 0.9), L0 = sh.loops.reduce((b, l) => (l.length > b.length ? l : b), sh.loops[0]);
-      P.draws.push((t) => blob(sh.loops, INK, t, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
+      P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, INK, t, F, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink })));
       // (the arrow from the middle of its largest stretch, as long as a sixth of the view's shorter side at most)
       S.mid ||= [L0.reduce((a, p) => a + p[0], 0) / L0.length, L0.reduce((a, p) => a + p[1], 0) / L0.length];
       S.top ||= L0.reduce((b, p) => (p[1] < b[1] ? p : b), L0[0]);
@@ -1884,7 +1954,7 @@ export function createNoteView(g) {
       const rows = viewRows('h', d.ids, (v) => { const rows = []; for (const id of d.ids) { const i = v.at.get(id); if (i !== undefined) rows.push(i); } return rows; });
       const sh = ride((S.ride ||= {}), rows, d.akind ?? -2, d.grid[2] * 0.7, 0.2);
       P.tone = HOT;
-      if (sh) P.draws.push((t) => blob(sh.loops, HOT, t, F, { dash: [7, 3], width: 1.4, at: sh.at, shrink: sh.shrink }));
+      if (sh) P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, HOT, t, F, { dash: [7, 3], width: 1.4, at: sh.at, shrink: sh.shrink })));
       const an = hang(0, [], d.akind ?? -2, d.anchor);
       if (!an) return null;
       P.anchor = an;
@@ -1901,7 +1971,7 @@ export function createNoteView(g) {
       if (!an) return null;
       const sh = ride((S.ride ||= {}), rows, -2, clamp(F.radius(d.kind) * 3, 18, 100) / F.ppu);
       P.tone = SAND;
-      if (sh) P.draws.push((t) => blob(sh.loops, SAND, t, F, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at, shrink: sh.shrink }));
+      if (sh) P.draws.push(zone(P, sh.loops, sh.at, (t) => blob(sh.loops, SAND, t, F, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at, shrink: sh.shrink })));
       P.draws.push((t) => census(pts, 'ring', SAND, t, an, 3.5));
       pips(recent('dried', null, 10), HOT, 0.4);
       P.anchor = an;
@@ -1927,7 +1997,7 @@ export function createNoteView(g) {
       if (!an) return null;
       const loops = gridLoops((S.ice ||= {}), v.ice, v.grid, 0.5, v.sqOnce);
       P.tone = CYAN;
-      P.draws.push((t) => blob(loops, CYAN, t, F, { hatch: true }));
+      P.draws.push(zone(P, loops, null, (t) => blob(loops, CYAN, t, F, { hatch: true })));
       P.draws.push((t) => census(pts, 'ring', CYAN, t, an, 3.5));
       pips(recent('froze', null, 10), HOT, 0.4);
       P.anchor = an;
@@ -1955,7 +2025,7 @@ export function createNoteView(g) {
       }
       const loops = gridLoops((S.shade ||= {}), S.shadeF, v.grid, 0.4, v.sqOnce);
       P.tone = MOSS;
-      P.draws.push((t) => blob(loops, MOSS, t, F, { hatch: true, hatchA: 0.6, fill: ['rgba(2,4,3,1)', 0.25] }));
+      P.draws.push(zone(P, loops, null, (t) => blob(loops, MOSS, t, F, { hatch: true, hatchA: 0.6, fill: ['rgba(2,4,3,1)', 0.25] })));
       P.draws.push((t) => census(pts, 'plus', MOSS, t, an, 3.5));
       P.anchor = an;
       P.pts = pts;
@@ -2341,6 +2411,7 @@ export function createNoteView(g) {
     }
     const T3 = performance.now();
     // labels, the oldest first (they keep their places)
+    const clashes = areaClashes(plans, F);
     for (const { n, P, keep, frozen } of plans) {
       const t = F.now - n.born, out = keep * (n.exitAt != null ? clamp(1 - (F.now - n.exitAt) / (n.fade || 0.6), 0, 1) : 1);
       for (const [k, part] of [[0, P], [1, P.extra]]) {
@@ -2429,7 +2500,8 @@ export function createNoteView(g) {
         // hides, and shows again only once clear for a moment
         // (against another label, the newer gives way once it has been read a moment and a half, past a blink)
         // (gliding to a clear place, it may pass over another a moment: not covered)
-        const over = taken.filter((r) => r.hard && area(box, r) > 4), blocked = over.length > 0 && !(F.now - (st.movedAt ?? -1e9) < 1);
+        // (or its area over an older note's: areaClashes)
+        const over = taken.filter((r) => r.hard && area(box, r) > 4), blocked = (over.length > 0 && !(F.now - (st.movedAt ?? -1e9) < 1)) || clashes.has(n.id);
         // (covered, it stays a moment and a half once read, past a blink, then gives way)
         const staying = st.seenAt != null && F.now - st.seenAt < STEADY.minShow;
         if (st.vis == null) { st.vis = blocked ? 0 : 1; st.hide = blocked; }

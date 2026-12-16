@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+e160e6ea54a1", environment: "production", line: 2188, debugId: "881bb53b-ec99-447c-bc32-53dfa523ade3" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+d11563a74ec7", environment: "production", line: 2188, debugId: "f14895bf-24ff-4956-8df7-9c3db48b1d44" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -39401,6 +39401,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
     const rosterSt = { at: -1e9, rows: [] }, modeSt = {};
     let A2 = null, owner = "", ref = null, stats = null;
     let exitU = 0, exitLen = 0.6, revealFrom = null;
+    const zoneSt = /* @__PURE__ */ new Map();
     let revKey = null, revIdx = 0, revBase = 0;
     const revSeen = /* @__PURE__ */ new Map();
     let lastLabels = [], nextLabels = [];
@@ -40358,6 +40359,72 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       }
       return m;
     }
+    function zone(P3, loops, at2, draw2) {
+      P3.areas.push({ loops, at: at2 });
+      return draw2;
+    }
+    const ZONE_PTS = 160;
+    function zonesOnScreen(P3, F2) {
+      const [W4, H4] = F2.world, c0 = F2.toWorld([(F2.open.l + F2.open.r) / 2, (F2.open.t + F2.open.b) / 2]), polys = [];
+      const bb = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+      for (const Z2 of P3.areas) {
+        const o0 = Z2.at ? Z2.at() : [0, 0];
+        for (const L2 of Z2.loops) {
+          if (L2.length < 3) continue;
+          const sx = o0[0] - W4 * Math.round((L2[0][0] + o0[0] - c0[0]) / W4), sy = o0[1] - H4 * Math.round((L2[0][1] + o0[1] - c0[1]) / H4);
+          const step = Math.max(1, Math.floor(L2.length / ZONE_PTS)), poly = [];
+          for (let i = 0; i < L2.length; i += step) {
+            const p2 = F2.toScreen([L2[i][0] + sx, L2[i][1] + sy]);
+            poly.push(p2);
+            bb.l = Math.min(bb.l, p2[0]);
+            bb.r = Math.max(bb.r, p2[0]);
+            bb.t = Math.min(bb.t, p2[1]);
+            bb.b = Math.max(bb.b, p2[1]);
+          }
+          polys.push(poly);
+        }
+      }
+      return polys.length ? { polys, bb } : null;
+    }
+    function insideZones(polys, [x2, y]) {
+      let inside = false;
+      for (const L2 of polys) for (let i = 0, j2 = L2.length - 1; i < L2.length; j2 = i++) {
+        const a = L2[i], b2 = L2[j2];
+        if (a[1] > y !== b2[1] > y && x2 < (b2[0] - a[0]) * (y - a[1]) / (b2[1] - a[1]) + a[0]) inside = !inside;
+      }
+      return inside;
+    }
+    const ZONE_EVERY = 0.25;
+    function areaClashes(plans, F2) {
+      const out = /* @__PURE__ */ new Set(), seen = [];
+      const order = plans.filter((x2) => !x2.frozen && x2.P.areas.length).sort((a, b2) => a.n.born - b2.n.born || a.n.id - b2.n.id);
+      for (const { n: n2, P: P3 } of order) {
+        const zs2 = zoneSt.get(n2.id) || {};
+        if (!(F2.now - (zs2.at ?? -1e9) < ZONE_EVERY)) {
+          zs2.at = F2.now;
+          zs2.z = zonesOnScreen(P3, F2);
+          zoneSt.set(n2.id, zs2);
+        }
+        const z2 = zs2.z;
+        if (!z2) continue;
+        let clash = false;
+        for (const o of seen) {
+          const a = z2.bb, b2 = o.bb, M2 = 4;
+          if (a.l > b2.r + M2 || b2.l > a.r + M2 || a.t > b2.b + M2 || b2.t > a.b + M2) continue;
+          if (z2.polys.some((L2) => L2.some((p2) => insideZones(o.polys, p2))) || o.polys.some((L2) => L2.some((p2) => insideZones(z2.polys, p2)))) {
+            clash = true;
+            break;
+          }
+        }
+        if (clash) out.add(n2.id);
+        else seen.push(z2);
+      }
+      if (zoneSt.size > 64) {
+        const live = new Set(plans.map((x2) => x2.n.id));
+        for (const k2 of zoneSt.keys()) if (!live.has(k2)) zoneSt.delete(k2);
+      }
+      return out;
+    }
     function crowdShrunk(st2, e) {
       const L0 = st2.last;
       if (!L0 || !L0.pts.length) return [];
@@ -40483,24 +40550,35 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       const by = (v[k2 + 1] * (1 - fx) + v[k2 + 3] * fx) * (1 - fy) + (v[k22 + 1] * (1 - fx) + v[k22 + 3] * fx) * fy;
       return [x2 + bx, y + by];
     }
-    const SMOOTH_PX = 4;
+    const SMOOTH_PX = 3, SMOOTH_MAX = 24e3;
     function rounded(L2) {
-      for (let pass = 0; pass < 3 && L2.length > 2 && L2.length < 4e3; pass++) {
-        let far = 0;
-        for (let i = 0; i < L2.length; i++) {
-          const p2 = L2[i], q2 = L2[(i + 1) % L2.length];
-          far = Math.max(far, Math.abs(q2[0] - p2[0]) + Math.abs(q2[1] - p2[1]));
-        }
-        if (far <= SMOOTH_PX * 1.4) break;
-        const out = new Array(2 * L2.length);
-        for (let i = 0; i < L2.length; i++) {
-          const p2 = L2[i], q2 = L2[(i + 1) % L2.length];
-          out[2 * i] = [0.75 * p2[0] + 0.25 * q2[0], 0.75 * p2[1] + 0.25 * q2[1]];
-          out[2 * i + 1] = [0.25 * p2[0] + 0.75 * q2[0], 0.25 * p2[1] + 0.75 * q2[1]];
-        }
-        L2 = out;
+      const n2 = L2.length;
+      if (n2 < 4) return L2;
+      let need = 0;
+      for (let i = 0; i < n2; i++) {
+        const p2 = L2[i], q2 = L2[(i + 1) % n2];
+        need += Math.ceil(Math.hypot(q2[0] - p2[0], q2[1] - p2[1]) / SMOOTH_PX);
       }
-      return L2;
+      if (need <= n2) return L2;
+      const k2 = need > SMOOTH_MAX ? need / SMOOTH_MAX : 1, out = [];
+      const tj = (a, b2) => Math.max(1e-6, Math.sqrt(Math.hypot(b2[0] - a[0], b2[1] - a[1])));
+      for (let i = 0; i < n2; i++) {
+        const p0 = L2[(i + n2 - 1) % n2], p1 = L2[i], p2 = L2[(i + 1) % n2], p3 = L2[(i + 2) % n2];
+        out.push(p1);
+        const m = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / (SMOOTH_PX * k2));
+        if (m < 2) continue;
+        const t1 = tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
+        for (let s = 1; s < m; s++) {
+          const t = t1 + (t2 - t1) * s / m, xy = [0, 0];
+          for (let c = 0; c < 2; c++) {
+            const a1 = ((t1 - t) * p0[c] + t * p1[c]) / t1, a2 = ((t2 - t) * p1[c] + (t - t1) * p2[c]) / (t2 - t1), a3 = ((t3 - t) * p2[c] + (t - t2) * p3[c]) / (t3 - t2);
+            const b1 = ((t2 - t) * a1 + t * a2) / t2, b2 = ((t3 - t) * a2 + (t - t1) * a3) / (t3 - t1);
+            xy[c] = ((t2 - t) * b1 + (t - t1) * b2) / (t2 - t1);
+          }
+          out.push(xy);
+        }
+      }
+      return out;
     }
     function blob(loops, tone, t, F2, o = {}) {
       const rk = revKey != null ? revKey * 64 + revIdx++ : null;
@@ -40979,7 +41057,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         }
         return anchorOf(st2, pts, (p2) => shows(p2, 24));
       };
-      const P3 = { tone: INK4, draws: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
+      const P3 = { tone: INK4, draws: [], areas: [], label: null, anchor: null, keys: [], gauge: null, extra: null, pts: [], boxes: [] };
       const idRows = (key2, ids, kind) => ids ? viewRows(key2, ids, (v) => {
         const rows = [];
         for (const id of ids) {
@@ -41124,10 +41202,10 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           const loops = gridLoops(hs, M2.view.temps, M2.view.grid, g22.topt + 0.8 * g22.tol, M2.view.sqOnce);
           hs.morph.on = hs.on;
           const vis = hs.morph.vis;
-          P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, vis }));
+          P3.draws.push(zone(P3, loops, null, (t) => blob(loops, HOT, t, F2, { hatch: true, vis })));
         } else {
           const sh = ride(S2.ride ||= {}, rows, d.kind, clamp9(F2.radius(d.kind) * 2.4, 16, 90) / F2.ppu);
-          if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { hatch: true, at: sh.at, shrink: sh.shrink }));
+          if (sh) P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, HOT, t, F2, { hatch: true, at: sh.at, shrink: sh.shrink })));
           P3.draws.push((t) => census(pts, "square", HOT, t - 0.2, an2, glyphOf(d.kind)));
         }
         const deaths = recent("scalded", d.kind, 10);
@@ -41167,7 +41245,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         P3.tone = CYAN2;
         if (wide) {
           const loops = gridLoops(S2.ice ||= {}, M2.view.ice, M2.view.grid, 0.3, M2.view.sqOnce);
-          P3.draws.push((t) => blob(loops, CYAN2, t, F2, { hatch: true }));
+          P3.draws.push(zone(P3, loops, null, (t) => blob(loops, CYAN2, t, F2, { hatch: true })));
         } else P3.draws.push((t) => census(pts, "ring", CYAN2, t, an2));
         const froze = recent("froze", null, 10);
         pips(froze, HOT, 0.4);
@@ -41300,7 +41378,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           return rows2;
         });
         const sh = ride(S2.ride ||= {}, rows, d.shares[0]?.kind ?? -2, d.b * 1.4, 0.2);
-        if (sh) P3.draws.push((t) => blob(sh.loops, LINE, t, F2, { width: 1.4, fill: ["rgba(150,222,230,1)", 0.05], at: sh.at, shrink: sh.shrink }));
+        if (sh) P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, LINE, t, F2, { width: 1.4, fill: ["rgba(150,222,230,1)", 0.05], at: sh.at, shrink: sh.shrink })));
         const an2 = hang(0, [], -2, d.anchor);
         if (!an2) return null;
         P3.anchor = an2;
@@ -41394,7 +41472,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
       } else if (d.type === "light") {
         const loops = gridLoops(S2.light ||= {}, d.light, d.grid, d.level, M2.view.sqOnce);
         P3.tone = SUN2;
-        P3.draws.push((t) => blob(loops, SUN2, t, F2, { hatch: true, hatchA: 0.5 }));
+        P3.draws.push(zone(P3, loops, null, (t) => blob(loops, SUN2, t, F2, { hatch: true, hatchA: 0.5 })));
         if (!S2.at) {
           let k0 = 0;
           d.light.forEach((x2, k2) => {
@@ -41431,7 +41509,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         });
         const pts = group("s", rows), an2 = hang(0, pts, -2);
         if (!an2) return null;
-        P3.draws.push((t) => blob(loops, INK22, t, F2, { dash: [4, 3], width: 1.2 }));
+        P3.draws.push(zone(P3, loops, null, (t) => blob(loops, INK22, t, F2, { dash: [4, 3], width: 1.2 })));
         P3.draws.push((t) => census(pts, "ring", INK4, t, an2, 3.5));
         P3.anchor = an2;
         P3.pts = pts;
@@ -41456,7 +41534,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         shapes.forEach((sh, i) => {
           if (!sh) return;
           const col = sp(parts[i].kind)?.col || rgba2(INK4, 0.9);
-          P3.draws.push((t) => blob(sh.loops, INK4, t - i * 0.3, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
+          P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, INK4, t - i * 0.3, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink })));
         });
         const L0 = shapes[0].loops[0];
         if (!L0) return null;
@@ -41481,7 +41559,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         }
         const loops = gridLoops(es2, es2.neg, d.grid, -d.level, M2.view.sqIn, true);
         if (!loops.length) return null;
-        P3.draws.push((t) => blob(loops, INK32, t, F2, { dash: [2, 4], width: 1.2 }));
+        P3.draws.push(zone(P3, loops, null, (t) => blob(loops, INK32, t, F2, { dash: [2, 4], width: 1.2 })));
         P3.anchor = onLoops(loops, (ls) => {
           const L2 = biggest(ls);
           return [L2.reduce((a, p2) => a + p2[0], 0) / L2.length, L2.reduce((a, p2) => a + p2[1], 0) / L2.length];
@@ -41493,7 +41571,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const loops = gridLoops(S2.dead ||= {}, d.field, d.grid, d.level, M2.view.sqIn, true);
         if (!loops.length) return null;
         P3.tone = HOT;
-        P3.draws.push((t) => blob(loops, HOT, t, F2, { hatch: true, hatchA: 0.4, dash: [3, 3] }));
+        P3.draws.push(zone(P3, loops, null, (t) => blob(loops, HOT, t, F2, { hatch: true, hatchA: 0.4, dash: [3, 3] })));
         P3.anchor = onLoops(loops, topOf);
         const top = causeList(Object.entries(d.causes).sort((a, b2) => b2[1] - a[1]).slice(0, 3).map(([c, k2]) => tr("notes.cause-count", "{cause} {n}", { cause: causeUp(c), n: k2 })));
         P3.label = { tone: HOT, tag: tr("notes.deaths.tag", "KILLING GROUND"), num: String(d.died), main: tr("notes.deaths.main", "DIED HERE IN 30 S"), data: [top, tr("notes.deaths.share", "{pct} OF ALL THE DEATHS IN VIEW", { pct: pctUp(d.died / d.all) })] };
@@ -41508,7 +41586,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           return rows2;
         });
         const sh = ride(S2.ride ||= {}, rows, d.kinds[0] ?? -2, d.grid[2] * 0.7, 0.2);
-        if (sh) P3.draws.push((t) => blob(sh.loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06], at: sh.at, shrink: sh.shrink }));
+        if (sh) P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, CYAN2, t, F2, { dash: [6, 3], width: 1.4, fill: [rgba2(CYAN2, 1), 0.06], at: sh.at, shrink: sh.shrink })));
         const an2 = hang(0, [], -2, d.anchor);
         if (!an2) return null;
         P3.anchor = an2;
@@ -41525,7 +41603,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         const sh = ride(S2.ride0 ||= {}, idRows("id0", d.ids, d.kind), d.kind, d.grid[2], 0.3);
         if (!sh || !sh.loops[0]) return null;
         const col = sp(d.kind)?.col || rgba2(INK4, 0.9), L0 = sh.loops.reduce((b2, l) => l.length > b2.length ? l : b2, sh.loops[0]);
-        P3.draws.push((t) => blob(sh.loops, INK4, t, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink }));
+        P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, INK4, t, F2, { col, width: 1.6, fill: [col, 0.07], at: sh.at, shrink: sh.shrink })));
         S2.mid ||= [L0.reduce((a, p2) => a + p2[0], 0) / L0.length, L0.reduce((a, p2) => a + p2[1], 0) / L0.length];
         S2.top ||= L0.reduce((b2, p2) => p2[1] < b2[1] ? p2 : b2, L0[0]);
         const o = sh.at(), mid = F2.toScreen([o[0] + S2.mid[0], o[1] + S2.mid[1]]);
@@ -41556,7 +41634,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         });
         const sh = ride(S2.ride ||= {}, rows, d.akind ?? -2, d.grid[2] * 0.7, 0.2);
         P3.tone = HOT;
-        if (sh) P3.draws.push((t) => blob(sh.loops, HOT, t, F2, { dash: [7, 3], width: 1.4, at: sh.at, shrink: sh.shrink }));
+        if (sh) P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, HOT, t, F2, { dash: [7, 3], width: 1.4, at: sh.at, shrink: sh.shrink })));
         const an2 = hang(0, [], d.akind ?? -2, d.anchor);
         if (!an2) return null;
         P3.anchor = an2;
@@ -41582,7 +41660,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!an2) return null;
         const sh = ride(S2.ride ||= {}, rows, -2, clamp9(F2.radius(d.kind) * 3, 18, 100) / F2.ppu);
         P3.tone = SAND;
-        if (sh) P3.draws.push((t) => blob(sh.loops, SAND, t, F2, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at, shrink: sh.shrink }));
+        if (sh) P3.draws.push(zone(P3, sh.loops, sh.at, (t) => blob(sh.loops, SAND, t, F2, { hatch: true, hatchA: 0.45, dash: [4, 3], at: sh.at, shrink: sh.shrink })));
         P3.draws.push((t) => census(pts, "ring", SAND, t, an2, 3.5));
         pips(recent("dried", null, 10), HOT, 0.4);
         P3.anchor = an2;
@@ -41614,7 +41692,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         if (!an2) return null;
         const loops = gridLoops(S2.ice ||= {}, v.ice, v.grid, 0.5, v.sqOnce);
         P3.tone = CYAN2;
-        P3.draws.push((t) => blob(loops, CYAN2, t, F2, { hatch: true }));
+        P3.draws.push(zone(P3, loops, null, (t) => blob(loops, CYAN2, t, F2, { hatch: true })));
         P3.draws.push((t) => census(pts, "ring", CYAN2, t, an2, 3.5));
         pips(recent("froze", null, 10), HOT, 0.4);
         P3.anchor = an2;
@@ -41644,7 +41722,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         }
         const loops = gridLoops(S2.shade ||= {}, S2.shadeF, v.grid, 0.4, v.sqOnce);
         P3.tone = MOSS;
-        P3.draws.push((t) => blob(loops, MOSS, t, F2, { hatch: true, hatchA: 0.6, fill: ["rgba(2,4,3,1)", 0.25] }));
+        P3.draws.push(zone(P3, loops, null, (t) => blob(loops, MOSS, t, F2, { hatch: true, hatchA: 0.6, fill: ["rgba(2,4,3,1)", 0.25] })));
         P3.draws.push((t) => census(pts, "plus", MOSS, t, an2, 3.5));
         P3.anchor = an2;
         P3.pts = pts;
@@ -42070,6 +42148,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
         taken.push({ ...panelArea, hard: true });
       }
       const T3 = performance.now();
+      const clashes = areaClashes(plans, F2);
       for (const { n: n2, P: P3, keep, frozen } of plans) {
         const t = F2.now - n2.born, out = keep * (n2.exitAt != null ? clamp9(1 - (F2.now - n2.exitAt) / (n2.fade || 0.6), 0, 1) : 1);
         for (const [k2, part] of [[0, P3], [1, P3.extra]]) {
@@ -42145,7 +42224,7 @@ ${items.map((s) => `<li>${s}</li>`).join("\n")}
           }
           const near = st2.dir > 0 ? an2[0] <= lx + size.w / 2 : an2[0] >= lx - size.w / 2;
           const ex = near ? lx - st2.dir * 4 : lx + st2.dir * (size.w + 4);
-          const over = taken.filter((r2) => r2.hard && area(box, r2) > 4), blocked = over.length > 0 && !(F2.now - (st2.movedAt ?? -1e9) < 1);
+          const over = taken.filter((r2) => r2.hard && area(box, r2) > 4), blocked = over.length > 0 && !(F2.now - (st2.movedAt ?? -1e9) < 1) || clashes.has(n2.id);
           const staying = st2.seenAt != null && F2.now - st2.seenAt < STEADY.minShow;
           if (st2.vis == null) {
             st2.vis = blocked ? 0 : 1;

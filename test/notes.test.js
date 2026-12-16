@@ -894,6 +894,38 @@ test('an area\'s edge turns smoothly up close, never at a corner between long st
     if (run > 3) worst = Math.max(worst, turn);
     longest = Math.max(longest, Math.hypot(c[0] - b[0], c[1] - b[1]));
   }
-  assert.ok(longest <= 6, `no straight run past a few pixels (${longest.toFixed(1)} px)`);
-  assert.ok(worst < 0.35, `no sharp turn between visible runs (${worst.toFixed(2)} rad)`);
+  assert.ok(longest <= 4, `no straight run past a few pixels (${longest.toFixed(1)} px)`);
+  assert.ok(worst < 0.2, `no sharp turn between visible runs (${worst.toFixed(2)} rad)`);
+});
+
+test('two notes\' areas never overlap: the newer gives way, never shown over the older; apart, both show', async () => {
+  const { createNoteView } = await import('../src/noteview.js');
+  const run = (second) => {
+    const C = fakeCanvas(), view = createNoteView(C.g);
+    const N = notesX();
+    N.ingest(scan([{ id: 1, x: 50, y: 50, kind: Wd }]));
+    N.update(ctx(10));
+    const s = 100 / NOTE_TG;
+    const fieldAt = (cx, cy) => {
+      const f = new Array(NOTE_TG * NOTE_TG).fill(0);
+      for (let j = 0; j < NOTE_TG; j++) for (let i = 0; i < NOTE_TG; i++) f[j * NOTE_TG + i] = Math.max(0, 10 * (1 - Math.hypot((i + 0.5) * s - cx, (j + 0.5) * s - cy) / 14));
+      return f;
+    };
+    const deaths = (id, born, cx, cy) => ({ id, type: 'deaths', born, readAt: null, exitAt: null, track: [], pins: [],
+      data: { type: 'deaths', field: fieldAt(cx, cy), level: 4, grid: [0, 0, s], died: 41, all: 60, causes: { kill: 22, scalded: 12, starved: 7 } } });
+    // (a light note's brightest water, the newer: over the killing ground, or well apart from it)
+    const a = deaths(1, 0, 30, 30), b = deaths(2, 2, ...second);
+    for (let f = 0; f < 120; f++) {
+      const now = 3 + f / 30;
+      view.draw({ now, dt: 1 / 30, ppu: 8, world: [100, 100], notes: [a, b], model: N, species: () => null,
+        project: (p) => [p.x * 8, p.y * 8], radius: () => 5, open: { l: 0, t: 0, r: 800, b: 800 }, avoid: [], phone: false, roster: false, cap: 64 });
+    }
+    return { a, b };
+  };
+  const over = run([38, 36]);
+  assert.equal(over.a.hiddenAt ?? null, null, 'the older shows');
+  assert.ok(over.b.hiddenAt != null, 'the newer, over it, gives way (its note ends)');
+  const apart = run([75, 75]);
+  assert.equal(apart.a.hiddenAt ?? null, null);
+  assert.equal(apart.b.hiddenAt ?? null, null, 'apart, both show');
 });
