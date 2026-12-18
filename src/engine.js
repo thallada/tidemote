@@ -1255,7 +1255,9 @@ class Engine {
       { binding: 8, resource: { buffer: b.flagArgs } }] });
     const flagBG = (view) => d.createBindGroup({ layout: this.main.flagellum.getBindGroupLayout(0), entries: [
       { binding: 9, resource: { buffer: view } }, { binding: 10, resource: { buffer: b.flagella } },
-      { binding: 11, resource: { buffer: b.flagList } }] });
+      { binding: 11, resource: { buffer: b.flagList } }, { binding: 1, resource: { buffer: b.parts } },
+      { binding: 2, resource: { buffer: b.genomes } }, { binding: 3, resource: { buffer: b.intent } },
+      { binding: 12, resource: { buffer: b.focus } }, { binding: 13, resource: { buffer: b.thermal } }] });
     this.eventSyncBG = d.createBindGroup({ layout: this.cpEventSync.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: b.eventU } }, { binding: 1, resource: { buffer: b.ledger } },
       { binding: 2, resource: { buffer: b.genomes } }, { binding: 3, resource: { buffer: b.sway } },

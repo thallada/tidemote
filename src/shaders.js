@@ -905,6 +905,34 @@ const shownThermal = (g, t) => `thermalState(${g}, ${t}, ${f(DEFAULT_K.specBonus
 // intent, whose z and w are the bonds its last step kept, as lifeMain's keep1 and keep2).
 const shownWarmth = (water, g, it) => `(${water} + ${f(DEFAULT_K.selfWarm)} * thermoOf(${g}) * (1.0 + 0.5 * (select(0.0, 1.0, ${it}.z != NONE) + select(0.0, 1.0, ${it}.w != NONE && ${it}.w != ${it}.z))))`;
 
+// Whether the highlight (the page's focus: kinds, roles, a state) passes a particle, for every pass that dims what it
+// passes by (DRAW_WGSL, FLAGELLA_WGSL's ribbons): it reads view (focusOn, roleMask, stateMode), focus, genomes, intent
+// and waterTempAt (shownWater).
+const focusWGSL = /* wgsl */ `
+fn kindOn(k: u32) -> bool { return ((focus[k >> 5u] >> (k & 31u)) & 1u) == 1u; }
+// (index: the particle's, for the bonds it keeps)
+fn focusPass(p: Particle, index: u32) -> bool {
+  if (view.focusOn == 0u) { return true; }
+  let k = p.kind;
+  if (!kindOn(k)) { return false; }
+  if (k < FIRST_LIFE) { return true; }
+  if (((view.roleMask >> roleOf(p.info)) & 1u) == 0u) { return false; }
+  if (view.stateMode == 0u) { return true; }
+  let g = genomes[k];
+  let e = p.energy / g.reproE;
+  if (view.stateMode == 1u) { return e < 0.35; }
+  if (view.stateMode == 2u) { return e > 0.85; }
+  if (view.stateMode >= 4u) {
+    // heat-stressed (4) or torpid (5), at its own warmth (the water's where the cell is, and a heat-maker's own)
+    let it = intent[index];
+    let warmth = ${shownWarmth('waterTempAt(p.pos)', 'g', 'it')};
+    let th = ${shownThermal('g', 'warmth')};
+    return select(th.x > 0.3, th.torpid, view.stateMode == 5u);
+  }
+  return p.age > 0.8 * g.lifespan;
+}
+`;
+
 // One living cell's senses, forces and energy budget for this frame, shared by lifeMain and mindMain.
 // w (mindMain only) adds statements that record each term; without it the text is lifeMain's alone.
 // A living cell's step (docs/performance.md, The step in two kernels), in the parts a kernel takes: 'sense'
@@ -6161,8 +6189,7 @@ fn calcAt(ii: u32) -> u32 {
 }
 fn livingAt(ii: u32) -> u32 { if (view.culled == 1u) { return cullIndex(ii); } return livingList[ii]; }
 
-fn kindOn(k: u32) -> bool { return ((focus[k >> 5u] >> (k & 31u)) & 1u) == 1u; }
-fn isMember(id: u32) -> bool {
+${focusWGSL}fn isMember(id: u32) -> bool {
   var lo = 0u;
   var hi = view.memberN;
   for (var it = 0u; it < 20u; it++) {
@@ -6176,27 +6203,6 @@ fn isMember(id: u32) -> bool {
 }
 // matter (stone, silt, husks) passes the focus by its kind alone
 fn focusMatter(p: Particle) -> bool { return view.focusOn == 0u || kindOn(p.kind); }
-// (index: the particle's, for the bonds it keeps)
-fn focusPass(p: Particle, index: u32) -> bool {
-  if (view.focusOn == 0u) { return true; }
-  let k = p.kind;
-  if (!kindOn(k)) { return false; }
-  if (k < FIRST_LIFE) { return true; }
-  if (((view.roleMask >> roleOf(p.info)) & 1u) == 0u) { return false; }
-  if (view.stateMode == 0u) { return true; }
-  let g = genomes[k];
-  let e = p.energy / g.reproE;
-  if (view.stateMode == 1u) { return e < 0.35; }
-  if (view.stateMode == 2u) { return e > 0.85; }
-  if (view.stateMode >= 4u) {
-    // heat-stressed (4) or torpid (5), at its own warmth (the water's where the cell is, and a heat-maker's own)
-    let it = intent[index];
-    let warmth = ${shownWarmth('waterTempAt(p.pos)', 'g', 'it')};
-    let th = ${shownThermal('g', 'warmth')};
-    return select(th.x > 0.3, th.torpid, view.stateMode == 5u);
-  }
-  return p.age > 0.8 * g.lifespan;
-}
 
 fn wrapd(d: vec2f) -> vec2f { return d - view.world * round(d / view.world); }
 fn toClip(px: vec2f) -> vec4f { return vec4f(px.x / (view.res.x * 0.5), -px.y / (view.res.y * 0.5), 0.0, 1.0); }
@@ -15821,17 +15827,19 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     // Emit 1 or 2 flagellum ribbons for rendering (twin flagella on ~28% of active flagellate species)
     let twin = (spHash % 7u) < 2u && effSwim > 0.48;
     let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - smoothstep(0.7, 0.95, sleep));
-    let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), 0u);
+    // (w: the cell's index, for the highlight's test as it is drawn, and in its top two bits the side: 0 a lone
+    // flagellum, 1 a twin's left, 2 its right)
+    let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), i);
     if (twin) {
       let at = atomicAdd(&flagArgs[1], 2u);
       if (at + 1u < ${FLAG_MAX_DRAW}u) {
-        flagList[at] = vec4u(baseRec.xyz, pack2x16float(vec2f(-1.0, effort)));
-        flagList[at + 1u] = vec4u(baseRec.xyz, pack2x16float(vec2f(1.0, effort)));
+        flagList[at] = vec4u(baseRec.xyz, i | (1u << 30u));
+        flagList[at + 1u] = vec4u(baseRec.xyz, i | (2u << 30u));
       }
     } else {
       let at = atomicAdd(&flagArgs[1], 1u);
       if (at < ${FLAG_MAX_DRAW}u) {
-        flagList[at] = vec4u(baseRec.xyz, pack2x16float(vec2f(0.0, effort)));
+        flagList[at] = baseRec;
       }
     }
   }
@@ -15841,6 +15849,10 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 @group(0) @binding(9) var<uniform> view: FlagView;
 @group(0) @binding(10) var<storage, read> flagellaR: array<Flagellum>;
 @group(0) @binding(11) var<storage, read> flagListR: array<vec4u>;
+// what the highlight passes (DRAW_WGSL's focus), so a dimmed cell's flagellum dims with it
+@group(0) @binding(12) var<storage, read> focus: array<u32>;
+@group(0) @binding(13) var<storage, read> heatField: array<f32>;
+${shownWater('view.world')}${focusWGSL}
 
 struct FlagVO {
   @builtin(position) pos: vec4f,
@@ -15878,9 +15890,9 @@ fn catmullT(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f, t: f32) -> vec2f {
   let rootPx = dWrap * view.ppu;
   if (any(abs(rootPx) > view.res * 0.5 + vec2f(px * 3.8))) { return o; }
 
-  let se = unpack2x16float(rec.w);
-  let sideSign = se.x;
-  let effort = se.y;
+  let side = rec.w >> 30u;
+  let sideSign = select(select(1.0, -1.0, side == 1u), 0.0, side == 0u);
+  let effort = fl.effort;
   var pts: array<vec2f, 6>;
   pts[0] = vec2f(0.0);
   pts[1] = unpack2x16float(fl.n1);
@@ -15924,6 +15936,12 @@ fn catmullT(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f, t: f32) -> vec2f {
   let rawC = unpack4x8unorm(rec.y).rgb * view.pointGain;
   let lum = dot(rawC, vec3f(0.2126, 0.7152, 0.0722));
   o.col = mix(rawC, vec3f(max(lum, 0.14)) * vec3f(0.89, 1.0, 1.26), 0.68) * vis;
+  // dimmed as its cell is where the highlight passes it by (spriteOfWith); a cell moved since the list was made
+  // (its index no longer holding it) keeps its flagellum as it was
+  let ci = rec.w & 0x3fffffffu;
+  if (view.focusOn != 0u && ci < arrayLength(&parts) && parts[ci].id == fl.id && !focusPass(parts[ci], ci)) {
+    o.col = mix(vec3f(dot(o.col, vec3f(0.3, 0.5, 0.2))), o.col, 0.1) * view.mute;
+  }
   // Oblique darkfield condenser grazing highlight along the filament normal
   let TO_LIGHT = vec2f(-0.6, -0.8);
   let graze = abs(dot(normW, TO_LIGHT));

@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+b992a5859f9a", environment: "production", line: 2188, debugId: "d0192921-3337-4452-896f-eda236d281cf" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+8f783ddff756", environment: "production", line: 2188, debugId: "a46b24aa-95c8-4668-99ab-258c7d1f52bd" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -3386,6 +3386,33 @@ fn iceShownAt(p: vec2f) -> f32 { return blockAt(${ICE_SHOWN}u, p); }
   );
   var shownThermal = (g2, t) => `thermalState(${g2}, ${t}, ${f(DEFAULT_K.specBonus)}, ${f(DEFAULT_K.torporAt)}, ${f(DEFAULT_K.thermalFlat)}, ${f(DEFAULT_K.thermalWarm)})`;
   var shownWarmth = (water, g2, it2) => `(${water} + ${f(DEFAULT_K.selfWarm)} * thermoOf(${g2}) * (1.0 + 0.5 * (select(0.0, 1.0, ${it2}.z != NONE) + select(0.0, 1.0, ${it2}.w != NONE && ${it2}.w != ${it2}.z))))`;
+  var focusWGSL = (
+    /* wgsl */
+    `
+fn kindOn(k: u32) -> bool { return ((focus[k >> 5u] >> (k & 31u)) & 1u) == 1u; }
+// (index: the particle's, for the bonds it keeps)
+fn focusPass(p: Particle, index: u32) -> bool {
+  if (view.focusOn == 0u) { return true; }
+  let k = p.kind;
+  if (!kindOn(k)) { return false; }
+  if (k < FIRST_LIFE) { return true; }
+  if (((view.roleMask >> roleOf(p.info)) & 1u) == 0u) { return false; }
+  if (view.stateMode == 0u) { return true; }
+  let g = genomes[k];
+  let e = p.energy / g.reproE;
+  if (view.stateMode == 1u) { return e < 0.35; }
+  if (view.stateMode == 2u) { return e > 0.85; }
+  if (view.stateMode >= 4u) {
+    // heat-stressed (4) or torpid (5), at its own warmth (the water's where the cell is, and a heat-maker's own)
+    let it = intent[index];
+    let warmth = ${shownWarmth("waterTempAt(p.pos)", "g", "it")};
+    let th = ${shownThermal("g", "warmth")};
+    return select(th.x > 0.3, th.torpid, view.stateMode == 5u);
+  }
+  return p.age > 0.8 * g.lifespan;
+}
+`
+  );
   var SENSE = {
     force: "sGet2(so)",
     stoneF: "sGet2(so + 2u)",
@@ -8606,8 +8633,7 @@ fn calcAt(ii: u32) -> u32 {
 }
 fn livingAt(ii: u32) -> u32 { if (view.culled == 1u) { return cullIndex(ii); } return livingList[ii]; }
 
-fn kindOn(k: u32) -> bool { return ((focus[k >> 5u] >> (k & 31u)) & 1u) == 1u; }
-fn isMember(id: u32) -> bool {
+${focusWGSL}fn isMember(id: u32) -> bool {
   var lo = 0u;
   var hi = view.memberN;
   for (var it = 0u; it < 20u; it++) {
@@ -8621,27 +8647,6 @@ fn isMember(id: u32) -> bool {
 }
 // matter (stone, silt, husks) passes the focus by its kind alone
 fn focusMatter(p: Particle) -> bool { return view.focusOn == 0u || kindOn(p.kind); }
-// (index: the particle's, for the bonds it keeps)
-fn focusPass(p: Particle, index: u32) -> bool {
-  if (view.focusOn == 0u) { return true; }
-  let k = p.kind;
-  if (!kindOn(k)) { return false; }
-  if (k < FIRST_LIFE) { return true; }
-  if (((view.roleMask >> roleOf(p.info)) & 1u) == 0u) { return false; }
-  if (view.stateMode == 0u) { return true; }
-  let g = genomes[k];
-  let e = p.energy / g.reproE;
-  if (view.stateMode == 1u) { return e < 0.35; }
-  if (view.stateMode == 2u) { return e > 0.85; }
-  if (view.stateMode >= 4u) {
-    // heat-stressed (4) or torpid (5), at its own warmth (the water's where the cell is, and a heat-maker's own)
-    let it = intent[index];
-    let warmth = ${shownWarmth("waterTempAt(p.pos)", "g", "it")};
-    let th = ${shownThermal("g", "warmth")};
-    return select(th.x > 0.3, th.torpid, view.stateMode == 5u);
-  }
-  return p.age > 0.8 * g.lifespan;
-}
 
 fn wrapd(d: vec2f) -> vec2f { return d - view.world * round(d / view.world); }
 fn toClip(px: vec2f) -> vec4f { return vec4f(px.x / (view.res.x * 0.5), -px.y / (view.res.y * 0.5), 0.0, 1.0); }
@@ -18246,17 +18251,19 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     // Emit 1 or 2 flagellum ribbons for rendering (twin flagella on ~28% of active flagellate species)
     let twin = (spHash % 7u) < 2u && effSwim > 0.48;
     let visGain = smoothstep(0.22, 0.65, effSwim) * smoothstep(0.35, 0.55, g.advect) * (1.0 - smoothstep(0.7, 0.95, sleep));
-    let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), 0u);
+    // (w: the cell's index, for the highlight's test as it is drawn, and in its top two bits the side: 0 a lone
+    // flagellum, 1 a twin's left, 2 its right)
+    let baseRec = vec4u(slot, p.col, pack2x16float(vec2f(radius, visGain)), i);
     if (twin) {
       let at = atomicAdd(&flagArgs[1], 2u);
       if (at + 1u < ${FLAG_MAX_DRAW}u) {
-        flagList[at] = vec4u(baseRec.xyz, pack2x16float(vec2f(-1.0, effort)));
-        flagList[at + 1u] = vec4u(baseRec.xyz, pack2x16float(vec2f(1.0, effort)));
+        flagList[at] = vec4u(baseRec.xyz, i | (1u << 30u));
+        flagList[at + 1u] = vec4u(baseRec.xyz, i | (2u << 30u));
       }
     } else {
       let at = atomicAdd(&flagArgs[1], 1u);
       if (at < ${FLAG_MAX_DRAW}u) {
-        flagList[at] = vec4u(baseRec.xyz, pack2x16float(vec2f(0.0, effort)));
+        flagList[at] = baseRec;
       }
     }
   }
@@ -18266,6 +18273,10 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 @group(0) @binding(9) var<uniform> view: FlagView;
 @group(0) @binding(10) var<storage, read> flagellaR: array<Flagellum>;
 @group(0) @binding(11) var<storage, read> flagListR: array<vec4u>;
+// what the highlight passes (DRAW_WGSL's focus), so a dimmed cell's flagellum dims with it
+@group(0) @binding(12) var<storage, read> focus: array<u32>;
+@group(0) @binding(13) var<storage, read> heatField: array<f32>;
+${shownWater("view.world")}${focusWGSL}
 
 struct FlagVO {
   @builtin(position) pos: vec4f,
@@ -18303,9 +18314,9 @@ fn catmullT(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f, t: f32) -> vec2f {
   let rootPx = dWrap * view.ppu;
   if (any(abs(rootPx) > view.res * 0.5 + vec2f(px * 3.8))) { return o; }
 
-  let se = unpack2x16float(rec.w);
-  let sideSign = se.x;
-  let effort = se.y;
+  let side = rec.w >> 30u;
+  let sideSign = select(select(1.0, -1.0, side == 1u), 0.0, side == 0u);
+  let effort = fl.effort;
   var pts: array<vec2f, 6>;
   pts[0] = vec2f(0.0);
   pts[1] = unpack2x16float(fl.n1);
@@ -18349,6 +18360,12 @@ fn catmullT(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f, t: f32) -> vec2f {
   let rawC = unpack4x8unorm(rec.y).rgb * view.pointGain;
   let lum = dot(rawC, vec3f(0.2126, 0.7152, 0.0722));
   o.col = mix(rawC, vec3f(max(lum, 0.14)) * vec3f(0.89, 1.0, 1.26), 0.68) * vis;
+  // dimmed as its cell is where the highlight passes it by (spriteOfWith); a cell moved since the list was made
+  // (its index no longer holding it) keeps its flagellum as it was
+  let ci = rec.w & 0x3fffffffu;
+  if (view.focusOn != 0u && ci < arrayLength(&parts) && parts[ci].id == fl.id && !focusPass(parts[ci], ci)) {
+    o.col = mix(vec3f(dot(o.col, vec3f(0.3, 0.5, 0.2))), o.col, 0.1) * view.mute;
+  }
   // Oblique darkfield condenser grazing highlight along the filament normal
   let TO_LIGHT = vec2f(-0.6, -0.8);
   let graze = abs(dot(normW, TO_LIGHT));
@@ -25219,7 +25236,12 @@ ${m}`;
       const flagBG = (view) => d.createBindGroup({ layout: this.main.flagellum.getBindGroupLayout(0), entries: [
         { binding: 9, resource: { buffer: view } },
         { binding: 10, resource: { buffer: b2.flagella } },
-        { binding: 11, resource: { buffer: b2.flagList } }
+        { binding: 11, resource: { buffer: b2.flagList } },
+        { binding: 1, resource: { buffer: b2.parts } },
+        { binding: 2, resource: { buffer: b2.genomes } },
+        { binding: 3, resource: { buffer: b2.intent } },
+        { binding: 12, resource: { buffer: b2.focus } },
+        { binding: 13, resource: { buffer: b2.thermal } }
       ] });
       this.eventSyncBG = d.createBindGroup({ layout: this.cpEventSync.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: b2.eventU } },
@@ -25295,13 +25317,18 @@ ${m}`;
       const verr = await d.popErrorScope();
       const oerr = await d.popErrorScope();
       if (verr || oerr) {
-        if (verr) console.warn(`allocate: ${verr.message}`);
+        const err = oerr || verr;
+        this.allocError = { kind: oerr ? "out-of-memory" : "validation", message: err.message, n: n2 };
+        console.warn(`allocate ${n2}: ${this.allocError.kind}: ${err.message}`);
         for (const k2 of names) {
           b2[k2]?.destroy();
           b2[k2] = null;
         }
+        this._cpRes = null;
+        this._mk = null;
         return false;
       }
+      this.allocError = null;
       this.capacity = n2;
       this._splatBGs();
       return true;
@@ -51824,10 +51851,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "fd50b5151a0288b3") return;
+      if (localStorage.getItem(key) === "dff177989fc67417") return;
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "fd50b5151a0288b3");
+          localStorage.setItem(key, "dff177989fc67417");
         } catch {
         }
       }).catch(() => {
@@ -52664,7 +52691,9 @@ ${stack2}`, contentType: "text/plain" }] : [];
         if (await eng.allocate(n2)) return n2;
         n2 = Math.floor(n2 * 0.75 / 4096) * 4096;
       }
-      throw new Error(tr("err.alloc", "Could not allocate particle memory on this GPU."));
+      const e = new Error(tr("err.alloc", "Could not allocate particle memory on this GPU."));
+      e.gpu = eng.allocError;
+      throw e;
     }
     const calText = $3("calib");
     const calBar = document.querySelector(".intro-rule i");
@@ -52833,7 +52862,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       try {
         await calibrate();
       } catch (e) {
-        fail(tr("err.start", "Could not start the simulation"), String(e.message || e), [RELOAD], { id: "err.start", error: e, extra: { particles: n2 } });
+        fail(tr("err.start", "Could not start the simulation"), String(e.message || e), [RELOAD], { id: "err.start", error: e, extra: { particles: n2, gpu: e?.gpu } });
         return;
       }
       state.phase = "running";
@@ -57624,6 +57653,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
           console.error("[tidemote] the menu:", e);
           err = String(e.message || e);
           startAfter = false;
+          if (e?.gpu) reportFailure("err.alloc", err, e, { gpu: e.gpu, particles: P3.particles });
         }
         busy = "";
         render();
@@ -59884,7 +59914,7 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
       $3("intro-slow").hidden = true;
       $3("intro").classList.add("ready");
       menu.ready();
-    }).catch((e) => fail(tr("err.start", "Could not start the simulation"), String(e.message || e), [RELOAD], { id: "err.start", error: e }));
+    }).catch((e) => fail(tr("err.start", "Could not start the simulation"), String(e.message || e), [RELOAD], { id: "err.start", error: e, extra: { gpu: e?.gpu } }));
   }
   var linkedPng = null;
   async function strangerPng(bytes, portrait = null) {
