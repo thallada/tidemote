@@ -99,11 +99,20 @@ export async function runHeadless(device, config, { print, width = 640, height =
         bonds[bondKindLike(g, g, 0, 0, eng.K)] += p; bondN += p;
       }
       for (let k = 0; k < 8; k++) bonds[k] = bondN ? +(bonds[k] / bondN).toFixed(4) : 0;
+      // scratch (tissue thread): living drawn as tissue (wall) and tight-ish (adhesion > 0.7, no tree): share of all living, and species of 5+
+      const tis = { wall: 0, wallSp: 0, wallProd: 0, tight: 0, tightSp: 0, all: 0 };
+      for (const { pop: p, genome: g } of species) {
+        tis.all += p;
+        const a = g.adhesion || 0; if (a <= eng.K.adhMin) continue;
+        if (bondKindLike(g, g, 0, 0, eng.K) === 0) { tis.wall += p; if (p >= 5) tis.wallSp++; if (g.photo > 0.55) tis.wallProd += p; }
+        if (a > 0.7 && !((g.grow?.[0] ?? 0) >= 0.5)) { tis.tight += p; if (p >= 5) tis.tightSp++; }
+      }
+      for (const k of ['wall', 'wallProd', 'tight']) tis[k] = tis.all ? +(tis[k] / tis.all).toFixed(4) : 0;
       latest = { t, silt: pop[0], glint: pop[1], husk: pop[2], stone: pop[3], framboid: pop[4], ...community,
         ambient: eng.ambient, season: eng.season,
         // the pool (docs/catastrophes.md): its water level (the dry share of the floor is 1 - level), rain, the event's phase
         pond: { level: eng.level, rain: eng.rain, sky: eng.sky, frost: eng.frost, phase: climate.phase ?? null },
-        era: climate.name, photoTaxis, jelly, bonds,
+        era: climate.name, photoTaxis, jelly, bonds, tis,
         thermal: { tbg: eng.tbg, temp: eng.temp, excursion: eng.excursion, toptMean, toptSD: n ? Math.sqrt(Math.max(0, sq / n - toptMean ** 2)) : null, makerShare: n ? makers / n : 0, tolMean: n ? tol / n : null } };
       if (t - lastSample >= config.sample - 1e-6 || c.frameNo === frames) record(c);
       if (t - lastPrint >= config.print - 1e-6) {
