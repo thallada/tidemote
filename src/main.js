@@ -2915,7 +2915,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     load: loadCard,
     remove: removeCard,
     // this world's species the card is of: its own here, or (carried from elsewhere) the one set down from it
-    inspectable: (x) => (typeof x === 'object' ? cardSerial(x) : life.reg.has(x) ? x : null),
+    inspectable: (x) => (x == null ? null : typeof x === 'object' ? cardSerial(x) : life.reg.has(x) ? x : null),
     inspect: openSpecies,
     play: (g, tag, serial) => {
       if (serial != null) { playSong(serial); return; }
