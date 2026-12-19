@@ -418,8 +418,10 @@ export function createCards(api) {
     tune(card.genome);
     takeFocus();
   }
-  // the buttons for what is showing: saved or not, loading the pipette, its species here to inspect
+  // the buttons for what is showing: saved or not, loading the pipette, its species here to inspect (none once the
+  // dialog has closed: a saved card's Remove closes it before the cabinet answers, and Esc can close it mid-Save)
   function acts() {
+    if (root.hidden) return;
     const card = saved || (cur != null && api.saved(cur));
     const sv = $('card-save');
     sv.hidden = !!saved;

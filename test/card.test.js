@@ -40,3 +40,38 @@ test('a card says how a species lives, where it came from and what the chronicle
   assert.deepEqual(gone.stats[2], ['EXTINCT AT', '10:00']);
   assert.match(gone.origin, /sparked from silt/);
 });
+
+// The dialog with a stand-in page: each element a plain object that keeps its listeners.
+function dialogPage() {
+  const els = new Map(), listeners = new Map();
+  const el = (id) => {
+    if (!els.has(id)) els.set(id, {
+      id, hidden: id === 'card', dataset: {}, textContent: '', innerHTML: '', value: '', placeholder: '',
+      addEventListener: (type, fn) => listeners.set(`${id}:${type}`, fn),
+      contains: () => false, focus() { globalThis.document.activeElement = this; }, closest: () => null,
+    });
+    return els.get(id);
+  };
+  globalThis.document = { getElementById: el, activeElement: null, body: el('body') };
+  return { el, click: (id) => listeners.get(`${id}:click`)() };
+}
+
+test("removing a card from another world closes its dialog without touching what it showed", async (t) => {
+  const was = globalThis.document;
+  t.after(() => { globalThis.document = was; });
+  const { createCards } = await import('../src/card.js');
+  const page = dialogPage(), removed = [];
+  const asked = [];
+  const cards = createCards({
+    life: () => ({ reg: new Map() }), world: () => 'here',
+    saved: () => null, remove: async (card) => { removed.push(card.id); },
+    inspectable: (x) => { asked.push(x); if (x == null) throw new TypeError('inspectable(null)'); return null; },
+  });
+  const genome = sp(7, 'grazer').genome;
+  cards.openSaved({ id: 'c1', name: 'Thax grazer', world: 'there', home: 0, genome, png: new Uint8Array(8) });
+  assert.equal(page.el('card').hidden, false);
+  await page.click('card-remove'); // a saved card's Remove: closed at once, then out of the cabinet
+  assert.deepEqual(removed, ['c1']);
+  assert.equal(page.el('card').hidden, true);
+  assert.ok(!asked.includes(null), 'nothing asked about a card once the dialog closed');
+});
