@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+0d5acd4c5af0", environment: "production", line: 2188, debugId: "d44fd007-1793-470a-9953-dacb97eea3f1" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+f779f8e6d12a", environment: "production", line: 2188, debugId: "f2e0202a-3d6f-4868-a79c-0e4b243a24ec" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -24193,7 +24193,8 @@ ${m}`;
   }
   var compileWidth = (cores = globalThis.navigator?.hardwareConcurrency || 4) => cores >= 12 ? Math.min(10, cores >> 1) : Math.max(2, Math.floor(cores / 3));
   var COARSE_PIPES = ["senseMainCoarse", "lifeMainCoarse", "bodyTick", "bodyArgs"];
-  var LATE = /* @__PURE__ */ new Set([...COARSE_PIPES, "mindMain", "mindMainCoarse", "rangeMain"]);
+  var LATE = ["senseMain", "lifeMain", "mindMainCoarse", "rangeMain"];
+  var LAZY = /* @__PURE__ */ new Set(["mind", "tube", "studio", "lean cells"]);
   var LEAN_PIPES = ["lifeMainLean", "lifeMainCoarseLean"];
   var LEAN_IDLE = { IDLE_HAND: 1, IDLE_DRY: 1, IDLE_RAIN: 1, IDLE_DUCK: 1 };
   var COMPILE_COST = {
@@ -24636,18 +24637,16 @@ ${m}`;
         const coarse2 = /Coarse/.test(name), lean = name.endsWith("Lean");
         const constants = { ...coarse2 ? { COARSE: 1 } : name === "bodyTick" ? { SUBSTEP: 1 } : {}, ...lean ? LEAN_IDLE : {} };
         const desc = { layout: "auto", compute: { module: this.simModule, entryPoint: name.replace(/Coarse|Lean/g, ""), ...Object.keys(constants).length ? { constants } : {} }, label: name };
-        const fine = name === "senseMain" || name === "lifeMain", wait = serial ? fine || /^mind/.test(name) : LATE.has(name);
-        if (late && (lean || wait)) {
+        if (late && (lean || LATE.includes(name) || name === "mindMain")) {
           const c = this.cp[name] = { pipe: null, bg: null };
-          const job = { desc, compute: true, need: COARSE_PIPES.includes(name), tag: /^mind/.test(name) ? "mind" : null, set: (p2) => {
+          const job = { desc, compute: true, need: false, tag: name === "mindMainCoarse" ? "mind" : null, set: (p2) => {
             c.pipe = p2;
             if (this._cpRes) this._cpBind(name);
           } };
-          (lean ? lateLean : lateFull).push(job);
+          if (name !== "mindMain") (lean ? lateLean : lateFull).push(job);
         } else this.cp[name] = { pipe: cPipe(desc), bg: null };
       }
-      const order = [...LATE];
-      lateFull.sort((a, b3) => order.indexOf(a.desc.label) - order.indexOf(b3.desc.label));
+      lateFull.sort((a, b3) => LATE.indexOf(a.desc.label) - LATE.indexOf(b3.desc.label));
       this._later.push(...lateFull, ...this._leanKernels === false ? [] : lateLean);
       this.cpPick = { pipe: cp(this.pickModule, "pickMain"), bg: null };
       this.cpTrackNear = cp(this.pickModule, "trackNear");
@@ -24832,7 +24831,7 @@ ${m}`;
         // cells without their insides, where those are left out (fx.interiors)
         pointLean: defer(rpLiveDesc(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true, { INTERIOR: 0 }), false, (p2) => {
           this.main.pointLean = p2;
-        }),
+        }, false, false, "lean cells"),
         // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
         recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, BITE_FX: 1, ARCH_MODE: 3 }, "fsPointRec+big"), false, (p2) => {
           this.main.recBig = p2;
@@ -24878,7 +24877,7 @@ ${m}`;
         // a jelly envelope's rim, over the tiles of the view its field reaches (vsJellyTile, fsJellyRim, _jellyField)
         jelly: defer(rpLiveDesc(this.drawModule, "vsJellyTile", "fsJellyRim", "triangle-strip", trail, true), false, (p2) => {
           this.main.jelly = p2;
-        }, true),
+        }, serial),
         // physics-based darkfield flagella ribbons (FLAGELLA_WGSL)
         flagellum: rpLive(this.flagModule, "vsFlagellum", "fsFlagellum", "triangle-strip", trail, true),
         // procedural biological interaction & death darkfield FX (EVENT_WGSL)
@@ -24896,10 +24895,10 @@ ${m}`;
       };
       this.pJellyField = defer(fieldDesc(false), false, (p2) => {
         this.pJellyField = p2;
-      }, true);
+      }, serial);
       this.pJellyFluid = defer(fieldDesc(true), false, (p2) => {
         this.pJellyFluid = p2;
-      }, true);
+      }, serial);
       this.jelly = [null, null, null];
       this._jellyStamp = 0;
       this.pStudio = defer({ ...rpLiveDesc(this.drawModule, "vsStudio", "fsPoint", "triangle-strip", additive, false, { SHAPE_ATLAS: 0 }), label: "fsPoint" }, false, (p2) => {
@@ -25082,16 +25081,41 @@ ${m}`;
     }
     /** Something the viewer reaches for needs the pipelines tagged so (defer): compiled next, though the rest is held. */
     want(...tags) {
-      for (const t of tags) this._wants.add(t);
+      for (const t of tags) {
+        if (!this._wants || this._wants.has(t)) continue;
+        this._wants.add(t);
+        for (const j2 of this._lazy) if (j2.tag === t) this._land(j2);
+      }
+    }
+    _make(j2, desc) {
+      return j2.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc);
+    }
+    // A pipeline of the second wave, compiled and put in its place
+    async _land(j2) {
+      try {
+        let fmt3, p2;
+        do {
+          fmt3 = this.format;
+          const desc = cutDesc(j2.descOf ? j2.descOf(fmt3) : j2.desc);
+          p2 = await this._make(j2, desc);
+        } while (j2.descOf && fmt3 !== this.format);
+        if (this._aborted()) return;
+        j2.set(p2);
+        this._rebindLate();
+      } catch (e) {
+        if (!this._aborted()) console.error("[tidemote] pipeline", (j2.desc ?? j2.descOf(this.format)).label, e?.message || e);
+      }
     }
     // The page's compiling, in one pool from the first pipeline to the last: the first wave (first, which pipelinesReady
     // waits for), what a world's first moments need, then the rest (_later: late), each in place as it lands, its bind
     // groups made then. One pool, so no core idles while the first wave's longest pipelines finish (on an RTX 4070 Ti's
     // 24 threads the second wave used to begin 14 s in, 2 at a time: docs/performance.md, Starting up).
     _compile(first, aborted) {
-      const d = this.device, by = (a, b2) => (b2.w ?? 0) - (a.w ?? 0);
+      const by = (a, b2) => (b2.w ?? 0) - (a.w ?? 0);
+      this._aborted = aborted;
       const cost = (j2) => COMPILE_COST[(j2.desc ?? j2.descOf(this.format)).label] ?? 1.5;
-      const need = this._later.filter((j2) => j2.need), rest = this._later.filter((j2) => !j2.need);
+      const need = this._later.filter((j2) => j2.need), rest = this._later.filter((j2) => !j2.need && !LAZY.has(j2.tag));
+      this._lazy = this._later.filter((j2) => LAZY.has(j2.tag));
       this._later = [];
       this._wants = /* @__PURE__ */ new Set();
       this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
@@ -25121,28 +25145,16 @@ ${m}`;
         }
         return null;
       };
-      const make = (desc, compute) => compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc));
       this._lateDone = runCompilePool(next, () => this.lateWidth, async (j2) => {
         if (j2.first) {
           try {
-            j2.set(await make(j2.desc, j2.compute));
+            j2.set(await this._make(j2, cutDesc(j2.desc)));
           } catch (e) {
             j2.fail(e);
           }
           return;
         }
-        try {
-          let fmt3, p2;
-          do {
-            fmt3 = this.format;
-            p2 = await make(j2.descOf ? j2.descOf(fmt3) : j2.desc, j2.compute);
-          } while (j2.descOf && fmt3 !== this.format);
-          if (aborted()) return;
-          j2.set(p2);
-          this._rebindLate();
-        } catch (e) {
-          if (!aborted()) console.error("[tidemote] pipeline", (j2.desc ?? j2.descOf(this.format)).label, e?.message || e);
-        }
+        await this._land(j2);
         this.late.done++;
         if (j2.need) this.late.needDone++;
         this.onLate?.(this.late);
@@ -25150,8 +25162,8 @@ ${m}`;
     }
     /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
     closeupReady(studio = false) {
-      this._wants?.add("point").add("plain");
-      if (studio) this._wants?.add("studio");
+      this.want("point", "plain");
+      if (studio) this.want("studio");
       return !!(this.pPlain && this.sceneBG[2].point && this.sceneBG[2].bridge && (!studio || this.pStudio && this.studioBG));
     }
     // The bind groups of the pipelines that may land late (_compileLate), for those landed and not yet bound; made again
@@ -26950,7 +26962,7 @@ ${m}`;
      * (G_WORDS each, as the GPU keeps them) when they change.
      */
     setTube(parts, n2, genomes = null) {
-      if (n2) this._wants?.add("tube");
+      if (n2) this.want("tube");
       const d = this.device;
       this.tubeN = Math.min(n2, TUBE_N);
       if (this.tubeN) d.queue.writeBuffer(this.b.tubeParts, 0, parts, 0, this.tubeN * P_BYTES);
@@ -27593,7 +27605,7 @@ ${m}`;
     _mindCopy(enc) {
       const N2 = this.count;
       if (this.mindId === 4294967295 || !N2 || !this.frameNo || ++this._mindFrames < this.mindEvery) return null;
-      this._wants?.add("mind");
+      this.want("mind");
       const mind = this.cp[this._kernel("mindMain")];
       const st2 = this.mindStage.find((s) => !s.busy);
       if (!st2 || !mind.bg) return null;
@@ -28600,6 +28612,7 @@ ${m}`;
         pass2.end();
       }
       const bare2 = !this.fx.interiors;
+      if (bare2) this.want("lean cells");
       const scenePass = (views) => {
         const pass2 = enc.beginRenderPass({ colorAttachments: views.map((view) => ({ view, loadOp: "clear", clearValue: [0, 0, 0, 0], storeOp: "store" })) });
         pass2.setBlendConstant([1, 1, 1, 1]);
@@ -52065,14 +52078,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "f814e138af9885d7") return;
+      if (localStorage.getItem(key) === "3f130970233592a4") return;
       if (firstVisit) {
-        localStorage.setItem(key, "f814e138af9885d7");
+        localStorage.setItem(key, "3f130970233592a4");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "f814e138af9885d7");
+          localStorage.setItem(key, "3f130970233592a4");
         } catch {
         }
       }).catch(() => {
@@ -52979,7 +52992,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "f814e138af9885d7", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "3f130970233592a4", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;

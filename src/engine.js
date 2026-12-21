@@ -136,7 +136,7 @@ export function cutDesc(desc) {
 
 // --------------------------------------------------------------------- engine
 // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
-// late: return before the pipelines a new world can do without (LATE) are ready; until then coarse
+// late: return before the pipelines a new world can do without (_later) are ready; until then coarse
 // steps are taken as fine ones and the watched cell's mind waits (the page; headless runs wait for all)
 // lean: false leaves lifeMain's lean kernels and the lean composite's ice and bubble forms out of the page's second
 // wave (the full ones run in their place): where pipelines compile one at a time (Firefox), each is seconds of the
@@ -203,10 +203,14 @@ export const compileWidth = (cores = globalThis.navigator?.hardwareConcurrency |
 // compiles them in turn (an uncached start, 2026-10-23, RTX 4070 Ti on D3D12: 20.7 s in turn, 4.7 s
 // in parallel). Their rough compile costs there, in units of about 100 ms, weigh the progress shown
 // and order the page's bounded compile pool longest-first.
-// The longest to compile, and not needed to start a world: coarse steps (fast speeds, low frame rates)
-// and the replay of a watched cell's decision.
+// Coarse steps' kernels. On the page a world starts on these alone: they take a 1/60 s step exactly as the fine kernels
+// do (COARSE in simWGSL), which compile on after it starts (Engine._kernel).
 const COARSE_PIPES = ['senseMainCoarse', 'lifeMainCoarse', 'bodyTick', 'bodyArgs'];
-const LATE = new Set([...COARSE_PIPES, 'mindMain', 'mindMainCoarse', 'rangeMain']);
+const LATE = ['senseMain', 'lifeMain', 'mindMainCoarse', 'rangeMain'];
+// What only some visits use, compiled on the page when first reached for (defer's tag, Engine.want), not before: the
+// replay of a watched cell's decision, the pipette's bore, a card's portrait, cells drawn without their insides. Chrome
+// keeps 6 MiB of compiled shaders between visits and the page has twice that, so each left out is another kept.
+const LAZY = new Set(['mind', 'tube', 'studio', 'lean cells']);
 // lifeMain lean, fine and coarse (IDLE_* in simWGSL): what is idle across the whole world compiled out, picked step by
 // step where the uniforms show it idle (_stepLean); docs/performance.md, Lean step kernels. (senseMain lean ran no
 // faster on a Pixel 3.)
@@ -726,22 +730,16 @@ class Engine {
       const coarse = /Coarse/.test(name), lean = name.endsWith('Lean');
       const constants = { ...(coarse ? { COARSE: 1 } : name === 'bodyTick' ? { SUBSTEP: 1 } : {}), ...(lean ? LEAN_IDLE : {}) };
       const desc = { layout: 'auto', compute: { module: this.simModule, entryPoint: name.replace(/Coarse|Lean/g, ''), ...(Object.keys(constants).length ? { constants } : {}) }, label: name };
-      // (serial: the coarse kernels take 1/60 s steps too, exactly as the fine ones do, so a world starts on them alone)
-      const fine = name === 'senseMain' || name === 'lifeMain', wait = serial ? fine || /^mind/.test(name) : LATE.has(name);
-      if (late && (lean || wait)) {
-        // compiles on after the engine is returned, early in the second wave, after the loupe's (not beside the first:
-        // lifeMain's compile, which a first frame waits on, shared the GPU process with these), the lean kernels after
-        // LATE's (the full ones run in their place until they land): in place (with its bind group, once particles are
-        // allocated) when ready
+      if (late && (lean || LATE.includes(name) || name === 'mindMain')) {
+        // compiles on after the engine is returned: in place (with its bind group, once particles are allocated) when
+        // ready, the full ones running in the lean ones' place and the coarse in the fine ones' until they land (the
+        // fine replay never compiled: the coarse one replays a 1/60 s step as well)
         const c = (this.cp[name] = { pipe: null, bg: null });
-        // (the coarse steps needed to begin: a new world's warm-up runs at Fast, its steps coarse once they land)
-        const job = { desc, compute: true, need: COARSE_PIPES.includes(name), tag: /^mind/.test(name) ? 'mind' : null, set: (p) => { c.pipe = p; if (this._cpRes) this._cpBind(name); } };
-        (lean ? lateLean : lateFull).push(job);
+        const job = { desc, compute: true, need: false, tag: name === 'mindMainCoarse' ? 'mind' : null, set: (p) => { c.pipe = p; if (this._cpRes) this._cpBind(name); } };
+        if (name !== 'mindMain') (lean ? lateLean : lateFull).push(job);
       } else this.cp[name] = { pipe: cPipe(desc), bg: null };
     }
-    // (in LATE's order: the coarse steps a fast speed waits on before the watched cell's mind)
-    const order = [...LATE];
-    lateFull.sort((a, b) => order.indexOf(a.desc.label) - order.indexOf(b.desc.label));
+    lateFull.sort((a, b) => LATE.indexOf(a.desc.label) - LATE.indexOf(b.desc.label));
     this._later.push(...lateFull, ...(this._leanKernels === false ? [] : lateLean));
     this.cpPick = { pipe: cp(this.pickModule, 'pickMain'), bg: null };
     this.cpTrackNear = cp(this.pickModule, 'trackNear');
@@ -913,7 +911,7 @@ class Engine {
       splat: rpLive(this.drawModule, 'vsFade', 'fsSplat', 'triangle-list', trail, true),
       small: rpLive(this.drawModule, 'vsPointSmall', 'fsPointSmall', 'triangle-strip', trail, true),
       // cells without their insides, where those are left out (fx.interiors)
-      pointLean: defer(rpLiveDesc(this.drawModule, 'vsPoint', 'fsPointLive', 'triangle-strip', trail, true, { INTERIOR: 0 }), false, (p) => { this.main.pointLean = p; }),
+      pointLean: defer(rpLiveDesc(this.drawModule, 'vsPoint', 'fsPointLive', 'triangle-strip', trail, true, { INTERIOR: 0 }), false, (p) => { this.main.pointLean = p; }, false, false, 'lean cells'),
       // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
       recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, BITE_FX: 1, ARCH_MODE: 3 }, 'fsPointRec+big'), false, (p) => { this.main.recBig = p; }, true),
       recTiny: rPipe(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 3 }, 'fsPointRec+tiny')),
@@ -933,7 +931,7 @@ class Engine {
       reprojFilm: rpLive(this.postModule, 'vsFull', 'fsReprojFilm', 'triangle-list', undefined, false),
       tube: defer(rpLiveDesc(this.drawModule, 'vsTube', 'fsTubeLive', 'triangle-strip', trail, true, { SHAPE_ATLAS: 0 }), false, (p) => { this.main.tube = p; }, false, false, 'tube'),
       // a jelly envelope's rim, over the tiles of the view its field reaches (vsJellyTile, fsJellyRim, _jellyField)
-      jelly: defer(rpLiveDesc(this.drawModule, 'vsJellyTile', 'fsJellyRim', 'triangle-strip', trail, true), false, (p) => { this.main.jelly = p; }, true),
+      jelly: defer(rpLiveDesc(this.drawModule, 'vsJellyTile', 'fsJellyRim', 'triangle-strip', trail, true), false, (p) => { this.main.jelly = p; }, serial),
       // physics-based darkfield flagella ribbons (FLAGELLA_WGSL)
       flagellum: rpLive(this.flagModule, 'vsFlagellum', 'fsFlagellum', 'triangle-strip', trail, true),
       // procedural biological interaction & death darkfield FX (EVENT_WGSL)
@@ -950,8 +948,8 @@ class Engine {
       d.vertex.constants = d.fragment.constants;
       return d;
     };
-    this.pJellyField = defer(fieldDesc(false), false, (p) => { this.pJellyField = p; }, true);
-    this.pJellyFluid = defer(fieldDesc(true), false, (p) => { this.pJellyFluid = p; }, true);
+    this.pJellyField = defer(fieldDesc(false), false, (p) => { this.pJellyField = p; }, serial); // (few founders are jelly)
+    this.pJellyFluid = defer(fieldDesc(true), false, (p) => { this.pJellyFluid = p; }, serial);
     this.jelly = [null, null, null];
     this._jellyStamp = 0;
     // the studio's cells alone (a portrait), in the close-up's pass, leaving its living target clear
@@ -1089,20 +1087,47 @@ class Engine {
   }
 
   /** Something the viewer reaches for needs the pipelines tagged so (defer): compiled next, though the rest is held. */
-  want(...tags) { for (const t of tags) this._wants.add(t); }
+  want(...tags) {
+    for (const t of tags) {
+      if (!this._wants || this._wants.has(t)) continue;
+      this._wants.add(t);
+      for (const j of this._lazy) if (j.tag === t) this._land(j);
+    }
+  }
+
+  _make(j, desc) { return j.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc); }
+
+  // A pipeline of the second wave, compiled and put in its place
+  async _land(j) {
+    try {
+      // (one that draws into the canvas is made again if the canvas changed format while it compiled: landing in the
+      // old format over prepareFormat's, every frame's composite would fail validation)
+      let fmt, p;
+      do {
+        fmt = this.format;
+        const desc = cutDesc(j.descOf ? j.descOf(fmt) : j.desc);
+        p = await this._make(j, desc);
+      } while (j.descOf && fmt !== this.format);
+      if (this._aborted()) return;
+      j.set(p);
+      this._rebindLate();
+    } catch (e) { if (!this._aborted()) console.error('[tidemote] pipeline', (j.desc ?? j.descOf(this.format)).label, e?.message || e); }
+  }
 
   // The page's compiling, in one pool from the first pipeline to the last: the first wave (first, which pipelinesReady
   // waits for), what a world's first moments need, then the rest (_later: late), each in place as it lands, its bind
   // groups made then. One pool, so no core idles while the first wave's longest pipelines finish (on an RTX 4070 Ti's
   // 24 threads the second wave used to begin 14 s in, 2 at a time: docs/performance.md, Starting up).
   _compile(first, aborted) {
-    const d = this.device, by = (a, b) => (b.w ?? 0) - (a.w ?? 0);
+    const by = (a, b) => (b.w ?? 0) - (a.w ?? 0);
+    this._aborted = aborted;
     const cost = (j) => COMPILE_COST[(j.desc ?? j.descOf(this.format)).label] ?? 1.5;
-    const need = this._later.filter((j) => j.need), rest = this._later.filter((j) => !j.need);
+    const need = this._later.filter((j) => j.need), rest = this._later.filter((j) => !j.need && !LAZY.has(j.tag));
+    this._lazy = this._later.filter((j) => LAZY.has(j.tag));
     this._later = [];
     this._wants = new Set();
     // how many have landed (or failed) of how many, for the page's indicator: onLate after each; and of those a world's
-    // first moments need (job.need: cells' insides and bridges, jelly, the coarse steps), which the page's Begin waits
+    // first moments need (job.need: cells' insides and bridges, jelly), which the page's Begin waits
     // for; held: the rest waits (lateHold)
     this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
     for (const j of [...need, ...rest]) j.w = cost(j);
@@ -1129,21 +1154,12 @@ class Engine {
       }
       return null;
     };
-    const make = (desc, compute) => (compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc)));
     this._lateDone = runCompilePool(next, () => this.lateWidth, async (j) => {
-      if (j.first) { try { j.set(await make(j.desc, j.compute)); } catch (e) { j.fail(e); } return; }
-      try {
-        // (one that draws into the canvas is made again if the canvas changed format while it compiled: landing in the
-        // old format over prepareFormat's, every frame's composite would fail validation)
-        let fmt, p;
-        do {
-          fmt = this.format;
-          p = await make(j.descOf ? j.descOf(fmt) : j.desc, j.compute);
-        } while (j.descOf && fmt !== this.format);
-        if (aborted()) return;
-        j.set(p);
-        this._rebindLate();
-      } catch (e) { if (!aborted()) console.error('[tidemote] pipeline', (j.desc ?? j.descOf(this.format)).label, e?.message || e); }
+      if (j.first) {
+        try { j.set(await this._make(j, cutDesc(j.desc))); } catch (e) { j.fail(e); }
+        return;
+      }
+      await this._land(j);
       this.late.done++;
       if (j.need) this.late.needDone++;
       this.onLate?.(this.late);
@@ -1152,8 +1168,8 @@ class Engine {
 
   /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
   closeupReady(studio = false) {
-    this._wants?.add('point').add('plain');
-    if (studio) this._wants?.add('studio');
+    this.want('point', 'plain');
+    if (studio) this.want('studio');
     return !!(this.pPlain && this.sceneBG[2].point && this.sceneBG[2].bridge && (!studio || (this.pStudio && this.studioBG)));
   }
 
@@ -2658,7 +2674,7 @@ class Engine {
    * (G_WORDS each, as the GPU keeps them) when they change.
    */
   setTube(parts, n, genomes = null) {
-    if (n) this._wants?.add('tube');
+    if (n) this.want('tube');
     const d = this.device;
     this.tubeN = Math.min(n, TUBE_N);
     if (this.tubeN) d.queue.writeBuffer(this.b.tubeParts, 0, parts, 0, this.tubeN * P_BYTES);
@@ -3253,7 +3269,7 @@ class Engine {
   _mindCopy(enc) {
     const N = this.count;
     if (this.mindId === 0xffffffff || !N || !this.frameNo || ++this._mindFrames < this.mindEvery) return null;
-    this._wants?.add('mind');
+    this.want('mind');
     const mind = this.cp[this._kernel('mindMain')];
     const st = this.mindStage.find((s) => !s.busy);
     if (!st || !mind.bg) return null;
@@ -4062,6 +4078,7 @@ class Engine {
     // the same world beside it, so where the tuner left them out of the main view (fx.interiors) they are left out of
     // these too; a card's portrait (the close-up not live) keeps them.
     const bare = !this.fx.interiors;
+    if (bare) this.want('lean cells');
     // a view's scene pass: its cells' light and the living alone, at full weight (the main view's trails weight theirs)
     const scenePass = (views) => {
       const pass = enc.beginRenderPass({ colorAttachments: views.map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
