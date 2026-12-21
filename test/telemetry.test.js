@@ -127,3 +127,15 @@ test('errors from an extension or the page re-run in a blank frame are foreign',
   assert.equal(foreignEvent({}), false);
   assert.equal(foreignEvent({ message: 'x' }), false);
 });
+
+test('a masked cross-origin "Script error." is foreign, the page\'s own errors are not', () => {
+  const ev = (value, frames) => ({ exception: { values: [{ type: 'Error', value, stacktrace: { frames } }] } });
+  // Sentry TIDEMOTE-H: the browser hid another origin's error; the SDK's one frame is the page at line 0
+  assert.equal(foreignEvent(ev('Script error.', [{ filename: 'https://tidemote.com/', lineno: 0, colno: 0 }])), true);
+  assert.equal(foreignEvent(ev('Script error', [])), true);
+  assert.equal(foreignEvent(ev('Script error.', undefined)), true);
+  // a line in the page: something real threw it, sent
+  assert.equal(foreignEvent(ev('Script error.', [{ filename: BUNDLE_FILE, lineno: 120, colno: 4 }])), false);
+  assert.equal(foreignEvent(ev("Cannot read properties of null (reading 'getContext')", [{ filename: BUNDLE_FILE, lineno: 0 }])), false);
+  assert.equal(foreignEvent(ev('Script error. in the card', [])), false);
+});
