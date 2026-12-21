@@ -6025,7 +6025,8 @@ struct View {
   tightFrom: f32,
   // the pool (docs/catastrophes.md): its water level, to show cells stranded
   // flags: 1 where the world's light shows (the main view, the loupe; not in views shown unlit, the close-up and the stone
-  // cache); the high 16 bits where the scene keeps trails (the main view's), a frame's share of them, 1 - trails, in
+  // cache); 2 where the main view's cells are listed for two pipelines only, the others not compiled yet (pointPrep);
+  // the high 16 bits where the scene keeps trails (the main view's), a frame's share of them, 1 - trails, in
   // 65535ths (fsPointLive)
   level: f32, flags: u32,
   // the radius in pixels from which listMain gives a cell a pipeline that draws its insides (12; past any cell's when
@@ -7752,6 +7753,8 @@ fn pointPrep(@builtin(global_invocation_id) gid: vec3u) {
   else if (!alive || px < 7.5 || (view.interiorFrom >= 1e8 && px < 30.0)) { listId = 1u; }
   else if (px <= select(22.0, 30.0, archMode == 0u)) { listId = 2u + archMode; }
   else { listId = 5u + archMode; }
+  // (until the pipelines of lists 2 to 10 have compiled, list 0's, which leaves nothing out, draws their cells)
+  if (listId > 1u && (view.flags & 2u) != 0u) { listId = 0u; }
   let pos = atomicAdd(&quadW[5u + listId * 4u], 1u);
   atomicStore(&quadW[QUAD_HEAD + n + recCap + listId * recCap + pos], recSlot);
 }

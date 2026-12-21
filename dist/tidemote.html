@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.5+8f783ddff756", environment: "production", line: 2188, debugId: "a46b24aa-95c8-4668-99ab-258c7d1f52bd" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+143431146749", environment: "production", line: 2188, debugId: "1ba274fb-e520-4997-90a7-849275b1b4a8" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -8469,7 +8469,8 @@ struct View {
   tightFrom: f32,
   // the pool (docs/catastrophes.md): its water level, to show cells stranded
   // flags: 1 where the world's light shows (the main view, the loupe; not in views shown unlit, the close-up and the stone
-  // cache); the high 16 bits where the scene keeps trails (the main view's), a frame's share of them, 1 - trails, in
+  // cache); 2 where the main view's cells are listed for two pipelines only, the others not compiled yet (pointPrep);
+  // the high 16 bits where the scene keeps trails (the main view's), a frame's share of them, 1 - trails, in
   // 65535ths (fsPointLive)
   level: f32, flags: u32,
   // the radius in pixels from which listMain gives a cell a pipeline that draws its insides (12; past any cell's when
@@ -10196,6 +10197,8 @@ fn pointPrep(@builtin(global_invocation_id) gid: vec3u) {
   else if (!alive || px < 7.5 || (view.interiorFrom >= 1e8 && px < 30.0)) { listId = 1u; }
   else if (px <= select(22.0, 30.0, archMode == 0u)) { listId = 2u + archMode; }
   else { listId = 5u + archMode; }
+  // (until the pipelines of lists 2 to 10 have compiled, list 0's, which leaves nothing out, draws their cells)
+  if (listId > 1u && (view.flags & 2u) != 0u) { listId = 0u; }
   let pos = atomicAdd(&quadW[5u + listId * 4u], 1u);
   atomicStore(&quadW[QUAD_HEAD + n + recCap + listId * recCap + pos], recSlot);
 }
@@ -23950,6 +23953,77 @@ fn evCellWhite(col: vec3f) -> vec3f {
     return w2;
   }
 
+  // src/wgslparts.js
+  var IDENT = /[A-Za-z_]\w*/g;
+  var NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;
+  function bare(code) {
+    let s = code;
+    if (s.includes("/*")) {
+      let out = "", d = 0;
+      for (let i = 0; i < s.length; i++) {
+        if (!d && s[i] === "/" && s[i + 1] === "/") {
+          const e = s.indexOf("\n", i);
+          out += s.slice(i, e < 0 ? s.length : e);
+          i = (e < 0 ? s.length : e) - 1;
+        } else if (s[i] === "/" && s[i + 1] === "*") {
+          d++;
+          i++;
+        } else if (d && s[i] === "*" && s[i + 1] === "/") {
+          d--;
+          i++;
+          out += " ";
+        } else if (!d) out += s[i];
+      }
+      s = out;
+    }
+    return s.replace(/\/\/[^\n]*/g, "").replace(/\s+/g, " ").trim();
+  }
+  function wgslParts(code) {
+    const s = bare(code), parts = [], byName = /* @__PURE__ */ new Map();
+    let depth = 0, start2 = 0;
+    const cut2 = (end) => {
+      const text2 = s.slice(start2, end).trim();
+      start2 = end;
+      if (!text2 || text2 === ";") return;
+      const m = NAMED.exec(text2);
+      if (!m) throw new Error(`wgslParts: not a declaration: ${text2.slice(0, 80)}`);
+      const part = { text: text2, name: m[1] === "diagnostic" || m[1] === "enable" || m[1] === "requires" || m[1] === "const_assert" ? null : m[2], uses: null };
+      if (part.name) byName.set(part.name, parts.length);
+      parts.push(part);
+    };
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c === 123) depth++;
+      else if (c === 125) {
+        if (--depth === 0) cut2(i + 1);
+      } else if (c === 59 && depth === 0) cut2(i + 1);
+    }
+    cut2(s.length);
+    const usesOf = (p2) => p2.uses ??= [...new Set(p2.text.match(IDENT))].map((w2) => byName.get(w2)).filter((i) => i !== void 0);
+    return {
+      names: [...byName.keys()],
+      only(entries, keep = []) {
+        const on2 = new Uint8Array(parts.length), todo = [];
+        const add = (i) => {
+          if (!on2[i]) {
+            on2[i] = 1;
+            todo.push(i);
+          }
+        };
+        for (const n2 of [...entries, ...keep]) {
+          const i = byName.get(n2);
+          if (i === void 0) throw new Error(`wgslParts: no ${n2} in the module`);
+          add(i);
+        }
+        parts.forEach((p2, i) => {
+          if (!p2.name) add(i);
+        });
+        while (todo.length) for (const i of usesOf(parts[todo.pop()])) add(i);
+        return parts.filter((_, i) => on2[i]).map((p2) => p2.text).join("\n");
+      }
+    };
+  }
+
   // src/engine.js
   var POST_LAMP = 104 + 4 * SEA_CASCADES;
   var POST_LOOK = POST_LAMP + 16;
@@ -24011,14 +24085,45 @@ ${m}`;
       return false;
     }
   }
+  var Shader = class {
+    constructor(device, { code, label: label3 }, made) {
+      Object.assign(this, { device, code, label: label3, made });
+      this.cuts = /* @__PURE__ */ new Map();
+      this.byText = /* @__PURE__ */ new Map();
+    }
+    stage(s) {
+      const keep = Object.keys(s.constants || {}).sort(), key = [s.entryPoint, ...keep].join(" ");
+      let m = this.cuts.get(key);
+      if (!m) {
+        this.parts ??= wgslParts(this.code);
+        const code = this.parts.only([s.entryPoint], keep);
+        m = this.byText.get(code);
+        if (!m) {
+          m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
+          this.byText.set(code, m);
+          this.made?.(m);
+        }
+        this.cuts.set(key, m);
+      }
+      return { ...s, module: m };
+    }
+  };
+  var shaderOf = (device, desc, made) => new Shader(device, desc, made);
+  function cutDesc(desc) {
+    const out = { ...desc };
+    for (const k2 of ["compute", "vertex", "fragment"]) if (out[k2]?.module instanceof Shader) out[k2] = out[k2].module.stage(out[k2]);
+    return out;
+  }
   async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true } = {}) {
     const unknown = Object.keys(K3).filter((k2) => !(k2 in DEFAULT_K));
     if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(", ")} (see DEFAULT_K in shaders.js)`);
     const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K3 }, !!late);
     e._leanKernels = lean;
     await e._initShaders(onProgress);
-    const errs = await e.compileErrors();
-    if (errs.length) throw new Error("Shader compile failed:\n" + errs.join("\n"));
+    if (!late) {
+      const errs = await e.compileErrors();
+      if (errs.length) throw new Error("Shader compile failed:\n" + errs.join("\n"));
+    }
     await e.pipelinesReady(onProgress);
     if (late) {
       e.late = { done: 0, total: e._later.length, needDone: 0, need: e._later.filter((j2) => j2.need).length };
@@ -24090,7 +24195,7 @@ ${m}`;
   var ANIM_RATE_MAX = 4;
   var LERP_MARGIN = 3;
   var LERP_PX = 1 / 8;
-  function viewWords(data, K3, { cam, W: W4, H: H4, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w2) {
+  function viewWords(data, K3, { cam, W: W4, H: H4, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0, few = false }, w2) {
     const ppu = cam.ppu;
     const pointSize = Math.max(1.1 * dpr, 0.085 * ppu);
     const perArea = K3.density / (ppu * ppu);
@@ -24124,7 +24229,7 @@ ${m}`;
     v[22] = splat;
     v[23] = K3.tightFrom;
     v[24] = w2.level;
-    vu[25] = ((lit ? 1 : 0) | (trails > 0 ? Math.round((1 - trails) * 65535) * 65536 : 0)) >>> 0;
+    vu[25] = ((lit ? 1 : 0) | (few ? 2 : 0) | (trails > 0 ? Math.round((1 - trails) * 65535) * 65536 : 0)) >>> 0;
     v[26] = split ? -1 : w2.interiors ? 6.5 : 1e9;
     v[27] = K3.tightSpan;
     v.set(w2.tide, 28);
@@ -24357,7 +24462,7 @@ ${m}`;
       const enqueue = (desc, compute) => {
         const w2 = COMPILE_COST[desc.label] ?? 1.5;
         if (!late) {
-          const pr3 = compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc);
+          const pr3 = compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc));
           this._pipes.push({ pr: pr3, w: w2 });
           return pr3;
         }
@@ -24387,22 +24492,17 @@ ${m}`;
       const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has("packed_4x8_integer_dot_product");
       const apple = d.adapterInfo?.vendor === "apple";
       const lifeWG = apple ? 256 : 128;
-      const shader = async (desc) => {
-        const m = d.createShaderModule(desc);
-        this.modules.push(m);
-        if (late && desc.code.length > 5e4) await yieldFrame();
-        return m;
-      };
+      const shader = (desc) => shaderOf(d, desc, (m) => this.modules.push(m));
       this.modules = [];
       const cas = await casWorks(d);
-      this.simModule = await shader({ code: simWGSL(K3, { dp4a, lifeWG, cas }), label: "sim" });
-      this.pickModule = await shader({ code: PICK_WGSL, label: "pick" });
-      this.listenModule = await shader({ code: LISTEN_WGSL, label: "listen" });
-      this.watchModule = await shader({ code: WATCH_WGSL, label: "watch" });
-      this.surveyModule = await shader({ code: SURVEY_WGSL, label: "survey" });
-      this.noteModule = await shader({ code: NOTE_WGSL, label: "note" });
-      this.drawModule = await shader({ code: DRAW_WGSL, label: "draw" });
-      const lerpModule = await shader({ code: LERP_WGSL, label: "lerp" });
+      this.simModule = shader({ code: simWGSL(K3, { dp4a, lifeWG, cas }), label: "sim" });
+      this.pickModule = shader({ code: PICK_WGSL, label: "pick" });
+      this.listenModule = shader({ code: LISTEN_WGSL, label: "listen" });
+      this.watchModule = shader({ code: WATCH_WGSL, label: "watch" });
+      this.surveyModule = shader({ code: SURVEY_WGSL, label: "survey" });
+      this.noteModule = shader({ code: NOTE_WGSL, label: "note" });
+      this.drawModule = shader({ code: DRAW_WGSL, label: "draw" });
+      const lerpModule = shader({ code: LERP_WGSL, label: "lerp" });
       this.cpLerp = cPipe({ layout: "auto", compute: { module: lerpModule, entryPoint: "lerpApply" }, label: "lerpApply" });
       this.cpLerpBack = cPipe({ layout: "auto", compute: { module: lerpModule, entryPoint: "lerpRestore" }, label: "lerpRestore" });
       this.lerp = null;
@@ -24411,7 +24511,7 @@ ${m}`;
       this.leanRan = false;
       this._lerpN = 0;
       this._lerpOk = false;
-      const cullModule = await shader({ code: CULL_WGSL, label: "cull" });
+      const cullModule = shader({ code: CULL_WGSL, label: "cull" });
       this.cpCull = cPipe({ layout: "auto", compute: { module: cullModule, entryPoint: "cullRows" }, label: "cullRows" });
       this.cull = [0, 1, 2].map(() => {
         const u = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
@@ -24421,10 +24521,10 @@ ${m}`;
       });
       this.sorted = false;
       b2.inbondU = d.createBuffer({ size: 80, usage: U.UNIFORM | U.COPY_DST });
-      const inbond = await shader({ code: INBOND_WGSL, label: "inbond" });
+      const inbond = shader({ code: INBOND_WGSL, label: "inbond" });
       this.cpInbond = ["inbondReset", "inbondGather", "contactGather"].map((entryPoint) => cPipe({ layout: "auto", compute: { module: inbond, entryPoint }, label: entryPoint }));
       this.cpCarry = cPipe({ layout: "auto", compute: { module: inbond, entryPoint: "touchCarry" }, label: "touchCarry" });
-      this.flagModule = await shader({ code: FLAGELLA_WGSL, label: "flagella" });
+      this.flagModule = shader({ code: FLAGELLA_WGSL, label: "flagella" });
       this.cpFlagella = cPipe({ layout: "auto", compute: { module: this.flagModule, entryPoint: "flagellaStep" }, label: "flagellaStep" });
       b2.flagU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST });
       b2.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
@@ -24433,7 +24533,7 @@ ${m}`;
       this.flagData = new ArrayBuffer(192);
       this._flagOn = false;
       this._flagGen = -1;
-      this.eventModule = await shader({ code: EVENT_WGSL, label: "eventFx" });
+      this.eventModule = shader({ code: EVENT_WGSL, label: "eventFx" });
       this.cpEventSync = cPipe({ layout: "auto", compute: { module: this.eventModule, entryPoint: "eventSync" }, label: "eventSync" });
       b2.eventU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
       b2.evPool = d.createBuffer({ size: EVFX_MAX * EVFX_BYTES, usage: U.STORAGE | U.COPY_SRC });
@@ -24464,7 +24564,7 @@ ${m}`;
       new Uint32Array(b2.studioSway.getMappedRange()).fill(4294967295);
       b2.studioSway.unmap();
       this.studioBridgeBG = null;
-      this.postModule = await shader({ code: POST_WGSL, label: "post" });
+      this.postModule = shader({ code: POST_WGSL, label: "post" });
       const cp = (mod, entryPoint) => cPipe({ layout: "auto", compute: { module: mod, entryPoint }, label: entryPoint });
       this.cpDefs = {
         seedMain: [0, 1, 9, 10, 11],
@@ -24519,11 +24619,11 @@ ${m}`;
       this.cpWatchArgs = cp(this.watchModule, "watchArgs");
       this.cpSurvey = { pipe: cp(this.surveyModule, "surveyMain"), bg: null };
       this.cpNote = { pipe: cp(this.noteModule, "noteMain"), bg: null };
-      const seaModule = await shader({ code: SEA_WGSL, label: "sea" });
+      const seaModule = shader({ code: SEA_WGSL, label: "sea" });
       this.cpShift = cp(this.postModule, "seaShiftMap");
       this.cpSeaField = cp(this.postModule, "seaFieldMain");
       this.cpOptics = cp(this.postModule, "opticsMain");
-      const iceShowModule = await shader({ code: ICE_SHOW_WGSL, label: "iceShow" });
+      const iceShowModule = shader({ code: ICE_SHOW_WGSL, label: "iceShow" });
       this.cpIceShow = cp(iceShowModule, "iceShowMain");
       this.cpIceArgs = cp(iceShowModule, "iceArgsMain");
       this.cpIceAxes = cp(iceShowModule, "iceAxesMain");
@@ -24589,7 +24689,7 @@ ${m}`;
       });
       this.pCompLean = late ? rPipe(compDesc({ LEAN: 1 })) : null;
       this.pCompClearLean = late ? rPipe(compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 })) : null;
-      const leanP = (constants) => d.createRenderPipelineAsync(compDesc({ LEAN: 1, ...constants }));
+      const leanP = (constants) => d.createRenderPipelineAsync(cutDesc(compDesc({ LEAN: 1, ...constants })));
       this._leanP = () => late ? null : Promise.all([leanP({}), leanP({ MICRO_SUSPENSION: 0 })]).then(([a, c]) => {
         if (this._compHot) return;
         if (this.compBGOf) {
@@ -24617,7 +24717,7 @@ ${m}`;
         compute: false,
         set: partSet(q2, i)
       }));
-      this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q2) => q2.desc.map((desc, i) => d.createRenderPipelineAsync(desc).then(partSet(q2, i))))).then(() => this._rebindLate()).catch(() => {
+      this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q2) => q2.desc.map((desc, i) => d.createRenderPipelineAsync(cutDesc(desc)).then(partSet(q2, i))))).then(() => this._rebindLate()).catch(() => {
       });
       this.pField = rPipe({
         layout: "auto",
@@ -24755,7 +24855,7 @@ ${m}`;
       b2.holdU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
       const holdDesc = (fmt3 = format) => rpDesc(this.postModule, "vsFull", "fsReproj", "triangle-list", void 0, fmt3);
       this.pHold = rPipe(holdDesc());
-      const glassMod = await shader({ code: GLASS_WGSL, label: "glass" });
+      const glassMod = shader({ code: GLASS_WGSL, label: "glass" });
       const glassFade = { color: { srcFactor: "constant", dstFactor: "one-minus-constant", operation: "add" }, alpha: { srcFactor: "zero", dstFactor: "one", operation: "add" } };
       const glassDesc = (blend, fmt3 = format) => ({
         layout: "auto",
@@ -24799,7 +24899,7 @@ ${m}`;
       ];
       this.glassU = [0, 1].map(() => d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
       this.glass = [];
-      this.microModule = await shader({ code: MICRO_WGSL, label: "micro" });
+      this.microModule = shader({ code: MICRO_WGSL, label: "micro" });
       this.cpMicro = defer({ layout: "auto", compute: { module: this.microModule, entryPoint: "microSpecks" }, label: "microSpecks" }, true, (p2) => {
         this.cpMicro = p2;
       });
@@ -24826,7 +24926,7 @@ ${m}`;
           let failed = null;
           await runCompilePool(queue, concurrency, async (p2) => {
             try {
-              const pipe2 = await (p2.compute ? d.createComputePipelineAsync(p2.desc) : d.createRenderPipelineAsync(p2.desc));
+              const pipe2 = await (p2.compute ? d.createComputePipelineAsync(cutDesc(p2.desc)) : d.createRenderPipelineAsync(cutDesc(p2.desc)));
               p2.resolve(pipe2);
               done2 += p2.w;
               onProgress?.(done2 / total);
@@ -24844,7 +24944,9 @@ ${m}`;
         }
       } catch (f2) {
         const e = f2?.e ?? f2;
-        throw new Error(e?.reason === "validation" ? compileFailure(e.message, f2?.label) : String(e?.message || e));
+        if (e?.reason !== "validation") throw new Error(String(e?.message || e));
+        const errs = await this.compileErrors();
+        throw new Error(compileFailure([e.message, ...errs].join("\n"), f2?.label));
       }
       this._pipes = null;
       const plain = (v) => v && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype);
@@ -24901,7 +25003,7 @@ ${m}`;
       await Promise.allSettled([this._lateDone, this._wave1]);
       if (fmt3 === this.format) return null;
       const jobs = this._canvasJobs(fmt3);
-      const pipes = await Promise.all(jobs.map(([desc]) => this.device.createRenderPipelineAsync(desc)));
+      const pipes = await Promise.all(jobs.map(([desc]) => this.device.createRenderPipelineAsync(cutDesc(desc))));
       return () => {
         this.format = fmt3;
         jobs.forEach(([, set], i) => set(pipes[i]));
@@ -24928,7 +25030,7 @@ ${m}`;
           let fmt3, p2;
           do {
             fmt3 = this.format;
-            const desc = j2.descOf ? j2.descOf(fmt3) : j2.desc;
+            const desc = cutDesc(j2.descOf ? j2.descOf(fmt3) : j2.desc);
             p2 = await (j2.compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc));
           } while (j2.descOf && fmt3 !== this.format);
           j2.set(p2);
@@ -27661,9 +27763,9 @@ ${m}`;
       pass.end();
     }
     // detail: resolve cells as they grow on screen (false keeps the distant sprite at every zoom)
-    _writeView(buf, data, cam, W4, H4, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble, trails = 0) {
+    _writeView(buf, data, cam, W4, H4, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble, trails = 0, few = false) {
       const clk = this._clock();
-      viewWords(data, this.K, { cam, W: W4, H: H4, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails }, {
+      viewWords(data, this.K, { cam, W: W4, H: H4, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails, few }, {
         grid: this.grid,
         exposure: this.settings.exposure,
         focus: this.focus,
@@ -27764,33 +27866,23 @@ ${m}`;
           pass.setPipeline(pl2.recTiny);
           pass.setBindGroup(0, rbg.tiny);
           pass.drawIndirect(quads, 32);
-          pass.setPipeline(pl2.recGranS);
-          pass.setBindGroup(0, rbg.granS);
-          pass.drawIndirect(quads, 48);
-          pass.setPipeline(pl2.recLobeS);
-          pass.setBindGroup(0, rbg.lobeS);
-          pass.drawIndirect(quads, 64);
-          pass.setPipeline(pl2.recFlowS);
-          pass.setBindGroup(0, rbg.flowS);
-          pass.drawIndirect(quads, 80);
-          pass.setPipeline(pl2.recGranL);
-          pass.setBindGroup(0, rbg.granL);
-          pass.drawIndirect(quads, 96);
-          pass.setPipeline(pl2.recLobeL);
-          pass.setBindGroup(0, rbg.lobeL);
-          pass.drawIndirect(quads, 112);
-          pass.setPipeline(pl2.recFlowL);
-          pass.setBindGroup(0, rbg.flowL);
-          pass.drawIndirect(quads, 128);
-          pass.setPipeline(pl2.recBiteGran);
-          pass.setBindGroup(0, rbg.biteGran);
-          pass.drawIndirect(quads, 144);
-          pass.setPipeline(pl2.recBiteLobe);
-          pass.setBindGroup(0, rbg.biteLobe);
-          pass.drawIndirect(quads, 160);
-          pass.setPipeline(pl2.recBiteFlow);
-          pass.setBindGroup(0, rbg.biteFlow);
-          pass.drawIndirect(quads, 176);
+          for (const [k3, p2, at2] of [
+            ["granS", pl2.recGranS, 48],
+            ["lobeS", pl2.recLobeS, 64],
+            ["flowS", pl2.recFlowS, 80],
+            ["granL", pl2.recGranL, 96],
+            ["lobeL", pl2.recLobeL, 112],
+            ["flowL", pl2.recFlowL, 128],
+            ["biteGran", pl2.recBiteGran, 144],
+            ["biteLobe", pl2.recBiteLobe, 160],
+            ["biteFlow", pl2.recBiteFlow, 176]
+          ]) {
+            if (rbg[k3]) {
+              pass.setPipeline(p2);
+              pass.setBindGroup(0, rbg[k3]);
+              pass.drawIndirect(quads, at2);
+            }
+          }
         }
         if (detail && bg.calcify) {
           pass.setPipeline(pl2.calcify);
@@ -28031,8 +28123,8 @@ ${m}`;
       const lod = this.settings.lod, loupeLod = !!loupe && lod, specLod = !!specimen && (lod || !specimen.live);
       const ps = Math.max(1.1 * dpr, 0.085 * cam.ppu);
       const splat = !plain && this.settings.nodes && ps <= SPLAT_PX && this.count >= W4 * H4 / 4 ? SPLAT_PX : 0;
-      const recReady = !!(this.recBG?.big && this.recBG?.tiny && this.recBG?.granS && this.recBG?.lobeS && this.recBG?.flowS && this.recBG?.granL && this.recBG?.lobeL && this.recBG?.flowL && this.recBG?.biteGran && this.recBG?.biteLobe && this.recBG?.biteFlow);
-      const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && recReady;
+      const rbg = this.recBG, recAll = !!rbg && Object.values(rbg).every(Boolean);
+      const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && !!rbg?.big && !!rbg.tiny;
       const stale = this._stoneStale(cam, W4, H4, selId, realT);
       if (stale === 2) this._stonePart = 0;
       else if (stale === 1 && !this._stonePart) this._stonePart = 1;
@@ -28045,7 +28137,7 @@ ${m}`;
         lit.length = Math.min(lit.length, 8);
       }
       const crumble = lit.flatMap((c) => [this.simTime - c.drawn, this.simTime - c.lit]);
-      this._writeView(this.b.view, this.viewData, cam, W4, H4, dpr, time, selId, lod, culled[0], listed ? -1 : splat, true, false, crumble, this.settings.trails);
+      this._writeView(this.b.view, this.viewData, cam, W4, H4, dpr, time, selId, lod, culled[0], listed ? -1 : splat, true, false, crumble, this.settings.trails, !recAll);
       if (splat) {
         d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0]));
         this._clear(enc, this.b.splat, 0, W4 * H4 * 20);
@@ -28394,7 +28486,7 @@ ${m}`;
         pass2.draw(3);
         pass2.end();
       }
-      const bare = !this.fx.interiors;
+      const bare2 = !this.fx.interiors;
       const scenePass = (views) => {
         const pass2 = enc.beginRenderPass({ colorAttachments: views.map((view) => ({ view, loadOp: "clear", clearValue: [0, 0, 0, 0], storeOp: "store" })) });
         pass2.setBlendConstant([1, 1, 1, 1]);
@@ -28406,7 +28498,7 @@ ${m}`;
         const L2 = Math.max(64, Math.min(1024, Math.ceil(span2 / 32) * 32));
         this._ensureLoupeTex(L2);
         const lppu = loupe.ppu * (L2 / span2);
-        this._writeView(this.b.viewL, this.viewDataL, { x: loupe.cx, y: loupe.cy, ppu: lppu }, L2, L2, dpr * (L2 / span2), time, selId, lod, culled[1], 0, true, bare);
+        this._writeView(this.b.viewL, this.viewDataL, { x: loupe.cx, y: loupe.cy, ppu: lppu }, L2, L2, dpr * (L2 / span2), time, selId, lod, culled[1], 0, true, bare2);
         d.queue.writeBuffer(this.b.loupeU, 0, new Float32Array([loupe.x, loupe.y, loupe.r, 1, W4, H4, loupe.ppu, 0]));
         this._jellyField(enc, 1, this.viewDataL);
         const pass2 = scenePass(this.loupeView);
@@ -28419,7 +28511,7 @@ ${m}`;
       if (specimen && specimen.target && this.closeupReady(specimen.studio)) {
         this._ensureSpecTex(specimen.w, specimen.h);
         const live = !!specimen.live;
-        this._writeView(this.b.viewS, this.viewDataS, { x: specimen.cx, y: specimen.cy, ppu: specimen.ppu }, specimen.w, specimen.h, specimen.dpr, time, selId, specLod, culled[2], 0, live, bare && live);
+        this._writeView(this.b.viewS, this.viewDataS, { x: specimen.cx, y: specimen.cy, ppu: specimen.ppu }, specimen.w, specimen.h, specimen.dpr, time, selId, specLod, culled[2], 0, live, bare2 && live);
         if (!specimen.studio) this._jellyField(enc, 2, this.viewDataS);
         let pass2 = scenePass(this.specView);
         if (specimen.studio) {
@@ -45875,6 +45967,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
       takeFocus();
     }
     function acts() {
+      if (root.hidden) return;
       const card = saved || cur != null && api2.saved(cur);
       const sv = $4("card-save");
       sv.hidden = !!saved;
@@ -47471,24 +47564,25 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
     const d = await adapter.requestDevice();
     try {
       step("compile");
-      const mod = (code, label3) => d.createShaderModule({ code, label: label3 });
+      const mod = (code, label3) => shaderOf(d, { code, label: label3 });
       const draw = mod(DRAW_WGSL, "draw"), post = mod(POST_WGSL, "post");
       const additive = { color: { srcFactor: "one", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one", operation: "add" } };
+      const make = (desc) => d.createRenderPipelineAsync(cutDesc(desc));
       const [cellsP, plain, bondsP] = await Promise.all([
-        d.createRenderPipelineAsync({
+        make({
           layout: "auto",
           primitive: { topology: "triangle-strip" },
           vertex: { module: draw, entryPoint: "vsStudio" },
           // (its own genomes, so its own outlines: bodySD, not the main view's shape atlas, which it binds empty)
           fragment: { module: draw, entryPoint: "fsPoint", constants: { SHAPE_ATLAS: 0 }, targets: [{ format: HDR, blend: { color: { srcFactor: "one", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one", operation: "add" } } }] }
         }),
-        d.createRenderPipelineAsync({
+        make({
           layout: "auto",
           primitive: { topology: "triangle-list" },
           vertex: { module: post, entryPoint: "vsFull" },
           fragment: { module: post, entryPoint: "fsPlain", targets: [{ format: "rgba8unorm" }] }
         }),
-        d.createRenderPipelineAsync({
+        make({
           layout: "auto",
           primitive: { topology: "triangle-strip" },
           vertex: { module: draw, entryPoint: "vsBridge" },
@@ -51851,10 +51945,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "dff177989fc67417") return;
+      if (localStorage.getItem(key) === "2b4af411b03296e6") return;
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "dff177989fc67417");
+          localStorage.setItem(key, "2b4af411b03296e6");
         } catch {
         }
       }).catch(() => {
@@ -54621,7 +54715,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       load: loadCard,
       remove: removeCard,
       // this world's species the card is of: its own here, or (carried from elsewhere) the one set down from it
-      inspectable: (x2) => typeof x2 === "object" ? cardSerial(x2) : life.reg.has(x2) ? x2 : null,
+      inspectable: (x2) => x2 == null ? null : typeof x2 === "object" ? cardSerial(x2) : life.reg.has(x2) ? x2 : null,
       inspect: openSpecies,
       play: (g2, tag, serial) => {
         if (serial != null) {
