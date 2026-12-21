@@ -43,10 +43,18 @@ export function scrubBreadcrumb(b) {
 // them there, where the page's elements are missing: `overlay.getContext` of null), its stack through about: or the
 // extension's address. The visitor's page ran untouched; such a report says nothing of the game.
 const FOREIGN = /^(about:|chrome-extension:|moz-extension:|safari-(web-)?extension:|webkit-masked-url:)/;
-/** Whether an event's error came from outside the page (an extension; above): such events are not sent. */
+// The browser's "Script error." with no line: an error thrown by a script of another origin, whose message and stack
+// the browser hides (Sentry TIDEMOTE-H: Safari with an extension, an in-app browser's injected script). The page's
+// own script is inline, of the page's origin, so its errors always carry their message; such an event is never its.
+const MASKED = /^Script error\.?$/;
+/** Whether an event's error came from outside the page (an extension, a masked cross-origin script; above): such
+ *  events are not sent. */
 export function foreignEvent(event) {
-  const frames = [...(event?.exception?.values ?? []), ...(event?.threads?.values ?? [])].flatMap((v) => v?.stacktrace?.frames ?? []);
-  return frames.some((f) => FOREIGN.test(String(f?.filename ?? f?.abs_path ?? '')));
+  const values = event?.exception?.values ?? [];
+  const frames = [...values, ...(event?.threads?.values ?? [])].flatMap((v) => v?.stacktrace?.frames ?? []);
+  if (frames.some((f) => FOREIGN.test(String(f?.filename ?? f?.abs_path ?? '')))) return true;
+  return values.length > 0 && values.every((v) => MASKED.test(String(v?.value ?? '')))
+    && !frames.some((f) => f?.lineno > 0);
 }
 
 /** An event made safe to send, in place: no user, cookies or query; addresses bare; the page's frames on the bundle
