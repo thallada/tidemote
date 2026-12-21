@@ -1227,17 +1227,20 @@ many a start needs, in what order and how many at once:
   declarations it reaches, about 11 KB where the whole draw module is 356. {CUT}
 - **What a new world shows compiles first** (`need` in `defer`): seen whole it is sprites, so `vsPointFar` stands in for
   the full point pipelines, and `listMain`/`pointPrep` put every resolved cell on the one list `recBig` draws until the
-  split-off pipelines have landed (`few`, a bit of `view.flags`). The lean composite, the coarse kernels, bonds and jelly
-  are in it; the loupe, the close-up, the fine cell lists, the ice, mud, calcifying cells, the specks and the mind are
-  not. Drawn with that set and with every pipeline, a world differs by the specks alone.
+  split-off pipelines have landed (`few`, a bit of `view.flags`). The lean composite, the coarse kernels and bonds are in
+  it; the loupe, the close-up, the fine cell lists, jelly, the ice, mud, calcifying cells and the specks are not. Drawn with that set and with every pipeline, a world differs by the specks alone.
 - **One pool from the first pipeline to the last** (`Engine._compile`): up to ten at once on a desktop (`compileWidth`),
   longest first, the needed ones after or among the first wave and the rest behind them, so no core idles while
   `lifeMain` finishes; two at a time once the world runs. In that order the critical pipelines are also the first
   written to Chrome's cache, which on a start keeps the oldest 6 MiB.
-- **Firefox starts on the coarse kernels alone** (`createEngine`'s `serial`): a coarse kernel takes a 1/60 s step exactly
-  as the fine one does, so the fine pair waits. Once the world runs what is left is held (`lateHold`), each pipeline
-  being a second or more of the world standing still, until the viewer pauses, leaves the tab, or reaches for what needs
-  one (`want`: the loupe picked up, a cell examined).
+- **A world starts on the coarse kernels alone** (`COARSE_PIPES`, `Engine._kernel`): a coarse kernel takes a 1/60 s step
+  exactly as the fine one does, so the fine pair lands later. The fine replay of a cell's mind is never compiled there.
+- **What only some visits use compiles when first reached for** (`LAZY`, `Engine.want`): a watched cell's mind, the
+  pipette's bore, portraits, cells without their insides. Together they are about 2 MB of the 12.5 the page's pipelines
+  come to, of which Chrome keeps 6.
+- **Firefox holds the rest once the world runs** (`createEngine`'s `serial`, `lateHold`), each pipeline being a second or
+  more of the world standing still, until the viewer pauses, leaves the tab, or reaches for what needs one (the loupe
+  picked up, a cell examined); one at a time, so a held one never queues behind others already asked for.
 - **The measured count is kept** for two weeks on the same GPU, view size and shaders (`keptCount`).
 - **A first visit skips the cache-clearing request** (`freshShaders`): it has nothing old to clear.
 

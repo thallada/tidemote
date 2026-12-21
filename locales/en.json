@@ -167,7 +167,7 @@
   "intro.fs.hint": "Full screen",
   "intro.tagline": "A living world of evolving cells.",
   "intro.calib": "Starting the GPU",
-  "intro.slow-firefox": "Firefox compiles Tidemote's shaders one at a time, so its first start takes a minute or more. In Chrome or Edge it starts in seconds.",
+  "intro.slow-firefox": "Firefox compiles Tidemote's shaders one at a time, so each start can take most of a minute. In Chrome or Edge it starts in seconds.",
   "intro.begin": "Begin",
   "menu.row.aria": "World parameters",
   "menu.continue": "Continue",

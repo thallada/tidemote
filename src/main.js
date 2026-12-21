@@ -168,7 +168,7 @@ gpuNote(throttles);
   $('intro-about').append(about);
 }
 // Where shaders compile one at a time (Firefox, serialCompile), a start still loading after SLOW_NOTE ms says that
-// Chrome or Edge is quicker (Chrome is ready in about 30 s on an RTX 4070 Ti, Firefox in about 75)
+// Chrome or Edge is quicker (an RTX 4070 Ti, December 2026: Chrome is ready in about 11 s on a first visit, Firefox in about 40 on every one)
 const SLOW_NOTE = 20000;
 if (serialCompile) setTimeout(() => { if (!$('intro').classList.contains('ready') && $('nogpu').hidden) $('intro-slow').hidden = false; }, SLOW_NOTE);
 
