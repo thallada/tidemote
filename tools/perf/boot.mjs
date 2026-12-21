@@ -56,7 +56,7 @@ const probe = (salt) => `<script>(() => {
   const frames = [];
   const send = (why, last = true) => { if (sent) return; sent = last; const T = globalThis.__tidemote;
     fetch(last ? '/report' : '/sofar', { method: 'POST', body: JSON.stringify({ why, now: now(), readyAt, begun, boot: T?.boot, late: T?.eng?.late && { ...T.eng.late }, count: T?.eng?.count, calib: T?.perf?.calib, pipes: P, mods: M, frames, long, errors, ua: navigator.userAgent, size: [innerWidth, innerHeight, devicePixelRatio], hidden: document.hidden }) }); };
-  const idle = () => P.every((p) => p.end != null) && (() => { const L = globalThis.__tidemote?.eng?.late; return !L || L.done >= L.total; })();
+  const idle = () => P.every((p) => p.end != null) && (() => { const L = globalThis.__tidemote?.eng?.late; return !L || L.done >= L.total || L.held; })();
   const tick = (t) => { if (begun && !sent) { frames.push(+t.toFixed(1)); requestAnimationFrame(tick); } };
   // (what there is so far, so a run given up on still says how far it came)
   const so = setInterval(() => (sent ? clearInterval(so) : send('timed out', false)), 5000);
