@@ -38,6 +38,7 @@ import { createLadder } from './ladder.js';
 import { createPipette, setDownJob, mergeJobs, bodiesOf, PIPE_LIMIT } from './pipette.js';
 import { miniCard, setThumb, hasThumb, dropThumb } from './minicard.js';
 import { stage, bodyOf, portraitCells } from './studio.js';
+import { requestDeviceWithin } from './limits.js';
 import { studioPortrait } from './studiorender.js';
 import { encodeImages, encodeBytes } from './encode.js';
 import { KNOBS, decide, costOf, adaptation, judge, BUSY, holdAfter, slowerFirst, fasterFirst } from './tuner.js';
@@ -409,9 +410,10 @@ async function boot(tries = 4) {
       [], { id: 'err.few-buffers', extra: { limits } });
     return;
   }
-  const device = await adapter.requestDevice({
-    requiredFeatures: hasTS ? ['timestamp-query'] : [],
-    requiredLimits: {
+  // (asked again with a limit lowered where the device refuses one that the adapter listed: src/limits.js)
+  const device = await requestDeviceWithin(adapter, {
+    features: hasTS ? ['timestamp-query'] : [],
+    limits: {
       maxStorageBufferBindingSize: Math.min(lim.maxStorageBufferBindingSize, 2 ** 31 - 4),
       maxBufferSize: Math.min(lim.maxBufferSize, 2 ** 31 - 4),
       maxStorageBuffersPerShaderStage: Math.min(lim.maxStorageBuffersPerShaderStage, STORAGE_BUFFERS),
