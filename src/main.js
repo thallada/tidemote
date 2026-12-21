@@ -59,6 +59,8 @@ import { canReport, reporting, setReporting, startReports, describeGpu, describe
 import { scrubText } from './telemetry.js';
 
 const $ = (id) => document.getElementById(id);
+// a visitor's first page here: nothing of Tidemote's kept in this browser yet (freshShaders)
+const firstVisit = (() => { try { return !Object.keys(localStorage).some((k) => k.startsWith('tidemote.')); } catch { return false; } })();
 // error reports, unless turned off (src/reports.js): from the first moment, so the GPU's start is covered too
 startReports();
 const canvas = $('stage');
@@ -321,6 +323,8 @@ async function freshShaders() {
   try {
     if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || typeof __TIDEMOTE_SHADERS__ === 'undefined') return;
     if (localStorage.getItem(key) === __TIDEMOTE_SHADERS__) return;
+    // (a first visit has no older shaders to clear, and must not wait on clearing them)
+    if (firstVisit) { localStorage.setItem(key, __TIDEMOTE_SHADERS__); return; }
     // (the answer comes once the browser has cleared its cache, which on a phone takes seconds (8 s on a Pixel 11 Pro):
     // the shaders' version is kept whenever it comes, so the next visit does not clear again, while boot waits 2 s at most)
     const asked = fetch('fresh-shaders.txt', { cache: 'no-store' })
