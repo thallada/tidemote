@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+143431146749", environment: "production", line: 2188, debugId: "1ba274fb-e520-4997-90a7-849275b1b4a8" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+55f92b90a93b", environment: "production", line: 2188, debugId: "f6f4fe31-efec-4738-9426-ee5d65a2147f" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -51698,6 +51698,13 @@ Reason: ${f2}`));
 
   // src/main.js
   var $3 = (id) => document.getElementById(id);
+  var firstVisit = (() => {
+    try {
+      return !Object.keys(localStorage).some((k2) => k2.startsWith("tidemote."));
+    } catch {
+      return false;
+    }
+  })();
   startReports();
   var canvas = $3("stage");
   var overlay = $3("overlay");
@@ -51946,6 +51953,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
       if (localStorage.getItem(key) === "2b4af411b03296e6") return;
+      if (firstVisit) {
+        localStorage.setItem(key, "2b4af411b03296e6");
+        return;
+      }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
           localStorage.setItem(key, "2b4af411b03296e6");
