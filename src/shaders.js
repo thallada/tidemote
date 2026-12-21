@@ -7176,6 +7176,8 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
   workgroupBarrier();
   // (every particle, or a culled view's: those of the grid rows in view)
   let culled = view.culled == 1u;
+  // (few: every resolved cell on the full list, until pointPrep's bare form has compiled)
+  let few = (view.flags & 2u) != 0u;
   var i = gid.x;
   var big = NONE;
   var bare = NONE;
@@ -7224,7 +7226,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             }
           } else {
             let neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
-            if (born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
+            if (few || born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
               big = atomicAdd(&quadN, 1u);
             } else {
               bare = atomicAdd(&bareN, 1u);
@@ -7245,6 +7247,8 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             } else if (p.kind == STONE) {
               // resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify)
               calc = atomicAdd(&calcN, 1u);
+            } else if (few) {
+              big = atomicAdd(&quadN, 1u);
             } else {
               bare = atomicAdd(&bareN, 1u);
             }
@@ -7822,6 +7826,26 @@ struct RecPO {
 }
 
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { return pointColor(i); }
+// Every particle as pointCell and pointColor draw one too small to resolve, whatever its size: what a world opens on,
+// seen whole, at a fraction of vsPoint's compile. The page's main view draws it, by fsPointSmall, until vsPoint's lands.
+@vertex fn vsPointFar(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> SmallPO {
+  let ii = pointAt(inst);
+  let p = parts[ii];
+  var o: SmallPO;
+  o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { return o; }
+  let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
+  if (any(abs(d) > view.res * 0.5 + vec2f(max(60.0, 2.0 * view.pointSize)))) { return o; }
+  let sp = spriteOf(p, ii);
+  if (sp.px <= 0.0) { return o; }
+  let footprint = select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  o.pos = toClip(d + corner * sp.px * footprint);
+  o.uv = corner * footprint;
+  o.col = sp.col;
+  o.shape = (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE);
+  return o;
+}
 // Every view also gathers the living alone (location 1), so its scene lays cells over the matter and stone
 // beneath them rather than averaging them in (overCells).
 struct PointOut { @location(0) all: vec4f, @location(1) live: vec4f };

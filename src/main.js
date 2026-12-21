@@ -73,7 +73,7 @@ const touchOnly = !matchMedia('(any-hover: hover)').matches;
 // A phone or tablet: its GPU slows by a third or more once it has run hot for a few minutes (thermal
 // throttling), and shares the GPU with the screen's compositor.
 // a browser that compiles pipelines one at a time, holding the GPU's queue meanwhile (Firefox's wgpu, 2026-12): the
-// second wave of shaders waits for the GPU's measure (kickLate)
+// second wave of shaders waits for the GPU's measure, and is held while the world runs (eng.lateHold)
 const serialCompile = /Firefox\//.test(navigator.userAgent);
 // the most storage buffers one shader stage binds (vsPoint, listMain, scatterMain): asked of the device, and an adapter
 // that allows fewer cannot run the page (boot)
@@ -333,6 +333,24 @@ async function freshShaders() {
     await Promise.race([asked, new Promise((r) => setTimeout(r, 2000))]);
   } catch { /* storage or network unavailable: compile as usual */ }
 }
+// The canvas's size for a scene drawn at dpr device pixels per CSS pixel (run's fit), and the dpr the page opens at
+function sizeCanvas(device, dpr) {
+  // (set even to the size it has, a canvas drops its SharedImage: primeCanvas)
+  const px = (css) => Math.min(device.limits.maxTextureDimension2D, Math.max(1, Math.round(css * dpr))), w = px(innerWidth), h = px(innerHeight);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+}
+const autoOr = (v, or) => (v == null || v === 'auto' ? or : v);
+const openingDpr = (prefs) => Math.min(devicePixelRatio || 1, 2, autoOr(prefs.density, 1)) * autoOr(prefs.scale, 1);
+// The canvas's SharedImage made before any shader compiles: made while Dawn is compiling pipelines it blocks
+// CrGpuMain (and Viz SwapBuffers) for seconds on Chrome.
+function primeCanvas(device, ctx) {
+  try {
+    const enc = device.createCommandEncoder();
+    enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
+    device.queue.submit([enc.finish()]);
+  } catch { /* device lost or canvas unready */ }
+}
 async function boot(tries = 4) {
   if (tries === 4) await freshShaders();
   if (!navigator.gpu) {
@@ -412,6 +430,8 @@ async function boot(tries = 4) {
   ctx.configure({ ...canvasConfig(device, format, plan.config), usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
   const specCtx = $('specimen').getContext('webgpu');
   specCtx.configure(canvasConfig(device, format, plan.config));
+  sizeCanvas(device, openingDpr(loadPrefs()));
+  primeCanvas(device, ctx);
   // #k={"shade":0.1} opens the page with tunables overridden (DEFAULT_K), to watch a variant live
   let K = {};
   const kHash = /[#&]k=([^&]*)/.exec(location.hash);
@@ -423,7 +443,7 @@ async function boot(tries = 4) {
   // the shaders' compile fills the first half of the loading bar (calibrate the rest)
   const bar = document.querySelector('.intro-rule i');
   const onProgress = (f) => { $('calib').textContent = tr('intro.compiling', 'Compiling shaders'); bar.style.width = `${Math.round(f * 50)}%`; };
-  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual', lean: !serialCompile }), lostWhile]); }
+  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual', lean: !serialCompile, serial: serialCompile }), lostWhile]); }
   catch (e) {
     const msg = String(e.message || e);
     if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -517,12 +537,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const box = $('compiling'), seg = $('cmp-seg'), num = $('cmp-n'), total = eng.late.total;
     seg.replaceChildren(...Array.from({ length: total }, () => document.createElement('i')));
     seg.style.setProperty('--w', `${total * 4}px`);
-    const show = ({ done }) => {
+    // (hidden while the rest is held: eng.lateHold)
+    const show = ({ done, held }) => {
+      box.hidden = !!held;
       for (let i = 0; i < total; i++) seg.children[i].classList.toggle('on', i < done);
       num.textContent = `${String(done).padStart(String(total).length, '0')}/${total}`;
       if (done >= total) { eng.onLate = null; box.classList.add('gone'); setTimeout(() => { box.hidden = true; }, 1000); }
     };
-    box.hidden = false;
     show(eng.late);
     eng.onLate = show;
   }
@@ -607,9 +628,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   for (const k of ['bloom', 'specks', 'lod']) if (prefs[k] !== undefined) eng.settings[k] = prefs[k];
   eng.maxScan = state.perf.scan ?? K.maxScan;
   document.body.classList.toggle('no-closeup', !state.closeup);
+  // what the kept count (prefs.measured) was measured with (calibrate): { as, px, at, small }
+  let measuredBy = prefs.measuredBy ?? null;
   const persist = () => {
     const s = eng.settings;
-    savePrefs({ v: PREFS_V, trails: trailIdx, bloom: s.bloom, specks: s.specks, lod: s.lod, map: state.map, haze: state.haze, labOpen: state.labOpen, auto: state.auto, loupeR: state.loupeR, currents: state.currents, closeup: state.closeup, prompts: state.prompts, songMarks: state.songMarks, notes: state.notes, water: state.water, waves: state.waves, look: state.look, grain: state.grain, focus: state.focus, hdr: dsp.hdr, peak: dsp.peak, wide: dsp.wide, fixed: state.fixed, events: state.events, ui: state.ui, reach: hand.reach, measured: gpuN(), ...state.perf });
+    savePrefs({ v: PREFS_V, trails: trailIdx, bloom: s.bloom, specks: s.specks, lod: s.lod, map: state.map, haze: state.haze, labOpen: state.labOpen, auto: state.auto, loupeR: state.loupeR, currents: state.currents, closeup: state.closeup, prompts: state.prompts, songMarks: state.songMarks, notes: state.notes, water: state.water, waves: state.waves, look: state.look, grain: state.grain, focus: state.focus, hdr: dsp.hdr, peak: dsp.peak, wide: dsp.wide, fixed: state.fixed, events: state.events, ui: state.ui, reach: hand.reach, measured: gpuN(), measuredBy, ...state.perf });
     document.body.classList.toggle('no-closeup', !state.closeup);
   };
   // the look (src/look.js, docs/look.md): Darkfield as the Display settings ask, how strong as a whole and how much
@@ -704,9 +727,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   function fit() {
     const base = Math.min(devicePixelRatio || 1, 2);
     dpr = density() * renderScale;
-    const maxDim = device.limits.maxTextureDimension2D;
-    canvas.width = Math.min(maxDim, Math.max(1, Math.round(innerWidth * dpr)));
-    canvas.height = Math.min(maxDim, Math.max(1, Math.round(innerHeight * dpr)));
+    sizeCanvas(device, dpr);
     overlay.width = Math.round(innerWidth * base);
     overlay.height = Math.round(innerHeight * base);
     eng.resize(canvas.width, canvas.height);
@@ -714,19 +735,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     railBottom = $('rail').getBoundingClientRect().bottom;
   }
   fit();
-  // Prime the WebGPU canvas's SharedImage before the second wave of shader compilation starts: creating it
-  // while Dawn is compiling pipelines blocks CrGpuMain (and Viz SwapBuffers) for seconds on Chrome.
-  try {
-    const enc = device.createCommandEncoder();
-    enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
-    device.queue.submit([enc.finish()]);
-  } catch { /* device lost or canvas unready */ }
-  // Firefox compiles pipelines one at a time in the GPU process, ahead of everything else queued there: the second wave
-  // started beside the GPU's measure held its frames and allocations for a minute (2026-12, an RTX 4070 Ti: 15 s to
-  // allocate, then no frame back while measured). There it starts once the GPU is measured (boot's calibrate), and
-  // lifeMain's lean kernels are left out (createEngine's lean).
-  const kickLate = () => eng.startLate();
-  if (!serialCompile) { setTimeout(kickLate, 50); requestAnimationFrame(kickLate); }
+  // Firefox compiles pipelines one at a time in the GPU process, ahead of everything else queued there: a second wave
+  // begun beside the GPU's measure held its frames and allocations for a minute (2026-12, an RTX 4070 Ti: 15 s to
+  // allocate, then no frame back while measured). There what Begin needs is all in the first wave (createEngine's
+  // serial) and the rest starts once the GPU is measured (boot's calibrate); once the world runs it is held, each
+  // pipeline being a second or more of the world standing still, until the viewer pauses or leaves the page, or reaches
+  // for something that needs one (Engine.want). Elsewhere the rest compiles on behind the world, two at a time.
+  if (serialCompile) eng.lateHold = () => introHidden && !state.paused && !document.hidden;
   addEventListener('resize', () => { fit(); if (lab) drawWorldChart(); });
 
   // ------------------------------------------------------------ camera
@@ -1127,11 +1142,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       }
       if (calText.textContent === mine) calText.textContent = text;
     })();
-    // (where pipelines compile one at a time, each one still to come holds the world's frames for seconds: there the
-    // intro waits for the whole wave, its line counting them, up to three minutes)
-    const done = serialCompile ? () => L.done >= L.total : lateReady;
-    const share = serialCompile ? () => L.done / Math.max(1, L.total) : () => (L.need ? L.needDone / L.need : 1);
-    while (!done() && performance.now() - t0 < (serialCompile ? 180000 : LATE_WAIT)) { setBar(0.75 + 0.25 * share()); await sleep(100); }
+    // (where pipelines compile one at a time none is needed by now: createEngine's serial)
+    while (!lateReady() && performance.now() - t0 < LATE_WAIT) { setBar(0.75 + 0.25 * (L.needDone / L.need)); await sleep(50); }
     barFull = true;
     setBar(1);
   }
@@ -1157,7 +1169,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const MATURE_LIVING = 0.5;
   // a desktop GPU that runs this many particles at 60 fps gets worlds sized for 60 fps; below it, for 30 (calibrate)
   const AUTO_60 = 102400;
-  const LIVING_PASSES = new Set(['senseMain', 'lifeMain', 'contactMain', 'bondBackMain', 'bodyTick']);
+  const LIVING_PASSES = new Set(['senseMain', 'lifeMain', 'senseMainCoarse', 'lifeMainCoarse', 'contactMain', 'bondBackMain', 'bodyTick']);
   // The founders' passes take tens of µs and Chrome rounds timestamps to 65.5 µs: a median of readings reads 0, while
   // their mean over many steps is the time.
   async function livingMs() {
@@ -1171,7 +1183,17 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     } catch { return 0; } finally { state.busy = false; }
   }
 
-  async function calibrate() {
+  // A count measured here in the last weeks, by these shaders on this GPU for a view of about this size, serves the next
+  // start without measuring again: a second or two on a fast GPU, several where the browser gives no timestamps. (An
+  // update that changes a shader measures anew, and so does Auto chosen in a menu.)
+  const measuredAs = () => [typeof __TIDEMOTE_SHADERS__ === 'undefined' ? '' : __TIDEMOTE_SHADERS__, ...['vendor', 'architecture', 'device'].map((k) => device.adapterInfo?.[k] ?? ''), hasTS].join(' ');
+  const KEEP_MEASURE = 14 * 86400e3;
+  function keptCount() {
+    const by = measuredBy, r = by && (canvas.width * canvas.height) / by.px;
+    return prefs.measured && by && by.as === measuredAs() && r > 0.8 && r < 1.25 && Math.abs(Date.now() - by.at) < KEEP_MEASURE ? prefs.measured : null;
+  }
+  // (kept: a count kept from an earlier visit will do)
+  async function calibrate(kept = false) {
     const maxN = maxParticles();
     // a count chosen in Settings skips the measuring
     if (state.perf.particles) {
@@ -1179,6 +1201,14 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       seedWorld(n);
       state.busy = false;
       // i18n: the intro's loading line: the world's particle count
+      calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n }), 1);
+      return n;
+    }
+    if (kept && keptCount()) {
+      const n = await allocDown(Math.min(keptCount(), maxN));
+      seedWorld(n);
+      state.busy = false;
+      if (measuredBy.small) gpuNote(true);
       calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n }), 1);
       return n;
     }
@@ -1265,6 +1295,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     mark('final');
     calStep(tr('intro.particles', '{n, plural, other {# particles}}', { n: final }), 1);
     measuredN = final;
+    measuredBy = { as: measuredAs(), px: canvas.width * canvas.height, at: Date.now(), small: n60 < AUTO_60 };
     persist();
     return final;
   }
@@ -4151,6 +4182,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     hand.set(id, eng.simTime);
     hear('pick', { tool: hand.tool });
     if (id !== 'loupe') lensAt = null;
+    else eng.want('point', 'loupe');
     if (inHand()) { takeOver(); endRide(); state.follow = false; }
     bench.render();
     view.render();
@@ -4160,6 +4192,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const reachOf = () => (hand.tool === 'loupe' ? { min: LOUPE_R.min, max: loupeMax(), v: loupeR(), text: tr('bench.reach-px', '{n} px', { n: 2 * loupeR() }) }
     : { min: REACH.min, max: REACH.max, v: hand.reach, text: fmtLen(hand.reach) });
   function setReach(r, say = false) {
+    if (hand.tool === 'loupe') eng.want('point', 'loupe');
     if (hand.tool === 'loupe') state.loupeR = Math.round(clamp(r, LOUPE_R.min, loupeMax()));
     else hand.reach = clamp(r, REACH.min, REACH.max);
     persist();
@@ -5423,7 +5456,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   let introHidden = false;
   function hideIntro() {
     if (introHidden || state.phase !== 'running') return;
-    introHidden = true; $('intro').classList.add('gone'); setTimeout(stopLoader, 1300); document.body.classList.add('live');
+    introHidden = true; if (!serialCompile) eng.lateWidth = 2; $('intro').classList.add('gone'); setTimeout(stopLoader, 1300); document.body.classList.add('live');
     // (a mouse resting over the world has the loupe at once, without first moving)
     if (mouseAt.on && document.elementFromPoint(mouseAt.x, mouseAt.y) === canvas) Object.assign(hover, mouseAt);
   }
@@ -7621,7 +7654,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     look: state.look, water: state.water, map: state.map, perf: { ...state.perf }, held: heldNow().map(([id, l]) => `${id}:${l}`).join(' '),
     view: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, throttles, save: SAVE_VERSION, boot: bootTimes,
   }));
-  calibrate().then(async () => {
+  calibrate(true).then(async () => {
     state.phase = 'running';
     bootTimes.running = Math.round(performance.now());
     crumb('boot', 'world running', { particles: eng.count }); // i18n-ignore (a report's breadcrumb)
