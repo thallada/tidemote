@@ -430,7 +430,8 @@ async function boot(tries = 4) {
   device.lost.then((info) => { if (started) fail(tr('err.device-lost', 'The GPU device was lost'),
     // i18n: {why} is the driver's own words (English, from the browser) or err.device-lost.reset
     tr('err.device-lost.detail', '{why} The running simulation was lost. Reload the page to start a new world.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') }), [RELOAD],
-    { id: 'err.device-lost', extra: { reason: info.reason, message: info.message } }); });
+    // (whether the page was in the background: a phone's system may take a hidden tab's GPU away, TIDEMOTE-F)
+    { id: 'err.device-lost', extra: { reason: info.reason, message: info.message, visibility: document.visibilityState } }); });
   device.addEventListener('uncapturederror', (e) => { console.error('[tidemote]', e.error.message); reportGpuError(e.error); });
 
   // the display: HDR and wide color as the screen can show them and the viewer asks (src/hdr.js, docs/hdr.md); the
@@ -478,6 +479,16 @@ async function boot(tries = 4) {
           // i18n: {why} is the browser's own words (English), such as "Device was destroyed."
           : tr('err.gpu-gave-up.detail', 'Your graphics driver stopped each time the simulation was being prepared, which can happen on older phones and graphics drivers. Updating the system and the browser may help; otherwise try another device. ({why})', { why }),
         [RELOAD], { id: 'err.gpu-gave-up', error: e, extra: { format, K } });
+      return;
+    }
+    // (Firefox's own shader compiler failing inside, on every try: "Internal error in ShaderStages { ... COMPUTE ... }
+    // shader: The parameter is incorrect." on Windows, Sentry TIDEMOTE-Y. Not Tidemote's shaders, which Chrome and Edge
+    // compile on the same computer: said so, and reported apart from a real compile error)
+    if (serialCompile && e?.reason === 'internal') {
+      fail(tr('err.firefox-compile', 'Firefox couldn\'t prepare the simulation'),
+        // i18n: {why} is the browser's own words (English), such as "Internal error in ShaderStages ... The parameter is incorrect."
+        tr('err.firefox-compile.detail', 'Firefox\'s WebGPU failed inside while preparing the simulation\'s shaders, each time it tried. Firefox\'s WebGPU is still new and fails on some machines; Chrome or Edge on this computer should run it. Updating Firefox and the graphics driver may also help. ({why})', { why: msg.split('\n')[0] }),
+        [RELOAD], { id: 'err.firefox-compile', error: e, extra: { format, K } });
       return;
     }
     fail(tr('err.compile', 'The simulation failed to compile'), msg, [], { id: 'err.compile', error: e, extra: { format, K } });

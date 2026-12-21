@@ -1024,8 +1024,13 @@ class Engine {
       }
     } catch (f) {
       const e = f?.e ?? f;
-      // a pipeline that fails validation is a shader error; anything else (a lost device) may pass on a retry
-      if (e?.reason !== 'validation') throw new Error(String(e?.message || e));
+      // a pipeline that fails validation is a shader error; anything else (a lost device) may pass on a retry. The
+      // reason goes with it: 'internal' is the browser's own compiler failing (Firefox's on Windows, TIDEMOTE-Y)
+      if (e?.reason !== 'validation') {
+        const err = new Error(String(e?.message || e));
+        if (e?.reason) err.reason = e.reason;
+        throw err;
+      }
       // (what its module's compile said, where the module is what failed)
       const errs = await this.compileErrors();
       throw new Error(compileFailure([e.message, ...errs].join('\n'), f?.label));
