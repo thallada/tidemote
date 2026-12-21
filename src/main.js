@@ -741,7 +741,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // serial) and the rest starts once the GPU is measured (boot's calibrate); once the world runs it is held, each
   // pipeline being a second or more of the world standing still, until the viewer pauses or leaves the page, or reaches
   // for something that needs one (Engine.want). Elsewhere the rest compiles on behind the world, two at a time.
-  if (serialCompile) eng.lateHold = () => introHidden && !state.paused && !document.hidden;
+  if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== 'running' || (introHidden && !state.paused));
   addEventListener('resize', () => { fit(); if (lab) drawWorldChart(); });
 
   // ------------------------------------------------------------ camera
@@ -1234,13 +1234,15 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     let t = await measure();
     if (calibCut) return n;
     mark('measure1');
-    // No frame came back while measuring: where the second wave's compiling holds the GPU's queue (Firefox, whose
-    // pipelines compile in the GPU process ahead of the frames; 2026-12 it read as 1000 ms and sized an RTX 4070 Ti's
-    // world at the fewest particles), the compiler is waited out and the GPU measured again. Still nothing: an
+    // No frame came back while measuring: the compiler, which may be holding the GPU's queue (read as 1000 ms, it once
+    // sized an RTX 4070 Ti's world at the fewest particles), is waited out and the GPU measured again. Still nothing: an
     // ordinary count, not the fewest, and the tuner adapts from there.
     if (t == null) {
       calStep(tr('intro.measuring', 'Measuring the GPU · {n, plural, other {# particles}}', { n }), 0.7);
-      await Promise.race([eng.startLate(), sleep(60000), cut]);
+      const seen = async () => { while (document.hidden) await sleep(200); };
+      // (a page no one sees draws no frame to measure: once it is seen, its shaders compiling on meanwhile)
+      if (document.hidden) { eng.startLate(); await Promise.race([seen(), cut]); }
+      else if (!serialCompile) await Promise.race([eng.startLate(), sleep(60000), cut]);
       if (calibCut) return n;
       t = await measure();
       if (calibCut) return n;

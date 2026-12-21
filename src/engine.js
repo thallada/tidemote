@@ -162,13 +162,15 @@ export async function createEngine(device, format, { hasTimestamps = false, K = 
 }
 
 // Yields at least one compositor frame so Viz SwapBuffers can present the loading animation between heavy GPU
-// compile bursts (falls back after 50 ms so background tabs still finish compiling).
-const yieldFrame = () => new Promise((r) => {
+// compile bursts (falls back after 50 ms so background tabs still finish compiling). None in a hidden page, which has
+// no frame to keep and whose timers the browser slows to one a second: left behind another window, Firefox sat idle for
+// 24 s of a 58 s start between one pipeline and the next (2026-12).
+const yieldFrame = () => (globalThis.document?.hidden ? Promise.resolve() : new Promise((r) => {
   let done = false;
   const fin = () => { if (!done) { done = true; r(); } };
   const id = setTimeout(fin, 50);
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { clearTimeout(id); setTimeout(fin, 0); });
-});
+}));
 
 // Runs a bounded pool of async pipeline compile jobs: probes the first job so warm-cache loads pay no stagger
 // delay, while cold compiles yield a compositor frame whenever >= 12 ms have elapsed since the last yield. next: the
@@ -213,7 +215,8 @@ const LEAN_IDLE = { IDLE_HAND: 1, IDLE_DRY: 1, IDLE_RAIN: 1, IDLE_DUCK: 1 };
 const COMPILE_COST = {
   lifeMain: 26, lifeMainCoarse: 27, pointPrep: 20, fsPoint: 15, 'fsPointLive+live': 13, 'fsBridge+live': 10,
   fsComposite: 11, 'fsPointRec+big': 9, senseMain: 10, senseMainCoarse: 10, listMain: 8, 'fsPointRec+tiny': 7,
-  fsLoupe: 8, fsIce: 8, fsField: 6, bodyTick: 6, matterMain: 5, fsStone: 5, 'fsStone edge': 4,
+  fsLoupe: 27, lifeMainCoarseLean: 24, mindMainCoarse: 22, lifeMainLean: 17, mindMain: 15, 'fsTubeLive+live': 13,
+  pointPrepBare: 11, fsIce: 8, fsField: 6, bodyTick: 6, matterMain: 5, fsStone: 5, 'fsStone edge': 4,
   'fsFlagellum+live': 4, 'fsEvent+live': 4,
 };
 
@@ -1102,11 +1105,15 @@ class Engine {
     // first moments need (job.need: cells' insides and bridges, jelly, the coarse steps), which the page's Begin waits
     // for; held: the rest waits (lateHold)
     this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
-    for (const j of need) j.w = cost(j);
+    for (const j of [...need, ...rest]) j.w = cost(j);
+    // The rest longest first too, where several compile at once: Chrome keeps only the first 6 MiB of compiled shaders
+    // written to its cache (docs/desktop.md, Shader cache), and short ones begun beside the last of those needed were
+    // written before it, so lifeMainCoarse compiled again on every visit (4.7 s, all of the wait before Begin).
+    if (!this._serial) rest.sort(by);
     const width = compileWidth();
     // longest first; with few at once the first wave ahead of what else is needed, so its world is measured sooner
     const queue = width > 3 ? [...first, ...need].sort(by) : [...first.sort(by), ...need.sort(by)];
-    this.lateWidth = this._serial ? 2 : width; // (serial: one compiling and one waiting its turn)
+    this.lateWidth = this._serial ? 6 : width; // (serial: one compiling and the next waiting their turn)
     const go = this._serial ? new Promise((r) => { this._lateGo = r; }) : null;
     const next = () => queue.shift() ?? (go || this.lateHold ? held() : rest.shift());
     const held = async () => {

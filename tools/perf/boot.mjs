@@ -91,6 +91,8 @@ function profile() {
     fs.writeFileSync(path.join(dir, 'user.js'), Object.entries({
       'dom.webgpu.enabled': true, 'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'datareporting.policy.dataSubmissionEnabled': false,
       'browser.startup.homepage_override.mstone': 'ignore', 'toolkit.telemetry.reportingpolicy.firstRun': false, 'browser.sessionstore.resume_from_crash': false, 'termsofuse.bypassNotification': true,
+      // (a window behind another counts as hidden there: no frames, timers once a second)
+      'widget.windows.window_occlusion_tracking.enabled': false,
       'app.update.enabled': false, 'app.normandy.enabled': false, 'browser.tabs.warnOnClose': false,
     }).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
   }
