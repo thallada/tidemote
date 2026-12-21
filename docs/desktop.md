@@ -271,8 +271,12 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
   before any page or header can act, so the first visit after an update compiles what changed (about
   3 s), the second what the clear took (about 3.5 s), and loads are back to 0.6 s from the third.
   Measured: without it 4.6, 3.1, 3.0 s on, never better.
-- Not done: keeping the compiled set well under 6 MiB (fewer inlined call sites in the largest
-  kernels) would leave room for an update and for other sites' WebGPU.
+- By December 2026 the compiled set was three times what the cache holds (123 pipelines, 18 MiB on disk; an RTX 4070
+  Ti, `tools/perf/boot.mjs`), so some compile again on every visit whatever is done. Which ones is a matter of order:
+  loaded newest first, each past 6 MiB pushing out the earliest loaded, the oldest 6 MiB written are what a start finds.
+  The page therefore compiles what Begin needs first and the rest longest first behind it (`Engine._compile`), so that
+  what is lost is what no one waits for (docs/performance.md, Starting up).
+- Not done: keeping the compiled set well under 6 MiB would leave room for an update and for other sites' WebGPU.
 
 The desktop app was measured with `runs/perf/cpu/boot-read.mjs`, also a one-off outside the repo (it reads
 `__tidemote.boot` from an app started with `--remote-debugging-port`, attaching after it started:

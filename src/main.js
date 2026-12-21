@@ -502,6 +502,8 @@ const fmtStop = (v) => (v === 'fast' ? tr('speed.fast', 'Fast') : v === Infinity
 const WARM_UNTIL = 120;
 // Begin waits at most this long (ms) after the GPU is measured for the shaders a world's first moments need (awaitLate)
 const LATE_WAIT = 15000;
+// Firefox: how long (ms) Begin has shown before the shaders held back compile on behind the intro (eng.lateHold)
+const BEGIN_GRACE = 2500;
 // The fewest particles a world is made with (Auto's measure and Settings' smallest): 8k for the weakest phones (4k
 // worlds collapse, docs/performance.md)
 const MIN_PARTICLES = 8192;
@@ -741,7 +743,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // serial) and the rest starts once the GPU is measured (boot's calibrate); once the world runs it is held, each
   // pipeline being a second or more of the world standing still, until the viewer pauses or leaves the page, or reaches
   // for something that needs one (Engine.want). Elsewhere the rest compiles on behind the world, two at a time.
-  if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== 'running' || (introHidden && !state.paused));
+  // (nor at once when Begin shows, so one pressed there and then is not met by a frozen world)
+  if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== 'running' || (introHidden ? !state.paused : performance.now() - (bootTimes.ready ?? Infinity) < BEGIN_GRACE));
   addEventListener('resize', () => { fit(); if (lab) drawWorldChart(); });
 
   // ------------------------------------------------------------ camera

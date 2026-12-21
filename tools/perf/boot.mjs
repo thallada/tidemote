@@ -15,6 +15,10 @@
 // --particles N the world's size (skips the page's measure of the GPU; 0, the default, measures as a visitor's page does)
 // --args "..."  more flags for the browser; --timeout S (240) gives a run up
 //
+// --stay S      warm, update: the visits before those measured stay open S seconds (Chrome trims its shader cache on disk
+//               only once it has run for some minutes, so a player's next visit finds less than a quick reload does)
+// --sizes 1     one visit in a fresh profile, its pipelines compiled one at a time, and what each left in Chrome's cache
+//
 // Each page posts its own numbers: every pipeline's creation (asked, done), every module's, and the page's milestones
 // (ms since navigation). A summary is printed: medians, and the pipelines longest to compile.
 import http from 'node:http';
@@ -28,6 +32,7 @@ import { CHROME } from '../lib/browser.mjs';
 const o = { ...cliArgs(), args: arg('args', '') };
 const browser = o.browser || 'chrome', mode = o.mode || 'cold', runs = +(o.runs || 3), timeout = +(o.timeout || 240) * 1000;
 const htmls = (o.html || 'dist/tidemote.html').split(',').map((f) => path.resolve(f));
+const stay = +(o.stay || 0) * 1000, sizes = !!o.sizes;
 const play = o.begin ? +(o.play || 8) : 0, particles = +(o.particles || 0);
 const FIREFOX = process.platform === 'win32' ? 'C:\\Program Files\\Mozilla Firefox\\firefox.exe' : process.platform === 'darwin' ? '/Applications/Firefox.app/Contents/MacOS/firefox' : 'firefox';
 const exe = o.exe || (browser === 'firefox' ? FIREFOX : CHROME);
@@ -49,13 +54,15 @@ const probe = (salt) => `<script>(() => {
     }
   }
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) long.push([+e.startTime.toFixed(0), +e.duration.toFixed(0)]); }).observe({ entryTypes: ['longtask'] }); } catch {}
+  ${sizes ? `let turn = Promise.resolve();
+  for (const k of ['createComputePipelineAsync', 'createRenderPipelineAsync']) { const f = D[k]; D[k] = function (d) { const r = turn.then(() => f.call(this, d)); turn = r.catch(() => {}).then(() => new Promise((g) => setTimeout(g, 250))); return r; }; }` : ''}
   const errors = [];
   addEventListener('error', (e) => errors.push(String(e.message).slice(0, 300)));
   const ce = console.error; console.error = (...a) => { errors.push(a.map(String).join(' ').slice(0, 400)); ce.apply(console, a); };
   let begun = 0, sent = false, readyAt = 0;
   const frames = [];
   const send = (why, last = true) => { if (sent) return; sent = last; const T = globalThis.__tidemote;
-    fetch(last ? '/report' : '/sofar', { method: 'POST', body: JSON.stringify({ why, now: now(), readyAt, begun, boot: T?.boot, late: T?.eng?.late && { ...T.eng.late }, count: T?.eng?.count, calib: T?.perf?.calib, pipes: P, mods: M, frames, long, errors, ua: navigator.userAgent, size: [innerWidth, innerHeight, devicePixelRatio], hidden: document.hidden }) }); };
+    fetch(last ? '/report' : '/sofar', { method: 'POST', body: JSON.stringify({ why, origin: performance.timeOrigin, now: now(), readyAt, begun, boot: T?.boot, late: T?.eng?.late && { ...T.eng.late }, count: T?.eng?.count, calib: T?.perf?.calib, pipes: P, mods: M, frames, long, errors, ua: navigator.userAgent, size: [innerWidth, innerHeight, devicePixelRatio], hidden: document.hidden }) }); };
   const idle = () => P.every((p) => p.end != null) && (() => { const L = globalThis.__tidemote?.eng?.late; return !L || L.done >= L.total || L.held; })();
   const tick = (t) => { if (begun && !sent) { frames.push(+t.toFixed(1)); requestAnimationFrame(tick); } };
   // (what there is so far, so a run given up on still says how far it came)
@@ -73,7 +80,7 @@ const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/report') { let s = ''; req.on('data', (c) => { s += c; }); req.on('end', () => { res.end(); current?.done(JSON.parse(s)); }); return; }
   if (url === '/sofar') { let s = ''; req.on('data', (c) => { s += c; }); req.on('end', () => { res.end(); if (current) current.sofar = JSON.parse(s); }); return; }
-  if (url === '/fresh-shaders.txt') { res.writeHead(200, { 'content-type': 'text/plain', 'clear-site-data': '"cache"', 'cache-control': 'no-store' }); res.end('ok'); return; }
+  if (url === '/fresh-shaders.txt') { console.log('  (the page asked for its old shaders to be cleared)'); res.writeHead(200, { 'content-type': 'text/plain', 'clear-site-data': '"cache"', 'cache-control': 'no-store' }); res.end('ok'); return; }
   if (url !== '/') { res.writeHead(404); res.end(); return; }
   // (Sentry off: a tool's run is nobody's report)
   const html = fs.readFileSync(current.html, 'utf8').replace(/<head[^>]*>/, (m) => m + probe(salt));
@@ -98,12 +105,13 @@ function profile() {
   }
   return dir;
 }
-async function visit(html, dir) {
+async function visit(html, dir, open = 0) {
   const flags = browser === 'firefox' ? ['-no-remote', ...(process.platform === 'win32' ? ['-wait-for-browser'] : []), '-profile', dir, ...(o.args ? o.args.split(' ') : []), base]
     : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(o.args ? o.args.split(' ') : []), base];
   const report = new Promise((done) => { current = { html, done }; });
   const p = spawn(exe, flags, { stdio: o.verbose ? 'inherit' : 'ignore', detached: process.platform !== 'win32' });
   const r = await Promise.race([report, sleep(timeout).then(() => current.sofar || { why: 'timed out, the page never answered' }), new Promise((done) => p.on('error', (e) => done({ why: `cannot start ${exe}: ${e.message}` })))]);
+  if (open) await sleep(open);
   // (a moment for the browser to write its cache to disk)
   await sleep(mode === 'warm' || mode === 'update' ? 3000 : 300);
   kill(p);
@@ -129,6 +137,22 @@ const keep = (html, i, r) => {
   const b = r.boot || {};
   console.log(`${x.html} #${i}: ${r.why} · device ${b.device} engine ${b.engine} running ${b.running} ready ${b.ready} · every shader ${Math.round(Math.max(0, ...(r.pipes || []).map((q) => q.end || 0)))} · ${r.pipes?.length} pipelines · ${r.count} particles${r.errors?.length ? ` · ${r.errors.length} errors: ${r.errors[0]}` : ''}`);
 };
+// what each pipeline left in the cache: the files written between its end and the next one's
+if (sizes) {
+  for (const html of htmls) {
+    const dir = profile(), r = await visit(html, dir), at = path.join(dir, 'Default', 'DawnWebGPUCache');
+    const files = fs.readdirSync(at).filter((f) => f.startsWith('f_')).map((f) => { const x = fs.statSync(path.join(at, f)); return [x.mtimeMs - r.origin, x.size / 1024]; });
+    const ps = r.pipes.filter((q) => q.end != null).sort((a, b) => a.end - b.end).map((q) => ({ label: q.label, end: q.end, kb: 0, n: 0 }));
+    let first = 0;
+    for (const [t, kb] of files) { const i = ps.findIndex((q, j) => t < (ps[j + 1]?.end ?? Infinity) - 60 && t >= q.end - 60); if (i < 0) { first += kb; continue; } ps[i].kb += kb; ps[i].n++; }
+    console.log(`${name(html)}: ${r.why}, ${ps.length} pipelines, ${files.length} files of ${Math.round(files.reduce((a, x) => a + x[1], 0))} KB (${Math.round(first)} KB before any)`);
+    let sum = 0;
+    for (const q of ps) console.log(`  ${(q.end / 1000).toFixed(1).padStart(6)} s ${String(Math.round(q.kb)).padStart(5)} KB in ${q.n}  sum ${String(Math.round(sum += q.kb)).padStart(6)}  ${q.label}`);
+    if (o.out) { fs.mkdirSync(path.dirname(path.resolve(o.out)), { recursive: true }); fs.writeFileSync(o.out, JSON.stringify({ html: name(html), ps, files })); }
+    await drop(dir);
+  }
+  process.exit(0);
+}
 let s0 = +(o.salt || 1 + (Date.now() % 1500));
 if (mode === 'cold' || mode === 'fresh') {
   for (let i = 0; i < runs; i++) for (const html of i % 2 ? [...htmls].reverse() : htmls) {
@@ -141,14 +165,14 @@ if (mode === 'cold' || mode === 'fresh') {
   for (const html of htmls) {
     const dir = profile();
     // (twice: the first clears the browser's cache as it goes where the page's shaders are new to it)
-    await visit(html, dir); await visit(html, dir);
+    await visit(html, dir, stay); await visit(html, dir, stay);
     for (let i = 0; i < runs; i++) keep(html, i, await visit(html, dir));
     await drop(dir);
   }
 } else {
   const dir = profile();
-  await visit(htmls[0], dir); await visit(htmls[0], dir);
-  for (let i = 0; i < runs; i++) keep(htmls[1], i, await visit(htmls[1], dir));
+  await visit(htmls[0], dir, stay); await visit(htmls[0], dir, stay);
+  for (let i = 0; i < runs; i++) { keep(htmls[1], i, await visit(htmls[1], dir)); cacheOf(dir); }
   await drop(dir);
 }
 server.close();

@@ -9,14 +9,19 @@
 // --lamp, --pond: the hand's lamp lit, or the water low, through the run: the engine must pick the full kernels then
 // (the lean run then matches as well); with --force the lean kernels are taken all the same, a control: the lamp's
 // light or the shore left out, the worlds part.
+// --coarse (with --ticks 1): the coarse kernels against the fine ones on 1/60 s steps instead, which a page whose browser
+// compiles one pipeline at a time starts on alone (Engine._kernel): every word must match there too.
 import { stepArgs, grownWorld, living, diffState, report } from './lib/stepcheck.mjs';
 
-const v = stepArgs({ lamp: { type: 'boolean' }, pond: { type: 'boolean' }, force: { type: 'boolean' } });
+const v = stepArgs({ lamp: { type: 'boolean' }, pond: { type: 'boolean' }, force: { type: 'boolean' }, coarse: { type: 'boolean' } });
 const { device, eng, name, S, frame } = await grownWorld(v, (e) => { if (v.force) e._stepLean = () => true; });
 
-async function run(lean) {
+const fine = eng._kernel;
+async function run(other) {
+  const lean = other && !v.coarse;
   eng.writeState(S);
   eng.leanSteps = lean;
+  if (v.coarse) eng._kernel = other ? (name) => name + 'Coarse' : fine;
   if (v.lamp) eng.hand.set([eng.grid[0] / 2, eng.grid[1] / 2, 3, 0.8], 0);
   if (v.pond) eng.level = 0.4;
   let picked = 0;
@@ -34,6 +39,6 @@ const ref = await run(false), again = await run(false), lean = await run(true);
 report([
   `${name}: ${v.n} particles (${living(S)} living), ${v.steps} steps of ${v.ticks} ticks from one moment${v.lamp ? ', the lamp lit' : ''}${v.pond ? ', the water low' : ''}${v.force ? ', the lean kernels forced' : ''}`,
   `full again vs full: ${JSON.stringify(diffState(ref.st, again.st))}`,
-  `lean vs full:       ${JSON.stringify(diffState(ref.st, lean.st))}  (lean kernels in ${lean.picked} of ${v.steps} steps; full runs ${ref.picked + again.picked})`,
+  `${v.coarse ? 'coarse vs fine:  ' : 'lean vs full:    '}   ${JSON.stringify(diffState(ref.st, lean.st))}  (lean kernels in ${lean.picked} of ${v.steps} steps; full runs ${ref.picked + again.picked})`,
   `living at the end: ${living(ref.st)} / ${living(again.st)} / ${living(lean.st)}`,
 ]);
