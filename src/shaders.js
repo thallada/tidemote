@@ -3581,7 +3581,8 @@ fn contactMain(@builtin(global_invocation_id) gid: vec3u) {
   let pullR = select(${f(K.sheathPullReach)}, ${f(K.tearSpillReach)}, spill);
   let myHull = select(myR, myR + ${f(K.sheathGap)}, myJ == JELLY_WALL);
   // (how far off a wall's cell this cell looks for one: a plain cell, for the two nearest, whose triangles hold it off)
-  let wallFar = select(select(select(${f(K.sheathGap)}, ${f(K.sheathPullReach)}, myJ == JELLY_WALL), ${f(K.sheathGap + K.sheathReach)}, myJ == 0u), ${f(K.tearSpillReach)}, spill);
+  let wallReach = select(${f(K.sheathGap)}, ${f(K.sheathPullReach)}, myJ == JELLY_WALL);
+  let wallFar = select(select(wallReach, ${f(K.sheathGap + K.sheathReach)}, myJ == 0u), ${f(K.tearSpillReach)}, spill);
   // the two nearest wall cells of another species to a plain cell, tried after the walk: each one word, its distance²
   // in thousandths in the top 9 bits and its sorted index in the 23 below (8M cells), so the nearer is the smaller
   var wallA = NONE;
@@ -8826,7 +8827,8 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           } else if (ARCH_MODE == 1u) {
             var veil = 0.0;
             if (arch == 5u) { veil = smoothstep(0.24, 0.78, 0.62 * (wXY.x + 0.5) + 0.38 * (wXY.y + 0.5)) * (1.0 - 0.26 * rho2); }
-            let lSc = select(select(2.75, 4.25, arch == 3u), 6.0, arch == 5u) * spScale;
+            let lSc3 = select(2.75, 4.25, arch == 3u);
+            let lSc = select(lSc3, 6.0, arch == 5u) * spScale;
             let lSalt = select(select(0x41c64e6du, 0x5deece6du, arch == 3u), 0x94d049bbu, arch == 5u);
             let lKeep = select(
               select(clamp(0.50 + 0.24 * full, 0.32, 0.82), clamp(0.22 + 0.68 * smoothstep(0.30, 0.78, nClump) * (0.65 + 0.45 * full), 0.14, 0.86), arch == 3u),
@@ -11935,8 +11937,12 @@ fn microNoise(p: vec2f, period: vec2f) -> vec3f {
 // Each body family's stroke width relative to its r (microBody's per-family width), as a select
 // chain: a dynamically indexed local array lands in stack memory on some GPUs.
 fn microWidth(family: u32) -> f32 {
-  return select(select(select(0.42, 0.36, family == 1u), select(0.22, 0.7, family == 3u), family >= 2u),
-    select(select(0.2, 1.0, family == 5u), select(1.0, 0.4, family == 7u), family >= 6u), family >= 4u);
+  // (each pair named first: a select between selects of bare literals is double math in Firefox's HLSL, CLAUDE.md)
+  let w01 = select(0.42, 0.36, family == 1u);
+  let w23 = select(0.22, 0.7, family == 3u);
+  let w45 = select(0.2, 1.0, family == 5u);
+  let w67 = select(1.0, 0.4, family == 7u);
+  return select(select(w01, w23, family >= 2u), select(w45, w67, family >= 6u), family >= 4u);
 }
 
 fn microBody(local: vec2f, h: vec4f, spacing: f32, ppu: f32, depth: f32, abundance: f32) -> vec4f {
@@ -12228,7 +12234,8 @@ fn boulder(uv: vec2f, wp: vec2f, ppu: f32) -> vec3f {
   let bio = mat >= 4u;
   // a little surface relief up close, least on glass and on skeletons, which carry their own (its noise only where
   // it shows: from afar it was worked out to be multiplied by 0)
-  let reliefK = fine * select(select(1.0, 0.3, bio), 0.0, glass || mat == 2u);
+  let reliefBio = select(1.0, 0.3, bio);
+  let reliefK = fine * select(reliefBio, 0.0, glass || mat == 2u);
   var relief = vec2f(0.0);
   if (reliefK > 0.0) {
     relief = reliefK * (0.35 * vec2f(stoneNoise(wp * 40.0) - 0.5, stoneNoise(wp * 40.0 + 7.3) - 0.5)
@@ -12283,7 +12290,8 @@ fn boulder(uv: vec2f, wp: vec2f, ppu: f32) -> vec3f {
   }
   // an edge scatters light: glass most, a bright line round each grain as in micrographs of sand and diatoms, opaque
   // and chalky grains a little (the look's darkfield rims add to it, from the scene, as on cells)
-  let scatter = edge * edge * edge * select(select(0.14, 0.06, mat == 2u), 0.4, glass) * 0.6;
+  let scatterMat = select(0.14, 0.06, mat == 2u);
+  let scatter = edge * edge * edge * select(scatterMat, 0.4, glass) * 0.6;
   lit += mix(col, vec3f(dot(col, vec3f(0.33))), 0.5) * scatter * tuck;
   let qGlint = pow(max(stoneNoise(wp * 135.0) - 0.68, 0.0) / 0.32, 3.0) * fine * tuck * (0.25 + 0.75 * diffuse);
   lit += mix(col, vec3f(dot(col, vec3f(0.33))), 0.35) * qGlint * 0.07;
@@ -15526,7 +15534,8 @@ fn backtrace(wp: vec2f, tau: f32) -> vec2f {
   let octave = ph.w;
   let tau = ph.y;
   let cycle = ph.z;
-  let spacing = select(select(0.008, 0.035, octave < 1.5), 0.055, octave < 0.5);
+  let spacingFine = select(0.008, 0.035, octave < 1.5);
+  let spacing = select(spacingFine, 0.055, octave < 0.5);
   let depth = select(1.0, 0.72, octave < 0.5);
   let ppu = mu.ppu;
   let L = microLattice(spacing, octave, depth);
@@ -15918,7 +15927,8 @@ fn catmullT(p0: vec2f, p1: vec2f, p2: vec2f, p3: vec2f, t: f32) -> vec2f {
   if (any(abs(rootPx) > view.res * 0.5 + vec2f(px * 3.8))) { return o; }
 
   let side = rec.w >> 30u;
-  let sideSign = select(select(1.0, -1.0, side == 1u), 0.0, side == 0u);
+  let sideTurn = select(1.0, -1.0, side == 1u);
+  let sideSign = select(sideTurn, 0.0, side == 0u);
   let effort = fl.effort;
   var pts: array<vec2f, 6>;
   pts[0] = vec2f(0.0);
@@ -16200,7 +16210,8 @@ fn eventSync(@builtin(local_invocation_index) l: u32) {
     } else {
       // Physical lunge stretch, snout thrust, phagosome tint, and live SDF membrane contortion!
       var rt = unpack2x16float(st.rate);
-      let lungeK = select(select(6.8, 10.5, ev == EV_KILL), 4.6, ev == EV_SCAVENGE);
+      let lungeKill = select(6.8, 10.5, ev == EV_KILL);
+      let lungeK = select(lungeKill, 4.6, ev == EV_SCAVENGE);
       rt -= lungeK * vec2f(cos(2.0 * angAT), sin(2.0 * angAT));
       st.rate = pack2x16float(rt);
       var pv = unpack2x16float(st.pearV);

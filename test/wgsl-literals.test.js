@@ -4,7 +4,8 @@
 // without FP64 (Intel Iris Xe, a Snapdragon's Adreno) then refuses the pipeline, "Internal error in ShaderStages
 // (COMPUTE) shader: The parameter is incorrect. (0x80070057)" (Sentry TIDEMOTE-Y; gfx-rs/wgpu#10925). Chrome's Tint
 // types its literals and never meets it. Write such an expression with a typed operand: f32(cond) for
-// select(0.0, 1.0, cond), or fold the constants into the select's arms.
+// select(0.0, 1.0, cond), fold the constants into the select's arms, or name a select in a let first. Microsoft's
+// compiler (dxc 1.9) on naga's HLSL found every case this scan knew before the fix, and more it now knows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../src/shaders.js';
@@ -67,7 +68,12 @@ export function doubleExpressions(src) {
     if (/^[A-Za-z_]/.test(tk) && peek() === '(') {
       const at = i - 1, a = args();
       // naga writes select(f, t, c) as (c ? t : f): a literal wherever both arms are
-      if (tk === 'select' && a.length === 3 && a[0].lit && a[1].lit) return lit(join(a[0].lit, a[1].lit), false);
+      if (tk === 'select' && a.length === 3 && a[0].lit && a[1].lit) {
+        const k = join(a[0].lit, a[1].lit);
+        // a select between selects of literals stays double too (microWidth's chain)
+        if (k === 'F' && (!a[0].c || !a[1].c)) flag('select', at);
+        return lit(k, false);
+      }
       if (INTRIN.has(tk) && a.length && a.every((v) => v.lit)) {
         const c = a.every((v) => v.c), k = a.reduce((m, v) => join(m, v.lit), 'I');
         if (!c && k === 'F') flag(tk, at);
@@ -92,10 +98,12 @@ test('the scan finds the expressions naga leaves to DXC in double', () => {
   assert.equal(doubleExpressions('let r = 0.27 + 0.04 * select(0.0, 1.0, j == 1u);').length >= 1, true);
   assert.equal(doubleExpressions('e = max(e, 1.35 + select(0.24, 0.42, m == 2u));').length, 1);
   assert.equal(doubleExpressions('let k = floor(select(1.5, 2.5, c));').length, 1);
+  assert.equal(doubleExpressions('return select(select(0.42, 0.36, f == 1u), select(0.22, 0.7, f == 3u), f >= 2u);').length, 1);
   // typed operands, constants and integers are not
   assert.deepEqual(doubleExpressions('let s = f32(a) - f32(b); let t = select(0.0, 1.0, a) * x; let u = 1.0 + 2.0 * 3.0;'), []);
   assert.deepEqual(doubleExpressions('let n = select(0, 1, a) + select(0, 1, b); let v = vec4<f32>(1.0, 0.0, 0.0, 1.0) * 2.0;'), []);
   assert.deepEqual(doubleExpressions('e = max(e, select(1.59, 1.77, m == 2u)); let w = select(-0.09, 0.09, p > 0.5) * len;'), []);
+  assert.deepEqual(doubleExpressions('let a = select(0.42, 0.36, f == 1u); let b = select(0.22, 0.7, f == 3u); return select(a, b, f >= 2u);'), []);
 });
 
 test('no shader computes in double on Firefox\'s D3D12 path', () => {
