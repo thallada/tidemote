@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+8d5f02538a43", environment: "production", line: 2188, debugId: "3160b743-9d56-4fbd-b099-fb544c252a2d" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+e2e3548b4168", environment: "production", line: 2188, debugId: "2302e003-d781-4d0e-a447-11af5e012305" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -24153,7 +24153,7 @@ ${m}`;
     if (late && late !== "manual") e.startLate();
     return e;
   }
-  var yieldFrame = () => new Promise((r) => {
+  var yieldFrame = () => globalThis.document?.hidden ? Promise.resolve() : new Promise((r) => {
     let done2 = false;
     const fin = () => {
       if (!done2) {
@@ -24209,7 +24209,13 @@ ${m}`;
     senseMainCoarse: 10,
     listMain: 8,
     "fsPointRec+tiny": 7,
-    fsLoupe: 8,
+    fsLoupe: 27,
+    lifeMainCoarseLean: 24,
+    mindMainCoarse: 22,
+    lifeMainLean: 17,
+    mindMain: 15,
+    "fsTubeLive+live": 13,
+    pointPrepBare: 11,
     fsIce: 8,
     fsField: 6,
     bodyTick: 6,
@@ -25089,10 +25095,11 @@ ${m}`;
       this._later = [];
       this._wants = /* @__PURE__ */ new Set();
       this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
-      for (const j2 of need) j2.w = cost(j2);
+      for (const j2 of [...need, ...rest]) j2.w = cost(j2);
+      if (!this._serial) rest.sort(by);
       const width = compileWidth();
       const queue = width > 3 ? [...first, ...need].sort(by) : [...first.sort(by), ...need.sort(by)];
-      this.lateWidth = this._serial ? 2 : width;
+      this.lateWidth = this._serial ? 6 : width;
       const go2 = this._serial ? new Promise((r) => {
         this._lateGo = r;
       }) : null;
@@ -52057,14 +52064,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "ef620a642d86859c") return;
+      if (localStorage.getItem(key) === "75b581b5410062b0") return;
       if (firstVisit) {
-        localStorage.setItem(key, "ef620a642d86859c");
+        localStorage.setItem(key, "75b581b5410062b0");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "ef620a642d86859c");
+          localStorage.setItem(key, "75b581b5410062b0");
         } catch {
         }
       }).catch(() => {
@@ -52462,7 +52469,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       railBottom = $3("rail").getBoundingClientRect().bottom;
     }
     fit3();
-    if (serialCompile) eng.lateHold = () => introHidden && !state.paused && !document.hidden;
+    if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== "running" || introHidden && !state.paused);
     addEventListener("resize", () => {
       fit3();
       if (lab) drawWorldChart();
@@ -52970,7 +52977,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "ef620a642d86859c", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "75b581b5410062b0", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;
@@ -53010,7 +53017,13 @@ ${stack2}`, contentType: "text/plain" }] : [];
       mark2("measure1");
       if (t == null) {
         calStep(tr("intro.measuring", "Measuring the GPU · {n, plural, other {# particles}}", { n: n2 }), 0.7);
-        await Promise.race([eng.startLate(), sleep(6e4), cut2]);
+        const seen = async () => {
+          while (document.hidden) await sleep(200);
+        };
+        if (document.hidden) {
+          eng.startLate();
+          await Promise.race([seen(), cut2]);
+        } else if (!serialCompile) await Promise.race([eng.startLate(), sleep(6e4), cut2]);
         if (calibCut) return n2;
         t = await measure2();
         if (calibCut) return n2;
