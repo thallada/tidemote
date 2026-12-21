@@ -173,8 +173,8 @@ const yieldFrame = () => (globalThis.document?.hidden ? Promise.resolve() : new 
 }));
 
 // Runs a bounded pool of async pipeline compile jobs: probes the first job so warm-cache loads pay no stagger
-// delay, while cold compiles yield a compositor frame whenever >= 12 ms have elapsed since the last yield. next: the
-// next job, or a promise of one, null when there are no more. width(): how many run at once now (a worker past it
+// delay, while cold compiles yield a compositor frame whenever >= 12 ms have elapsed since the last yield. next(idx):
+// the next job for the pool's worker idx, or a promise of one, null when there are no more. width(): how many run at once now (a worker past it
 // retires when its job is done).
 async function runCompilePool(next, width, runJob, aborted = () => false) {
   let lastYield = performance.now(), firstDone;
@@ -187,7 +187,7 @@ async function runCompilePool(next, width, runJob, aborted = () => false) {
         lastYield = performance.now();
         if (aborted()) break;
       }
-      const item = await next();
+      const item = await next(idx);
       if (!item) break;
       try { await runJob(item); } finally { firstDone(); }
     }
@@ -1115,9 +1115,11 @@ class Engine {
     const queue = width > 3 ? [...first, ...need].sort(by) : [...first.sort(by), ...need.sort(by)];
     this.lateWidth = this._serial ? 6 : width; // (serial: one compiling and the next waiting their turn)
     const go = this._serial ? new Promise((r) => { this._lateGo = r; }) : null;
-    const next = () => queue.shift() ?? (go || this.lateHold ? held() : rest.shift());
-    const held = async () => {
+    const next = (idx) => queue.shift() ?? (go || this.lateHold ? held(idx) : rest.shift());
+    // (one at a time where held: several asked for at once cannot be taken back when the viewer begins)
+    const held = async (idx) => {
       await go;
+      if (idx >= this.lateWidth) return null;
       const hold = (on) => { if (on !== this.late.held) { this.late.held = on; this.onLate?.(this.late); } };
       while (rest.length && !aborted()) {
         const i = this.lateHold?.() ? rest.findIndex((j) => this._wants.has(j.tag)) : 0;

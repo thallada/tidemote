@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+e2e3548b4168", environment: "production", line: 2188, debugId: "2302e003-d781-4d0e-a447-11af5e012305" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+0d5acd4c5af0", environment: "production", line: 2188, debugId: "d44fd007-1793-470a-9953-dacb97eea3f1" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -24180,7 +24180,7 @@ ${m}`;
           lastYield = performance.now();
           if (aborted()) break;
         }
-        const item = await next();
+        const item = await next(idx);
         if (!item) break;
         try {
           await runJob(item);
@@ -25103,9 +25103,10 @@ ${m}`;
       const go2 = this._serial ? new Promise((r) => {
         this._lateGo = r;
       }) : null;
-      const next = () => queue.shift() ?? (go2 || this.lateHold ? held() : rest.shift());
-      const held = async () => {
+      const next = (idx) => queue.shift() ?? (go2 || this.lateHold ? held(idx) : rest.shift());
+      const held = async (idx) => {
         await go2;
+        if (idx >= this.lateWidth) return null;
         const hold = (on2) => {
           if (on2 !== this.late.held) {
             this.late.held = on2;
@@ -52064,14 +52065,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "75b581b5410062b0") return;
+      if (localStorage.getItem(key) === "f814e138af9885d7") return;
       if (firstVisit) {
-        localStorage.setItem(key, "75b581b5410062b0");
+        localStorage.setItem(key, "f814e138af9885d7");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "75b581b5410062b0");
+          localStorage.setItem(key, "f814e138af9885d7");
         } catch {
         }
       }).catch(() => {
@@ -52226,6 +52227,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
   var fmtStop = (v) => v === "fast" ? tr("speed.fast", "Fast") : v === Infinity ? tr("speed.max", "Max") : tr("speed.times", "×{v}", { v });
   var WARM_UNTIL = 120;
   var LATE_WAIT = 15e3;
+  var BEGIN_GRACE = 2500;
   var MIN_PARTICLES = 8192;
   var PARTICLE_SIZES = [8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608].filter((n2) => n2 >= MIN_PARTICLES);
   var EVENTS_ON = () => ({ on: true, ...Object.fromEntries(EVENT_TYPES.map((x2) => [x2, true])) });
@@ -52469,7 +52471,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       railBottom = $3("rail").getBoundingClientRect().bottom;
     }
     fit3();
-    if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== "running" || introHidden && !state.paused);
+    if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== "running" || (introHidden ? !state.paused : performance.now() - (bootTimes.ready ?? Infinity) < BEGIN_GRACE));
     addEventListener("resize", () => {
       fit3();
       if (lab) drawWorldChart();
@@ -52977,7 +52979,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "75b581b5410062b0", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "f814e138af9885d7", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;

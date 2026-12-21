@@ -1216,6 +1216,35 @@ there. Cold, the Pixel 11 Pro's page runs at 7.6 s; a Pixel 3's at 16-26 s (from
 with `runs/phone/compile-times.mjs`, a one-off kept outside the repo (each pipeline's start and finish, from inside
 the page: an init script wraps `create*PipelineAsync`).
 
+**One pool, and a smaller first set (2026-12-21).** By December the page compiled 87 pipelines before every shader had
+landed, and Begin always came from `LATE_WAIT` running out: the second wave started once the first was done, two at a
+time, and Chrome's cache was past its 6 MiB (docs/desktop.md, Shader cache), so the late ones compiled again on every
+visit. No browser takes a shader compiled ahead of time: WebGPU's only input is WGSL, and what each caches is its own
+affair (Chrome on disk; Firefox nothing between loads). What the page can choose is how much each pipeline is given, how
+many a start needs, in what order and how many at once:
+
+- **Each pipeline gets only its own code** (`wgslparts.js`, `cutDesc`): its entry point's module cut down to the
+  declarations it reaches, about 11 KB where the whole draw module is 356. {CUT}
+- **What a new world shows compiles first** (`need` in `defer`): seen whole it is sprites, so `vsPointFar` stands in for
+  the full point pipelines, and `listMain`/`pointPrep` put every resolved cell on the one list `recBig` draws until the
+  split-off pipelines have landed (`few`, a bit of `view.flags`). The lean composite, the coarse kernels, bonds and jelly
+  are in it; the loupe, the close-up, the fine cell lists, the ice, mud, calcifying cells, the specks and the mind are
+  not. Drawn with that set and with every pipeline, a world differs by the specks alone.
+- **One pool from the first pipeline to the last** (`Engine._compile`): up to ten at once on a desktop (`compileWidth`),
+  longest first, the needed ones after or among the first wave and the rest behind them, so no core idles while
+  `lifeMain` finishes; two at a time once the world runs. In that order the critical pipelines are also the first
+  written to Chrome's cache, which on a start keeps the oldest 6 MiB.
+- **Firefox starts on the coarse kernels alone** (`createEngine`'s `serial`): a coarse kernel takes a 1/60 s step exactly
+  as the fine one does, so the fine pair waits. Once the world runs what is left is held (`lateHold`), each pipeline
+  being a second or more of the world standing still, until the viewer pauses, leaves the tab, or reaches for what needs
+  one (`want`: the loupe picked up, a cell examined).
+- **The measured count is kept** for two weeks on the same GPU, view size and shaders (`keptCount`).
+- **A first visit skips the cache-clearing request** (`freshShaders`): it has nothing old to clear.
+
+{TABLE}
+
+Measured with `tools/perf/boot.mjs`, which starts a browser with nothing attached and has the page post its own times.
+
 ## Firefox
 
 Measured 2026-10-28 on the RTX 4070 Ti, Firefox 159 stable against Chrome 156, 2M particles. Firefox
@@ -1226,7 +1255,8 @@ under Puppeteer Firefox's frames came unevenly from the start) and a portable Fi
 - GPU work costs the same: a step 1.8–2.1 ms in both (timestamp queries).
 - Starting: about 30 s on every load. Firefox compiles pipelines one at a time on its single WebGPU
   thread (`create*PipelineAsync` included; bug 1968568) and keeps none between loads (wgpu has no D3D12
-  pipeline cache). The same DXC work Chrome does in parallel and caches. One at a time (seconds):
+  pipeline cache). (Since 2026-12 the
+  page starts on the 60 or so a new world needs and holds the rest: Starting up, above.) The same DXC work Chrome does in parallel and caches. One at a time (seconds):
   lifeMainCoarse 4.8, fsLoupe 4.5, lifeMain 3.1, fsComposite 2.6 twice (with and without the micro
   specks), mindMainCoarse 2.5, fsPoint 1.7, mindMain 1.7, contactGather 1.6; 29.6 in all.
 - Work done is noticed only when the page submits again or on a 100 ms timer (bug 1870699): with two
@@ -1512,6 +1542,9 @@ On the RTX 4070 Ti at ×32, frames over 22 ms fell from 12 or more per 15 s to 0
 All run Windows Chrome or Dawn on the real GPU through `tools/gpu-node.sh`. Keep benchmarks serial,
 and never during a balance gate.
 
+- `boot.mjs --browser chrome|firefox --html A,B --mode cold|warm|update --runs 3 --out OUT.json` times the page's start,
+  stage by stage, in a browser opened plainly with a profile of its own (a new player's first visit, a return, a visit
+  after an update), the pages in turn; `--begin 1 --play 20` also begins and records the frames that follow.
 - `bench.mjs --plan PLAN --out OUT.json` drives the built page. A plan names worlds (grown at Max
   once and saved to `runs/perf/worlds/`, so every scenario starts from the same moment) and
   scenarios: zoom (css px per world unit), speed, fps, render scale, a picked cell, sound, effects.
