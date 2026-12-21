@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+55f92b90a93b", environment: "production", line: 2188, debugId: "f6f4fe31-efec-4738-9426-ee5d65a2147f" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+8d5f02538a43", environment: "production", line: 2188, debugId: "3160b743-9d56-4fbd-b099-fb544c252a2d" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -9620,6 +9620,8 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
   workgroupBarrier();
   // (every particle, or a culled view's: those of the grid rows in view)
   let culled = view.culled == 1u;
+  // (few: every resolved cell on the full list, until pointPrep's bare form has compiled)
+  let few = (view.flags & 2u) != 0u;
   var i = gid.x;
   var big = NONE;
   var bare = NONE;
@@ -9668,7 +9670,7 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             }
           } else {
             let neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
-            if (born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
+            if (few || born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
               big = atomicAdd(&quadN, 1u);
             } else {
               bare = atomicAdd(&bareN, 1u);
@@ -9689,6 +9691,8 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
             } else if (p.kind == STONE) {
               // resolved calcifying cells draw in their own dedicated morph pipeline (vsCalcify / fsCalcify)
               calc = atomicAdd(&calcN, 1u);
+            } else if (few) {
+              big = atomicAdd(&quadN, 1u);
             } else {
               bare = atomicAdd(&bareN, 1u);
             }
@@ -10266,6 +10270,26 @@ struct RecPO {
 }
 
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { return pointColor(i); }
+// Every particle as pointCell and pointColor draw one too small to resolve, whatever its size: what a world opens on,
+// seen whole, at a fraction of vsPoint's compile. The page's main view draws it, by fsPointSmall, until vsPoint's lands.
+@vertex fn vsPointFar(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> SmallPO {
+  let ii = pointAt(inst);
+  let p = parts[ii];
+  var o: SmallPO;
+  o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  if ((p.kind == STONE && !stoneGhost(p)) || p.kind == FRAMBOID) { return o; }
+  let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
+  if (any(abs(d) > view.res * 0.5 + vec2f(max(60.0, 2.0 * view.pointSize)))) { return o; }
+  let sp = spriteOf(p, ii);
+  if (sp.px <= 0.0) { return o; }
+  let footprint = select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+  let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  o.pos = toClip(d + corner * sp.px * footprint);
+  o.uv = corner * footprint;
+  o.col = sp.col;
+  o.shape = (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE);
+  return o;
+}
 // Every view also gathers the living alone (location 1), so its scene lays cells over the matter and stone
 // beneath them rather than averaging them in (overCells).
 struct PointOut { @location(0) all: vec4f, @location(1) live: vec4f };
@@ -24114,21 +24138,19 @@ ${m}`;
     for (const k2 of ["compute", "vertex", "fragment"]) if (out[k2]?.module instanceof Shader) out[k2] = out[k2].module.stage(out[k2]);
     return out;
   }
-  async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true } = {}) {
+  async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true, serial = false } = {}) {
     const unknown = Object.keys(K3).filter((k2) => !(k2 in DEFAULT_K));
     if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(", ")} (see DEFAULT_K in shaders.js)`);
     const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K3 }, !!late);
     e._leanKernels = lean;
+    e._serial = !!late && serial;
     await e._initShaders(onProgress);
     if (!late) {
       const errs = await e.compileErrors();
       if (errs.length) throw new Error("Shader compile failed:\n" + errs.join("\n"));
     }
     await e.pipelinesReady(onProgress);
-    if (late) {
-      e.late = { done: 0, total: e._later.length, needDone: 0, need: e._later.filter((j2) => j2.need).length };
-      if (late !== "manual") e.startLate();
-    }
+    if (late && late !== "manual") e.startLate();
     return e;
   }
   var yieldFrame = () => new Promise((r) => {
@@ -24145,20 +24167,20 @@ ${m}`;
       setTimeout(fin, 0);
     });
   });
-  async function runCompilePool(queue, concurrency, runJob, aborted = () => false) {
+  async function runCompilePool(next, width, runJob, aborted = () => false) {
     let lastYield = performance.now(), firstDone;
     const firstProbe = new Promise((r) => {
       firstDone = r;
     });
     const worker = async (idx) => {
       if (idx > 0) await Promise.race([firstProbe, yieldFrame()]);
-      while (queue.length && !aborted()) {
+      while (idx < width() && !aborted()) {
         if (performance.now() - lastYield >= 12) {
           await yieldFrame();
           lastYield = performance.now();
           if (aborted()) break;
         }
-        const item = queue.shift();
+        const item = await next();
         if (!item) break;
         try {
           await runJob(item);
@@ -24167,21 +24189,30 @@ ${m}`;
         }
       }
     };
-    await Promise.all(Array.from({ length: concurrency }, (_, i) => worker(i)));
+    await Promise.all(Array.from({ length: width() }, (_, i) => worker(i)));
   }
+  var compileWidth = (cores = globalThis.navigator?.hardwareConcurrency || 4) => cores >= 12 ? Math.min(10, cores >> 1) : Math.max(2, Math.floor(cores / 3));
   var COARSE_PIPES = ["senseMainCoarse", "lifeMainCoarse", "bodyTick", "bodyArgs"];
   var LATE = /* @__PURE__ */ new Set([...COARSE_PIPES, "mindMain", "mindMainCoarse", "rangeMain"]);
   var LEAN_PIPES = ["lifeMainLean", "lifeMainCoarseLean"];
   var LEAN_IDLE = { IDLE_HAND: 1, IDLE_DRY: 1, IDLE_RAIN: 1, IDLE_DUCK: 1 };
   var COMPILE_COST = {
     lifeMain: 26,
+    lifeMainCoarse: 27,
+    pointPrep: 20,
     fsPoint: 15,
     "fsPointLive+live": 13,
+    "fsBridge+live": 10,
     fsComposite: 11,
+    "fsPointRec+big": 9,
     senseMain: 10,
+    senseMainCoarse: 10,
+    listMain: 8,
+    "fsPointRec+tiny": 7,
     fsLoupe: 8,
     fsIce: 8,
     fsField: 6,
+    bodyTick: 6,
     matterMain: 5,
     fsStone: 5,
     "fsStone edge": 4,
@@ -24479,14 +24510,15 @@ ${m}`;
       const cPipe = (desc) => enqueue(desc, true);
       const rPipe = (desc) => enqueue(desc, false);
       this._later = [];
+      const serial = this._serial;
       let firsts = 0;
-      const defer = (desc, compute, set, first = false, need = first) => {
-        if (!late) {
+      const defer = (desc, compute, set, first = false, need = first, tag = null) => {
+        if (!late || serial && need) {
           const dsc = typeof desc === "function" ? desc(format) : desc;
           return compute ? cPipe(dsc) : rPipe(dsc);
         }
         const job = typeof desc === "function" ? { descOf: desc } : { desc };
-        this._later.splice(first ? firsts++ : this._later.length, 0, { ...job, compute, set, need });
+        this._later.splice(first ? firsts++ : this._later.length, 0, { ...job, compute, set, need, tag });
         return null;
       };
       const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has("packed_4x8_integer_dot_product");
@@ -24598,9 +24630,10 @@ ${m}`;
         const coarse2 = /Coarse/.test(name), lean = name.endsWith("Lean");
         const constants = { ...coarse2 ? { COARSE: 1 } : name === "bodyTick" ? { SUBSTEP: 1 } : {}, ...lean ? LEAN_IDLE : {} };
         const desc = { layout: "auto", compute: { module: this.simModule, entryPoint: name.replace(/Coarse|Lean/g, ""), ...Object.keys(constants).length ? { constants } : {} }, label: name };
-        if (late && (lean || LATE.has(name))) {
+        const fine = name === "senseMain" || name === "lifeMain", wait = serial ? fine || /^mind/.test(name) : LATE.has(name);
+        if (late && (lean || wait)) {
           const c = this.cp[name] = { pipe: null, bg: null };
-          const job = { desc, compute: true, need: COARSE_PIPES.includes(name), set: (p2) => {
+          const job = { desc, compute: true, need: COARSE_PIPES.includes(name), tag: /^mind/.test(name) ? "mind" : null, set: (p2) => {
             c.pipe = p2;
             if (this._cpRes) this._cpBind(name);
           } };
@@ -24646,7 +24679,9 @@ ${m}`;
       this.cpList = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "listMain" }, label: "listMain" });
       this.cpPointPrepArgs = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrepArgs" }, label: "pointPrepArgs" });
       this.cpPointPrep = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrep", constants: { NECKS: 1 } }, label: "pointPrep" });
-      this.cpPointPrepBare = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrep", constants: { NECKS: 0 } }, label: "pointPrepBare" });
+      this.cpPointPrepBare = defer({ layout: "auto", compute: { module: this.drawModule, entryPoint: "pointPrep", constants: { NECKS: 0 } }, label: "pointPrepBare" }, true, (p2) => {
+        this.cpPointPrepBare = p2;
+      });
       this.pStone = rPipe({
         layout: "auto",
         label: "fsStone",
@@ -24668,7 +24703,9 @@ ${m}`;
       });
       this.pDown = rp(this.postModule, "vsFull", "fsDown", "triangle-list", void 0);
       this.pStoneCache = rp(this.postModule, "vsFull", "fsStoneCache", "triangle-list", void 0);
-      this.pMudCache = rp(this.postModule, "vsFull", "fsMudCache", "triangle-list", void 0);
+      this.pMudCache = defer(rpDesc(this.postModule, "vsFull", "fsMudCache", "triangle-list", void 0), false, (p2) => {
+        this.pMudCache = p2;
+      });
       this.pStoneLit = rPipe({
         layout: "auto",
         label: "fsStoneLit",
@@ -24686,9 +24723,13 @@ ${m}`;
       });
       this.pCompClear = defer((fmt3) => compDesc({ MICRO_SUSPENSION: 0 }, fmt3), false, (p2) => {
         this.pCompClear = p2;
-      });
-      this.pCompLean = late ? rPipe(compDesc({ LEAN: 1 })) : null;
-      this.pCompClearLean = late ? rPipe(compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 })) : null;
+      }, serial);
+      this.pCompLean = late ? defer((fmt3) => compDesc({ LEAN: 1 }, fmt3), false, (p2) => {
+        if (!this._compHot) this.pCompLean = p2;
+      }) : null;
+      this.pCompClearLean = !late ? null : serial ? defer((fmt3) => compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 }, fmt3), false, (p2) => {
+        if (!this._compHot) this.pCompClearLean = p2;
+      }) : rPipe(compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 }));
       const leanP = (constants) => d.createRenderPipelineAsync(cutDesc(compDesc({ LEAN: 1, ...constants })));
       this._leanP = () => late ? null : Promise.all([leanP({}), leanP({ MICRO_SUSPENSION: 0 })]).then(([a, c]) => {
         if (this._compHot) return;
@@ -24726,17 +24767,19 @@ ${m}`;
         vertex: { module: this.postModule, entryPoint: "vsComp" },
         fragment: { module: this.postModule, entryPoint: "fsField", targets: [0, 1, 2].map(() => ({ format: "rgba16float" })) }
       });
-      this.pIce = rp(this.postModule, "vsComp", "fsIce", "triangle-list");
+      this.pIce = defer(rpDesc(this.postModule, "vsComp", "fsIce", "triangle-list"), false, (p2) => {
+        this.pIce = p2;
+      }, serial);
       this.cpCompPick = cPipe({ layout: "auto", compute: { module: this.postModule, entryPoint: "compPick" }, label: "compPick" });
       b2.compArgs = d.createBuffer({ size: 80, usage: U.STORAGE | U.INDIRECT });
       const loupeDesc = (fmt3 = format) => rpDesc(this.postModule, "vsLoupe", "fsLoupe", "triangle-list", over, fmt3);
       const plainDesc = (fmt3 = format) => rpDesc(this.postModule, "vsFull", "fsPlain", "triangle-list", void 0, fmt3);
       this.pLoupe = defer(loupeDesc, false, (p2) => {
         this.pLoupe = p2;
-      }, true, false);
+      }, true, false, "loupe");
       this.pPlain = defer(plainDesc, false, (p2) => {
         this.pPlain = p2;
-      });
+      }, false, false, "plain");
       this.sampler = d.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
       this.timing = null;
       if (hasTimestamps) {
@@ -24772,14 +24815,18 @@ ${m}`;
         label: label3
       });
       this.main = {
-        // (cells resolved past interiorLOD: until it lands, pointLean draws them without their insides)
+        // the loupe's and the close-up's cells, and those of the main view past what pointPrep holds
         point: defer(rpLiveDesc(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true), false, (p2) => {
           this.main.point = p2;
-        }, true),
+        }, true, false, "point"),
+        // every particle as a sprite, none resolved: the main view's until point lands (vsPointFar)
+        pointFar: rpLive(this.drawModule, "vsPointFar", "fsPointSmall", "triangle-strip", trail, true),
         splat: rpLive(this.drawModule, "vsFade", "fsSplat", "triangle-list", trail, true),
         small: rpLive(this.drawModule, "vsPointSmall", "fsPointSmall", "triangle-strip", trail, true),
-        // cells without their insides: until the full pipelines land, and with insides left out (fx.interiors)
-        pointLean: rpLive(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true, { INTERIOR: 0 }),
+        // cells without their insides, where those are left out (fx.interiors)
+        pointLean: defer(rpLiveDesc(this.drawModule, "vsPoint", "fsPointLive", "triangle-strip", trail, true, { INTERIOR: 0 }), false, (p2) => {
+          this.main.pointLean = p2;
+        }),
         // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
         recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, BITE_FX: 1, ARCH_MODE: 3 }, "fsPointRec+big"), false, (p2) => {
           this.main.recBig = p2;
@@ -24821,7 +24868,7 @@ ${m}`;
         reprojFilm: rpLive(this.postModule, "vsFull", "fsReprojFilm", "triangle-list", void 0, false),
         tube: defer(rpLiveDesc(this.drawModule, "vsTube", "fsTubeLive", "triangle-strip", trail, true, { SHAPE_ATLAS: 0 }), false, (p2) => {
           this.main.tube = p2;
-        }),
+        }, false, false, "tube"),
         // a jelly envelope's rim, over the tiles of the view its field reaches (vsJellyTile, fsJellyRim, _jellyField)
         jelly: defer(rpLiveDesc(this.drawModule, "vsJellyTile", "fsJellyRim", "triangle-strip", trail, true), false, (p2) => {
           this.main.jelly = p2;
@@ -24831,7 +24878,9 @@ ${m}`;
         // procedural biological interaction & death darkfield FX (EVENT_WGSL)
         eventFx: rpLive(this.eventModule, "vsEvent", "fsEvent", "triangle-strip", trail, true),
         // calcifying cells morphing cleanly into their reef stone grains (vsCalcify / fsCalcify in DRAW_WGSL)
-        calcify: rpLive(this.drawModule, "vsCalcify", "fsCalcify", "triangle-strip", trail, true)
+        calcify: defer(rpLiveDesc(this.drawModule, "vsCalcify", "fsCalcify", "triangle-strip", trail, true), false, (p2) => {
+          this.main.calcify = p2;
+        })
       };
       const fieldDesc = (fx) => {
         const d2 = rpDesc(this.drawModule, "vsJellyField", "fsJellyField", "triangle-strip", additive, "rgba16float", { JELLY_FX: +fx });
@@ -24849,7 +24898,7 @@ ${m}`;
       this._jellyStamp = 0;
       this.pStudio = defer({ ...rpLiveDesc(this.drawModule, "vsStudio", "fsPoint", "triangle-strip", additive, false, { SHAPE_ATLAS: 0 }), label: "fsPoint" }, false, (p2) => {
         this.pStudio = p2;
-      });
+      }, false, false, "studio");
       this.cpShapeDirty = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "shapeDirty" }, label: "shapeDirty" });
       this.cpShapeBake = cPipe({ layout: "auto", compute: { module: this.drawModule, entryPoint: "shapeBake" }, label: "shapeBake" });
       b2.holdU = d.createBuffer({ size: REPROJ_BYTES, usage: U.UNIFORM | U.COPY_DST });
@@ -24920,22 +24969,19 @@ ${m}`;
       onProgress?.(0);
       try {
         if (this._late) {
-          const queue = [...this._pipes].sort((a, q2) => q2.w - a.w);
-          const cores = globalThis.navigator?.hardwareConcurrency || 4;
-          const concurrency = Math.max(2, Math.min(6, Math.floor(cores / 3)));
           let failed = null;
-          await runCompilePool(queue, concurrency, async (p2) => {
-            try {
-              const pipe2 = await (p2.compute ? d.createComputePipelineAsync(cutDesc(p2.desc)) : d.createRenderPipelineAsync(cutDesc(p2.desc)));
-              p2.resolve(pipe2);
-              done2 += p2.w;
-              onProgress?.(done2 / total);
-            } catch (e) {
-              failed ??= { e, label: p2.desc.label };
-              p2.reject(e);
-            }
-          }, () => !!failed);
-          if (failed) throw failed;
+          const first = this._pipes.map((p2) => ({ w: p2.w, desc: p2.desc, compute: p2.compute, first: true, set: (pipe2) => {
+            p2.resolve(pipe2);
+            done2 += p2.w;
+            onProgress?.(done2 / total);
+          }, fail: (e) => {
+            failed ??= { e, label: p2.desc.label };
+            p2.reject(e);
+          } }));
+          this._compile(first, () => !!failed);
+          await Promise.all(this._pipes.map((p2) => p2.pr)).catch(() => {
+            throw failed;
+          });
         } else {
           await Promise.all(this._pipes.map((p2) => p2.pr.then(() => {
             done2 += p2.w;
@@ -24952,6 +24998,7 @@ ${m}`;
       const plain = (v) => v && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype);
       const settle = async (o, depth) => {
         for (const k2 of Object.keys(o)) {
+          if (k2 === "_lateDone") continue;
           if (o[k2] instanceof Promise) o[k2] = await o[k2];
           else if (depth > 0 && plain(o[k2])) await settle(o[k2], depth - 1);
         }
@@ -25000,7 +25047,7 @@ ${m}`;
      * anew (before the next frame), or to null when the format stays.
      */
     async prepareFormat(fmt3) {
-      await Promise.allSettled([this._lateDone, this._wave1]);
+      await Promise.allSettled([this.lateHold?.() ? null : this._lateDone, this._wave1]);
       if (fmt3 === this.format) return null;
       const jobs = this._canvasJobs(fmt3);
       const pipes = await Promise.all(jobs.map(([desc]) => this.device.createRenderPipelineAsync(cutDesc(desc))));
@@ -25016,35 +25063,87 @@ ${m}`;
         this._rebindLate();
       };
     }
-    /** Starts the second wave of shader compilation (called automatically unless createEngine got late: 'manual'). */
+    /**
+     * The second wave of shader compilation: where pipelines compile one at a time it waits for this call (createEngine's
+     * serial); elsewhere it has been under way since the first wave ran out. Resolves once every pipeline has landed.
+     */
     startLate() {
-      return this._lateDone ??= this._compileLate();
+      if (this._lateGo) {
+        this.lateWidth = 1;
+        this._lateGo();
+      }
+      return this._lateDone;
     }
-    // The second wave (late, the page): compiled two at a time, each in place as it lands, its bind groups made then
-    async _compileLate() {
-      const d = this.device, queue = this._later;
+    /** Something the viewer reaches for needs the pipelines tagged so (defer): compiled next, though the rest is held. */
+    want(...tags) {
+      for (const t of tags) this._wants.add(t);
+    }
+    // The page's compiling, in one pool from the first pipeline to the last: the first wave (first, which pipelinesReady
+    // waits for), what a world's first moments need, then the rest (_later: late), each in place as it lands, its bind
+    // groups made then. One pool, so no core idles while the first wave's longest pipelines finish (on an RTX 4070 Ti's
+    // 24 threads the second wave used to begin 14 s in, 2 at a time: docs/performance.md, Starting up).
+    _compile(first, aborted) {
+      const d = this.device, by = (a, b2) => (b2.w ?? 0) - (a.w ?? 0);
+      const cost = (j2) => COMPILE_COST[(j2.desc ?? j2.descOf(this.format)).label] ?? 1.5;
+      const need = this._later.filter((j2) => j2.need), rest = this._later.filter((j2) => !j2.need);
       this._later = [];
-      this.late ??= { done: 0, total: queue.length, needDone: 0, need: queue.filter((j2) => j2.need).length };
-      await runCompilePool(queue, 2, async (j2) => {
+      this._wants = /* @__PURE__ */ new Set();
+      this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
+      for (const j2 of need) j2.w = cost(j2);
+      const width = compileWidth();
+      const queue = width > 3 ? [...first, ...need].sort(by) : [...first.sort(by), ...need.sort(by)];
+      this.lateWidth = this._serial ? 2 : width;
+      const go2 = this._serial ? new Promise((r) => {
+        this._lateGo = r;
+      }) : null;
+      const next = () => queue.shift() ?? (go2 || this.lateHold ? held() : rest.shift());
+      const held = async () => {
+        await go2;
+        const hold = (on2) => {
+          if (on2 !== this.late.held) {
+            this.late.held = on2;
+            this.onLate?.(this.late);
+          }
+        };
+        while (rest.length && !aborted()) {
+          const i = this.lateHold?.() ? rest.findIndex((j2) => this._wants.has(j2.tag)) : 0;
+          hold(i < 0);
+          if (i >= 0) return rest.splice(i, 1)[0];
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return null;
+      };
+      const make = (desc, compute) => compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc));
+      this._lateDone = runCompilePool(next, () => this.lateWidth, async (j2) => {
+        if (j2.first) {
+          try {
+            j2.set(await make(j2.desc, j2.compute));
+          } catch (e) {
+            j2.fail(e);
+          }
+          return;
+        }
         try {
           let fmt3, p2;
           do {
             fmt3 = this.format;
-            const desc = cutDesc(j2.descOf ? j2.descOf(fmt3) : j2.desc);
-            p2 = await (j2.compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc));
+            p2 = await make(j2.descOf ? j2.descOf(fmt3) : j2.desc, j2.compute);
           } while (j2.descOf && fmt3 !== this.format);
+          if (aborted()) return;
           j2.set(p2);
           this._rebindLate();
         } catch (e) {
-          console.error("[tidemote] pipeline", (j2.desc ?? j2.descOf(this.format)).label, e?.message || e);
+          if (!aborted()) console.error("[tidemote] pipeline", (j2.desc ?? j2.descOf(this.format)).label, e?.message || e);
         }
         this.late.done++;
         if (j2.need) this.late.needDone++;
         this.onLate?.(this.late);
-      });
+      }, aborted);
     }
     /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
     closeupReady(studio = false) {
+      this._wants?.add("point").add("plain");
+      if (studio) this._wants?.add("studio");
       return !!(this.pPlain && this.sceneBG[2].point && this.sceneBG[2].bridge && (!studio || this.pStudio && this.studioBG));
     }
     // The bind groups of the pipelines that may land late (_compileLate), for those landed and not yet bound; made again
@@ -25063,21 +25162,25 @@ ${m}`;
       if (this.compBGOf) {
         if (this.pComp && !this.compBG) this.compBG = this.compBGOf(this.pComp);
         if (this.pCompClear && !this.compClearBG) this.compClearBG = this.compBGOf(this.pCompClear);
-        if (this.pCompLean && !this.compLeanBG) {
-          this.compLeanBG = this.compBGOf(this.pCompLean);
-          this.compClearLeanBG = this.compBGOf(this.pCompClearLean);
-        }
+        if (this.pCompLean && !this.compLeanBG) this.compLeanBG = this.compBGOf(this.pCompLean);
+        if (this.pCompClearLean && !this.compClearLeanBG) this.compClearLeanBG = this.compBGOf(this.pCompClearLean);
         for (const q2 of this.compParts) q2.p.forEach((p2, i) => {
           if (p2 && !q2.bg[i]) q2.bg[i] = this.compBGOf(p2);
         });
       }
+      if (this.pIce && this.iceTex && !this.iceBG) this.iceBG = this._iceBGOf();
+      if (this.pMudCache && this.mudCacheView && !this.mudBG) this.mudBG = this._mudBGOf();
       if (this.pLoupe && this.loupeTex && !this.loupeBG) this.loupeBG = this._loupeBGOf();
       if (this.pPlain && this.specTex && !this.specBG) this.specBG = this._specBGOf();
       if (mk) {
         const views = [b2.view, b2.viewL, b2.viewS];
-        if (this.main.point && !this.sceneBG[0].point) this.sceneBG.forEach((s, k2) => {
-          s.point = mk.pointBG(views[k2], k2, this.main.point);
+        for (const name of ["point", "pointLean"]) if (this.main[name] && !this.sceneBG[0][name]) this.sceneBG.forEach((s, k2) => {
+          s[name] = mk.pointBG(views[k2], k2, this.main[name]);
         });
+        if (this.main.calcify && !this.sceneBG[0].calcify) this.sceneBG.forEach((s, k2) => {
+          s.calcify = mk.calcifyBG(views[k2], k2, this.main.calcify);
+        });
+        if (this.cpPointPrepBare && !this.prepBareBG) this.prepBareBG = mk.prepBG(this.cpPointPrepBare);
         if (this.recBG) {
           for (const [k2, pl2] of [
             ["big", this.main.recBig],
@@ -25371,7 +25474,7 @@ ${m}`;
         { binding: 40, resource: { buffer: b2.prepArgs } }
       ] });
       const shapeAtlasOnly = this._shapeEntries().filter((e) => e.binding < 29);
-      this.prepFullBG = d.createBindGroup({ layout: this.cpPointPrep.getBindGroupLayout(0), entries: [
+      const prepBG = (pipe2) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: b2.view } },
         { binding: 1, resource: { buffer: b2.parts } },
         { binding: 2, resource: { buffer: b2.genomes } },
@@ -25385,22 +25488,11 @@ ${m}`;
         { binding: 38, resource: { buffer: b2.pointRec } },
         ...shapeAtlasOnly
       ] });
-      this.prepBareBG = d.createBindGroup({ layout: this.cpPointPrepBare.getBindGroupLayout(0), entries: [
-        { binding: 0, resource: { buffer: b2.view } },
-        { binding: 1, resource: { buffer: b2.parts } },
-        { binding: 2, resource: { buffer: b2.genomes } },
-        { binding: 3, resource: { buffer: b2.intent } },
-        { binding: 5, resource: { buffer: b2.focus } },
-        { binding: 6, resource: { buffer: b2.bondsIn } },
-        { binding: 8, resource: { buffer: b2.touch } },
-        { binding: 9, resource: { buffer: b2.sway } },
-        { binding: 11, resource: { buffer: b2.thermal } },
-        { binding: 15, resource: { buffer: b2.quads } },
-        { binding: 38, resource: { buffer: b2.pointRec } },
-        ...shapeAtlasOnly
-      ] });
+      this.prepFullBG = prepBG(this.cpPointPrep);
+      this.prepBareBG = null;
+      this.farBG = d.createBindGroup({ layout: this.main.pointFar.getBindGroupLayout(0), entries: [[0, b2.view], [1, b2.parts], [2, b2.genomes], [3, b2.intent], [5, b2.focus], [9, b2.sway], [11, b2.thermal], [12, this.cull[0].segs], [16, b2.quads]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
       this.recBG = { big: null, tiny: recBG(this.main.recTiny), granS: null, lobeS: null, flowS: null, granL: null, lobeL: null, flowL: null, biteGran: null, biteLobe: null, biteFlow: null };
-      this.sceneBG = [b2.view, b2.viewL, b2.viewS].map((view, k2) => ({ point: null, calcify: calcifyBG(view, k2, this.main.calcify), pointLean: pointBG(view, k2, this.main.pointLean), line: lineBG(this.main.line, view, k2), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
+      this.sceneBG = [b2.view, b2.viewL, b2.viewS].map((view, k2) => ({ point: null, calcify: null, pointLean: null, line: lineBG(this.main.line, view, k2), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
       const bufs = (pipe2, list, more = []) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
       const studioBridgeBG = (pipe2) => d.createBindGroup({ layout: pipe2.getBindGroupLayout(0), entries: [
         [0, b2.viewS],
@@ -25413,7 +25505,7 @@ ${m}`;
         [11, b2.thermal],
         [12, this.cull[2].segs]
       ].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
-      this._mk = { pointBG, recBG, calcifyBG, lineBG, bufs, studioBridgeBG };
+      this._mk = { pointBG, prepBG, recBG, calcifyBG, lineBG, bufs, studioBridgeBG };
       this.tubeBG = this.studioBG = this.studioBridgeBG = null;
       this._rebindLate();
       const verr = await d.popErrorScope();
@@ -25455,11 +25547,14 @@ ${m}`;
       this.iceTex?.destroy();
       this.iceTex = this.device.createTexture({ size, format: "rgba16float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING, label: "ice" });
       this.iceView = this.iceTex.createView();
-      this.iceBG = this.device.createBindGroup({ layout: this.pIce.getBindGroupLayout(0), entries: [
+      this.iceBG = this.pIce ? this._iceBGOf() : null;
+      return true;
+    }
+    _iceBGOf() {
+      return this.device.createBindGroup({ layout: this.pIce.getBindGroupLayout(0), entries: [
         { binding: 2, resource: { buffer: this.b.post } },
         { binding: 11, resource: { buffer: this.b.thermal } }
       ] });
-      return true;
     }
     // the look lab (tools/looklab.mjs) swaps in a new composite shader while the page runs
     hotComposite(code) {
@@ -25592,11 +25687,12 @@ ${m}`;
         { binding: 7, resource: this.stoneView[0] },
         { binding: 8, resource: this.stoneView[1] }
       ] });
-      this.mudBG = d.createBindGroup({ layout: this.pMudCache.getBindGroupLayout(0), entries: [
+      this._mudBGOf = () => d.createBindGroup({ layout: this.pMudCache.getBindGroupLayout(0), entries: [
         { binding: 2, resource: { buffer: this.b.post } },
         { binding: 6, resource: { buffer: this.b.viewC } },
         { binding: 11, resource: { buffer: this.b.thermal } }
       ] });
+      this.mudBG = this.pMudCache ? this._mudBGOf() : null;
       this._mudKey = null;
       this.bloom = this._bloomChain(this.sceneView, w2, h2, this.bloom);
       this.murkTex = tex(w2 >> 2, h2 >> 2);
@@ -25677,10 +25773,8 @@ ${m}`;
       ] });
       this.compBG = this.pComp ? compBG(this.pComp) : null;
       this.compClearBG = this.pCompClear ? compBG(this.pCompClear) : null;
-      if (this.pCompLean) {
-        this.compLeanBG = compBG(this.pCompLean);
-        this.compClearLeanBG = compBG(this.pCompClearLean);
-      }
+      this.compLeanBG = this.pCompLean ? compBG(this.pCompLean) : null;
+      this.compClearLeanBG = this.pCompClearLean ? compBG(this.pCompClearLean) : null;
       for (const q2 of this.compParts) q2.bg = q2.p.map((p2) => p2 && compBG(p2));
       this.compBGOf = compBG;
       this.reprojBG = this.accumViews.map((v) => d.createBindGroup({ layout: this.main.reproj.getBindGroupLayout(0), entries: [
@@ -26437,13 +26531,13 @@ ${m}`;
         run2("matterMain", wg);
         run2("bondBackMain", null);
         run2("contactMain", null);
-        run2(this.ticks > 1 ? "senseMainCoarse" : "senseMain", null);
+        run2(this._kernel("senseMain"), null);
         if (part === 1) {
           if (!prof) pass.end();
           return;
         }
       } else if (!prof) pass = enc.beginComputePass({ timestampWrites });
-      run2(this.ticks > 1 ? "lifeMainCoarse" : "lifeMain", null);
+      run2(this._kernel("lifeMain"), null);
       if (this.ticks > 1) {
         if (prof) {
           const q2 = prof.names.push("bodyTick") * 2 - 2;
@@ -26528,6 +26622,11 @@ ${m}`;
         if (f2[83 + 4 * k2] > 0 && age > -0.05 && age < this.K.dropLife + 0.05) return false;
       }
       return !(f2[75] > 0);
+    }
+    // the kernel this step runs: the coarse one for a step of several ticks, and for a single one until the fine one, which
+    // it matches there (COARSE in simWGSL), has landed (createEngine's serial)
+    _kernel(name) {
+      return this.ticks > 1 || !this.cp[name].bg ? name + "Coarse" : name;
     }
     /** Whether coarse steps have compiled (they compile late: until then frame takes one as that many 1/60 s steps). */
     get coarseReady() {
@@ -26843,6 +26942,7 @@ ${m}`;
      * (G_WORDS each, as the GPU keeps them) when they change.
      */
     setTube(parts, n2, genomes = null) {
+      if (n2) this._wants?.add("tube");
       const d = this.device;
       this.tubeN = Math.min(n2, TUBE_N);
       if (this.tubeN) d.queue.writeBuffer(this.b.tubeParts, 0, parts, 0, this.tubeN * P_BYTES);
@@ -27485,7 +27585,8 @@ ${m}`;
     _mindCopy(enc) {
       const N2 = this.count;
       if (this.mindId === 4294967295 || !N2 || !this.frameNo || ++this._mindFrames < this.mindEvery) return null;
-      const mind = this.cp[this.ticks > 1 ? "mindMainCoarse" : "mindMain"];
+      this._wants?.add("mind");
+      const mind = this.cp[this._kernel("mindMain")];
       const st2 = this.mindStage.find((s) => !s.busy);
       if (!st2 || !mind.bg) return null;
       this._mindFrames = 0;
@@ -27844,15 +27945,17 @@ ${m}`;
           pass.setBindGroup(0, this.smallBG);
           pass.drawIndirect(this.b.smallArgs, 0);
         }
-        const full = !split && bg.point;
+        const cell = !split && bg.point ? "point" : bg.pointLean ? "pointLean" : k2 ? null : "pointFar";
         const draw = () => {
           if (quads) pass.drawIndirect(quads, 0);
           else if (culled) pass.drawIndirect(culled, 0);
           else pass.draw(4, this.count);
         };
-        pass.setPipeline(full ? pl2.point : pl2.pointLean);
-        pass.setBindGroup(0, full ? bg.point : bg.pointLean);
-        draw();
+        if (cell) {
+          pass.setPipeline(pl2[cell]);
+          pass.setBindGroup(0, bg[cell] ?? this.farBG);
+          draw();
+        }
         if (split && bg.point) {
           pass.setPipeline(pl2.point);
           pass.setBindGroup(0, bg.point);
@@ -28123,8 +28226,8 @@ ${m}`;
       const lod = this.settings.lod, loupeLod = !!loupe && lod, specLod = !!specimen && (lod || !specimen.live);
       const ps = Math.max(1.1 * dpr, 0.085 * cam.ppu);
       const splat = !plain && this.settings.nodes && ps <= SPLAT_PX && this.count >= W4 * H4 / 4 ? SPLAT_PX : 0;
-      const rbg = this.recBG, recAll = !!rbg && Object.values(rbg).every(Boolean);
-      const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && !!rbg?.big && !!rbg.tiny;
+      const rbg = this.recBG, recAll = !!rbg && !!this.prepBareBG && Object.values(rbg).every(Boolean);
+      const listed = !plain && !splat && this.settings.nodes && !!rbg?.big && !!rbg.tiny;
       const stale = this._stoneStale(cam, W4, H4, selId, realT);
       if (stale === 2) this._stonePart = 0;
       else if (stale === 1 && !this._stonePart) this._stonePart = 1;
@@ -28392,9 +28495,11 @@ ${m}`;
         pass2.setPipeline(this.cpPointPrep);
         pass2.setBindGroup(0, this.prepFullBG);
         pass2.dispatchWorkgroupsIndirect(this.b.prepArgs, 0);
-        pass2.setPipeline(this.cpPointPrepBare);
-        pass2.setBindGroup(0, this.prepBareBG);
-        pass2.dispatchWorkgroupsIndirect(this.b.prepArgs, 16);
+        if (this.prepBareBG) {
+          pass2.setPipeline(this.cpPointPrepBare);
+          pass2.setBindGroup(0, this.prepBareBG);
+          pass2.dispatchWorkgroupsIndirect(this.b.prepArgs, 16);
+        }
         pass2.end();
       }
       this._jellyField(enc, 0, this.viewData);
@@ -28466,7 +28571,7 @@ ${m}`;
         if (stonePart === 0 || stonePart === 3) {
           this._lightStone(enc, this.stoneCacheView, this.pStoneCache, this.cacheBG);
           const c = this.stoneCam, key = [c.x, c.y, c.ppu, cw, ch, Math.round(this.level / 2e-3), Math.round(this.parch / 0.02), this.worldGeneration].join();
-          if (this.K.pond && this.level < 1 && key !== this._mudKey) {
+          if (this.mudBG && this.K.pond && this.level < 1 && key !== this._mudKey) {
             this._mudKey = key;
             this._lightStone(enc, this.mudCacheView, this.pMudCache, this.mudBG);
           }
@@ -28543,7 +28648,7 @@ ${m}`;
         pass2.draw(3);
         pass2.end();
       }
-      const micro = this.settings.specks && this.fx.specks && this.cpMicroBG && this.speckBG && cam.ppu > Math.max(80, 2 * Math.max(W4 / this.grid[0], H4 / this.grid[1]));
+      const micro = this.settings.specks && this.fx.specks && this.cpMicroBG && this.speckBG && (this.pComp || this.pCompLean) && cam.ppu > Math.max(80, 2 * Math.max(W4 / this.grid[0], H4 / this.grid[1]));
       if (micro) this._drawSpecks(enc, cam, W4, H4);
       const opticsKey = [W4, H4, pd[14], pd[POST_LOOK + 13]].join();
       if (opticsKey !== this.opticsKey) {
@@ -28554,9 +28659,9 @@ ${m}`;
         cp.dispatchWorkgroups(Math.ceil(this.opticsTex.width / 8), Math.ceil(this.opticsTex.height / 8));
         cp.end();
       }
-      const lean = this.pCompLean && pd[56] >= 1 && !(this.duck[3] > 0) && !(this.tool[4] > 0) && !(pd[6] > 0.5) && !(pd[55] > 0.5) && !(pd[15] > 1.5) && !(this.lens[3] > 0);
-      if (this.pCompLean && !this.compLeanBG) this._rebindLate();
-      const leanOnly = !(micro ? this.pComp && this.compBG : this.pCompClear && this.compClearBG);
+      if (this.pCompLean && !this.compLeanBG || this.pCompClearLean && !this.compClearLeanBG) this._rebindLate();
+      const lean = !!(micro ? this.compLeanBG : this.compClearLeanBG) && pd[56] >= 1 && !(this.duck[3] > 0) && !(this.tool[4] > 0) && !(pd[6] > 0.5) && !(pd[55] > 0.5) && !(pd[15] > 1.5) && !(this.lens[3] > 0);
+      const leanOnly = !(this.iceBG && (micro ? this.compBG : this.compClearBG));
       if (lean && !leanOnly) {
         const cp = enc.beginComputePass();
         cp.setPipeline(this.cpCompPick);
@@ -51952,19 +52057,34 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "2b4af411b03296e6") return;
+      if (localStorage.getItem(key) === "ef620a642d86859c") return;
       if (firstVisit) {
-        localStorage.setItem(key, "2b4af411b03296e6");
+        localStorage.setItem(key, "ef620a642d86859c");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "2b4af411b03296e6");
+          localStorage.setItem(key, "ef620a642d86859c");
         } catch {
         }
       }).catch(() => {
       });
       await Promise.race([asked, new Promise((r) => setTimeout(r, 2e3))]);
+    } catch {
+    }
+  }
+  function sizeCanvas(device, dpr) {
+    const px = (css) => Math.min(device.limits.maxTextureDimension2D, Math.max(1, Math.round(css * dpr))), w2 = px(innerWidth), h2 = px(innerHeight);
+    if (canvas.width !== w2) canvas.width = w2;
+    if (canvas.height !== h2) canvas.height = h2;
+  }
+  var autoOr = (v, or2) => v == null || v === "auto" ? or2 : v;
+  var openingDpr = (prefs) => Math.min(devicePixelRatio || 1, 2, autoOr(prefs.density, 1)) * autoOr(prefs.scale, 1);
+  function primeCanvas(device, ctx) {
+    try {
+      const enc = device.createCommandEncoder();
+      enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
+      device.queue.submit([enc.finish()]);
     } catch {
     }
   }
@@ -52039,6 +52159,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
     ctx.configure({ ...canvasConfig(device, format, plan.config), usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     const specCtx = $3("specimen").getContext("webgpu");
     specCtx.configure(canvasConfig(device, format, plan.config));
+    sizeCanvas(device, openingDpr(loadPrefs()));
+    primeCanvas(device, ctx);
     let K3 = {};
     const kHash = /[#&]k=([^&]*)/.exec(location.hash);
     if (kHash) {
@@ -52060,7 +52182,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       bar.style.width = `${Math.round(f2 * 50)}%`;
     };
     try {
-      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual", lean: !serialCompile }), lostWhile]);
+      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual", lean: !serialCompile, serial: serialCompile }), lostWhile]);
     } catch (e) {
       const msg = String(e.message || e);
       if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -52130,7 +52252,8 @@ ${stack2}`, contentType: "text/plain" }] : [];
       const box = $3("compiling"), seg = $3("cmp-seg"), num = $3("cmp-n"), total = eng.late.total;
       seg.replaceChildren(...Array.from({ length: total }, () => document.createElement("i")));
       seg.style.setProperty("--w", `${total * 4}px`);
-      const show = ({ done: done2 }) => {
+      const show = ({ done: done2, held }) => {
+        box.hidden = !!held;
         for (let i = 0; i < total; i++) seg.children[i].classList.toggle("on", i < done2);
         num.textContent = `${String(done2).padStart(String(total).length, "0")}/${total}`;
         if (done2 >= total) {
@@ -52141,7 +52264,6 @@ ${stack2}`, contentType: "text/plain" }] : [];
           }, 1e3);
         }
       };
-      box.hidden = false;
       show(eng.late);
       eng.onLate = show;
     }
@@ -52253,9 +52375,10 @@ ${stack2}`, contentType: "text/plain" }] : [];
     for (const k2 of ["bloom", "specks", "lod"]) if (prefs[k2] !== void 0) eng.settings[k2] = prefs[k2];
     eng.maxScan = state.perf.scan ?? K3.maxScan;
     document.body.classList.toggle("no-closeup", !state.closeup);
+    let measuredBy = prefs.measuredBy ?? null;
     const persist = () => {
       const s = eng.settings;
-      savePrefs({ v: PREFS_V, trails: trailIdx, bloom: s.bloom, specks: s.specks, lod: s.lod, map: state.map, haze: state.haze, labOpen: state.labOpen, auto: state.auto, loupeR: state.loupeR, currents: state.currents, closeup: state.closeup, prompts: state.prompts, songMarks: state.songMarks, notes: state.notes, water: state.water, waves: state.waves, look: state.look, grain: state.grain, focus: state.focus, hdr: dsp.hdr, peak: dsp.peak, wide: dsp.wide, fixed: state.fixed, events: state.events, ui: state.ui, reach: hand.reach, measured: gpuN(), ...state.perf });
+      savePrefs({ v: PREFS_V, trails: trailIdx, bloom: s.bloom, specks: s.specks, lod: s.lod, map: state.map, haze: state.haze, labOpen: state.labOpen, auto: state.auto, loupeR: state.loupeR, currents: state.currents, closeup: state.closeup, prompts: state.prompts, songMarks: state.songMarks, notes: state.notes, water: state.water, waves: state.waves, look: state.look, grain: state.grain, focus: state.focus, hdr: dsp.hdr, peak: dsp.peak, wide: dsp.wide, fixed: state.fixed, events: state.events, ui: state.ui, reach: hand.reach, measured: gpuN(), measuredBy, ...state.perf });
       document.body.classList.toggle("no-closeup", !state.closeup);
     };
     let lookLast = state.look || 2;
@@ -52331,9 +52454,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     function fit3() {
       const base = Math.min(devicePixelRatio || 1, 2);
       dpr = density() * renderScale;
-      const maxDim = device.limits.maxTextureDimension2D;
-      canvas.width = Math.min(maxDim, Math.max(1, Math.round(innerWidth * dpr)));
-      canvas.height = Math.min(maxDim, Math.max(1, Math.round(innerHeight * dpr)));
+      sizeCanvas(device, dpr);
       overlay.width = Math.round(innerWidth * base);
       overlay.height = Math.round(innerHeight * base);
       eng.resize(canvas.width, canvas.height);
@@ -52341,17 +52462,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       railBottom = $3("rail").getBoundingClientRect().bottom;
     }
     fit3();
-    try {
-      const enc = device.createCommandEncoder();
-      enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] }).end();
-      device.queue.submit([enc.finish()]);
-    } catch {
-    }
-    const kickLate = () => eng.startLate();
-    if (!serialCompile) {
-      setTimeout(kickLate, 50);
-      requestAnimationFrame(kickLate);
-    }
+    if (serialCompile) eng.lateHold = () => introHidden && !state.paused && !document.hidden;
     addEventListener("resize", () => {
       fit3();
       if (lab) drawWorldChart();
@@ -52827,11 +52938,9 @@ ${stack2}`, contentType: "text/plain" }] : [];
         }
         if (calText.textContent === mine) calText.textContent = text2;
       })();
-      const done2 = serialCompile ? () => L2.done >= L2.total : lateReady;
-      const share2 = serialCompile ? () => L2.done / Math.max(1, L2.total) : () => L2.need ? L2.needDone / L2.need : 1;
-      while (!done2() && performance.now() - t0 < (serialCompile ? 18e4 : LATE_WAIT)) {
-        setBar(0.75 + 0.25 * share2());
-        await sleep(100);
+      while (!lateReady() && performance.now() - t0 < LATE_WAIT) {
+        setBar(0.75 + 0.25 * (L2.needDone / L2.need));
+        await sleep(50);
       }
       barFull = true;
       setBar(1);
@@ -52846,7 +52955,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const heavyN = (n2) => gpuN() && n2 > gpuN() * 1.4;
     const MATURE_LIVING = 0.5;
     const AUTO_60 = 102400;
-    const LIVING_PASSES = /* @__PURE__ */ new Set(["senseMain", "lifeMain", "contactMain", "bondBackMain", "bodyTick"]);
+    const LIVING_PASSES = /* @__PURE__ */ new Set(["senseMain", "lifeMain", "senseMainCoarse", "lifeMainCoarse", "contactMain", "bondBackMain", "bodyTick"]);
     async function livingMs() {
       if (!hasTS) return 0;
       state.busy = true;
@@ -52861,12 +52970,26 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    async function calibrate() {
+    const measuredAs = () => [false ? "" : "ef620a642d86859c", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const KEEP_MEASURE = 14 * 864e5;
+    function keptCount() {
+      const by = measuredBy, r = by && canvas.width * canvas.height / by.px;
+      return prefs.measured && by && by.as === measuredAs() && r > 0.8 && r < 1.25 && Math.abs(Date.now() - by.at) < KEEP_MEASURE ? prefs.measured : null;
+    }
+    async function calibrate(kept = false) {
       const maxN = maxParticles();
       if (state.perf.particles) {
         const n3 = await allocDown(Math.min(state.perf.particles, maxN));
         seedWorld(n3);
         state.busy = false;
+        calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: n3 }), 1);
+        return n3;
+      }
+      if (kept && keptCount()) {
+        const n3 = await allocDown(Math.min(keptCount(), maxN));
+        seedWorld(n3);
+        state.busy = false;
+        if (measuredBy.small) gpuNote(true);
         calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: n3 }), 1);
         return n3;
       }
@@ -52942,6 +53065,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       mark2("final");
       calStep(tr("intro.particles", "{n, plural, other {# particles}}", { n: final }), 1);
       measuredN = final;
+      measuredBy = { as: measuredAs(), px: canvas.width * canvas.height, at: Date.now(), small: n60 < AUTO_60 };
       persist();
       return final;
     }
@@ -56155,6 +56279,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       hand.set(id, eng.simTime);
       hear("pick", { tool: hand.tool });
       if (id !== "loupe") lensAt = null;
+      else eng.want("point", "loupe");
       if (inHand()) {
         takeOver();
         endRide();
@@ -56165,6 +56290,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     }
     const reachOf = () => hand.tool === "loupe" ? { min: LOUPE_R.min, max: loupeMax(), v: loupeR(), text: tr("bench.reach-px", "{n} px", { n: 2 * loupeR() }) } : { min: REACH.min, max: REACH.max, v: hand.reach, text: fmtLen(hand.reach) };
     function setReach(r, say = false) {
+      if (hand.tool === "loupe") eng.want("point", "loupe");
       if (hand.tool === "loupe") state.loupeR = Math.round(clamp6(r, LOUPE_R.min, loupeMax()));
       else hand.reach = clamp6(r, REACH.min, REACH.max);
       persist();
@@ -57673,6 +57799,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     function hideIntro() {
       if (introHidden || state.phase !== "running") return;
       introHidden = true;
+      if (!serialCompile) eng.lateWidth = 2;
       $3("intro").classList.add("gone");
       setTimeout(stopLoader, 1300);
       document.body.classList.add("live");
@@ -60004,7 +60131,7 @@ Tidemote ${SAVE_VERSION} · world time ${fmtClock(eng.simTime)} · ${eng.count} 
       save: SAVE_VERSION,
       boot: bootTimes
     }));
-    calibrate().then(async () => {
+    calibrate(true).then(async () => {
       state.phase = "running";
       bootTimes.running = Math.round(performance.now());
       crumb("boot", "world running", { particles: eng.count });

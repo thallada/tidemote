@@ -97,7 +97,7 @@ function profile() {
   return dir;
 }
 async function visit(html, dir) {
-  const flags = browser === 'firefox' ? ['-no-remote', '-profile', dir, ...(o.args ? o.args.split(' ') : []), base]
+  const flags = browser === 'firefox' ? ['-no-remote', ...(process.platform === 'win32' ? ['-wait-for-browser'] : []), '-profile', dir, ...(o.args ? o.args.split(' ') : []), base]
     : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(o.args ? o.args.split(' ') : []), base];
   const report = new Promise((done) => { current = { html, done }; });
   const p = spawn(exe, flags, { stdio: o.verbose ? 'inherit' : 'ignore', detached: process.platform !== 'win32' });
@@ -108,7 +108,15 @@ async function visit(html, dir) {
   await sleep(700);
   return r;
 }
-const drop = async (dir) => { for (let i = 0; i < 5; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { await sleep(500); } } };
+// the browser's cache of compiled shaders as the profile holds it (Chrome: at most 6 MiB, and what is past that is lost)
+const cacheOf = (dir) => {
+  const at = [path.join(dir, 'Default', 'DawnWebGPUCache'), path.join(dir, 'Default', 'GPUCache')].find((f) => fs.existsSync(f));
+  if (!at) return;
+  const fsz = fs.readdirSync(at).map((f) => [f, fs.statSync(path.join(at, f)).size]).sort((a, b) => b[1] - a[1]);
+  const f_ = fsz.filter(([f]) => f.startsWith('f_'));
+  console.log(`  shader cache: ${(fsz.reduce((a, x) => a + x[1], 0) / 1048576).toFixed(1)} MiB on disk, ${f_.length} entries of their own file ${(f_.reduce((a, x) => a + x[1], 0) / 1048576).toFixed(1)} MiB (KB: ${f_.slice(0, 40).map((x) => Math.round(x[1] / 1024)).join(' ')})`);
+};
+const drop = async (dir) => { cacheOf(dir); for (let i = 0; i < 5; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { await sleep(500); } } };
 
 const med = (a) => { const s = a.filter((x) => x != null && Number.isFinite(x)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 const out = [], name = (h) => path.relative(process.cwd(), h);
