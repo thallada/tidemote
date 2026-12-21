@@ -721,7 +721,7 @@ fn growAt(g: Genome, info: u32) -> Grow {
 // The angle a daughter grows at from her mother's heading, by her turn and generation.
 fn turnAngle(gr: Grow, turn: u32, gen: u32) -> f32 {
   let curl = select(gr.curl, -gr.curl, gr.pattern == 4u && (gen & 1u) == 1u);
-  let side = select(0.0, 1.0, turn == 1u) - select(0.0, 1.0, turn == 2u);
+  let side = f32(turn == 1u) - f32(turn == 2u);
   return curl + side * gr.angle * select(1.0, 0.5, gr.pattern == 3u);
 }
 // The daughters (bits by turn) a tree's cell of this generation and order grows.
@@ -903,7 +903,7 @@ const shownThermal = (g, t) => `thermalState(${g}, ${t}, ${f(DEFAULT_K.specBonus
 // A living cell's own warmth as lifeMain reckons it, with the default tunables, for the same passes: the water (water,
 // a WGSL expression) and a heat-maker's own heat, insulated by each bond the cell keeps (it: a variable holding its
 // intent, whose z and w are the bonds its last step kept, as lifeMain's keep1 and keep2).
-const shownWarmth = (water, g, it) => `(${water} + ${f(DEFAULT_K.selfWarm)} * thermoOf(${g}) * (1.0 + 0.5 * (select(0.0, 1.0, ${it}.z != NONE) + select(0.0, 1.0, ${it}.w != NONE && ${it}.w != ${it}.z))))`;
+const shownWarmth = (water, g, it) => `(${water} + ${f(DEFAULT_K.selfWarm)} * thermoOf(${g}) * (1.0 + 0.5 * (f32(${it}.z != NONE) + f32(${it}.w != NONE && ${it}.w != ${it}.z))))`;
 
 // Whether the highlight (the page's focus: kinds, roles, a state) passes a particle, for every pass that dims what it
 // passes by (DRAW_WGSL, FLAGELLA_WGSL's ribbons): it reads view (focusOn, roleMask, stateMode), focus, genomes, intent
@@ -1056,7 +1056,7 @@ ${w ? '' : '    if (sim.hand.more.y > 0.0) { handCut(i, kept, p.pos); }'}
   // warmth: the water here, plus a heat-maker's own (a body insulates its cells)
   let thermo = thermoOf(*g);
   let heat = heatSample(p.pos);
-  let Tc = heat.x + ${f(K.selfWarm)} * thermo * (1.0 + 0.5 * (select(0.0, 1.0, keep1) + select(0.0, 1.0, keep2)));
+  let Tc = heat.x + ${f(K.selfWarm)} * thermo * (1.0 + 0.5 * (f32(keep1) + f32(keep2)));
   let th = cellThermal(*g, Tc);
   // a torpid cell neither hunts, grazes nor divides
   // a child's body costs bodyCost (K.bodyE, by size); divE: the energy a cell divides at, reproE beyond it
@@ -1220,7 +1220,7 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
       if (DIAG) {
         if (x < beta) { overlap += 1.0; }
         if (qk != p.kind && r < 0.5 * (myR + bitcast<f32>(q.pad))) { deepOther += 1.0; }
-        if (qk != p.kind && (q.kr & (1u << 12u)) == 0u && r < 2.0 * EAT_R) { preyNear += vec2f(select(0.0, 1.0, r < EAT_R), 1.0); }
+        if (qk != p.kind && (q.kr & (1u << 12u)) == 0u && r < 2.0 * EAT_R) { preyNear += vec2f(f32(r < EAT_R), 1.0); }
       }
       if (r < LINK_R) { let w = 1.0 - r / LINK_R; pack += w * w; }
       if (qk == p.kind) {
@@ -1375,7 +1375,7 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
     return head + bonds + mid + found + /* wgsl */ `  let so = i * SENSE_W;
   sPut2(so, force); sPut2(so + 2u, stoneF); sPut2(so + 4u, kinVel); sPut(so + 6u, kinN);
   sPut(so + 7u, crowdP); sPut(so + 8u, nutr); sPut(so + 9u, pack); sPut(so + 10u, stoneN); sPut(so + 11u, plantN); sPut(so + 12u, animN);
-  sense[so + 13u] = pack4x8unorm(vec4f(csum / max(wsum, 1e-9), select(0.0, 1.0, wsum > 0.0)));
+  sense[so + 13u] = pack4x8unorm(vec4f(csum / max(wsum, 1e-9), f32(wsum > 0.0)));
   sense[so + 14u] = n1; sense[so + 15u] = n2; sense[so + 16u] = food; sense[so + 17u] = silt;
   sense[so + 18u] = select(0u, 1u, keep1) | select(0u, 2u, keep2) | select(0u, 4u, budBlocked) | select(0u, 8u, tailNear) | select(0u, 16u, hasKid) | (budTurn << 5u) | (min(torn, 3u) << 7u) | select(0u, 512u, threat) | select(0u, 1024u, rend) | select(0u, 2048u, pierced);
   if (coarse) {
@@ -1406,8 +1406,8 @@ ${scan ? `  let walled = select(JELLY_WALL, 0u, (sortedLite[i].kr & JELLY_PIERCE
   let rs1 = restTo(n1, g.size, role, tight); let rs2 = restTo(n2, g.size, role, tight);
   // (a bond pulls only once both ends hold it: one this cell took up in its scan just now, or one its
   // partner reads past the BACK it can, would pull this cell and not the other)
-  let m1 = select(0.0, 1.0, n1 != NONE && holdsBack(n1, i));
-  let m2 = select(0.0, 1.0, n2 != NONE && holdsBack(n2, i));
+  let m1 = f32(n1 != NONE && holdsBack(n1, i));
+  let m2 = f32(n2 != NONE && holdsBack(n2, i));
   if (n1 != NONE) { bondF += dn1 * ((d1 - rs1) / max(d1, 1e-4)) * m1; }
   if (n2 != NONE) { bondF += dn2 * ((d2 - rs2) / max(d2, 1e-4)) * m2; }
   // A coarse step holds a still body's bonds as they pull at its start, with the pair forces, and takes
@@ -1561,7 +1561,7 @@ ${scan ? '' : '  if (coarse) { vN = sGet2(so + 25u); wN = sGet(so + 27u); wN2 = 
   // and a body feeds its cells: energy flows along each bond toward the poorer partner, the same amount
   // either way (both read this step's start), so a hunter at the edge keeps the interior alive
   let shareK = min(0.2, ${f(K.bodyShare)} * sim.dt);
-  var nP = select(0.0, 1.0, n1 != NONE) + select(0.0, 1.0, n2 != NONE);
+  var nP = f32(n1 != NONE) + f32(n2 != NONE);
   var vP = vB1 + vB2;
   var shareE = 0.0;
   if (n1 != NONE) { shareE += sortedFull[n1].energy - p.energy; }
@@ -1659,7 +1659,7 @@ ${scan ? `  if (wsum > 0.0) { col = mix(col, csum / wsum, ${f(K.colorMix)}); }` 
     * (1.0 - ${f(K.allee)} + ${f(K.allee)} * min(${F('kinN')} / 3.0, 1.0))
     // no light reaches a stranded cell's chloroplasts through a drying film
     * select(1.0, 0.0, stranded);
-  let bonds = select(0.0, 1.0, n1 != NONE) + select(0.0, 1.0, n2 != NONE);
+  let bonds = f32(n1 != NONE) + f32(n2 != NONE);
   // cells packed among their own kind sicken (species-specific disease, Janzen-Connell); a body's bond partners do not count
   let kinCost = 1.0 + ${f(K.kinCrowd)} * max(0.0, ${F('kinN')} - bonds - ${f(K.kinFree)});
   let thrift = 1.0 - ${f(K.bodyThrift)} * 0.5 * bonds;
@@ -1671,7 +1671,7 @@ ${scan ? `  if (wsum > 0.0) { col = mix(col, csum / wsum, ${f(K.colorMix)}); }` 
   let upkeep = g.metab * kinCost * thrift * (0.55 + 0.45 * clamp(p.energy / g.reproE, 0.0, 1.0))
     * (1.0 + ${f(K.stressCost)} * th.stress) * select(1.0, ${f(K.torporCost)}, th.torpid) + heatMaking + willCost${K.beatWill ? `
     // (beatWill: a beat costs as hard as it beats now, rather than in the species' upkeep)
-    + ${f(K.beatCost * K.metab)} * g.beat.x * g.beat.y * willOf(p.info) * select(0.0, 1.0, (g.dev.x >= 0x80000000u || g.tail.x > 0.0) && bonding)` : ''};`;
+    + ${f(K.beatCost * K.metab)} * g.beat.x * g.beat.y * willOf(p.info) * f32((g.dev.x >= 0x80000000u || g.tail.x > 0.0) && bonding)` : ''};`;
 }
 // The words senseMain leaves lifeMain for each cell (sense[]): the pair forces, stone's push, its kin's motion and
 // number, the crowd of producers, silt, packing, stone, plants and animals near, its kin's color, the two bonds it
@@ -2352,7 +2352,7 @@ fn deriveMetab(g: Genome) -> f32 {
         + ${f(K.anchorCost)} * (1.0 - g.advect) + 0.004 * g.size + ${f(K.swimCost)} * g.swim * (1.0 - g.photo) + 0.006 * g.align + 0.004 * g.adhesion + ${f(K.calcCost)} * g.calcify
         + ${f(K.phototaxisCost)} * abs(g.tail.z)
         + select(0.0, ${f(K.sheathCost)}, sheathOf(g)) + select(0.0, ${f(K.pierceCost)}, pierceOf(g))
-        + ${f(K.beatWill ? 0 : K.beatCost)} * g.beat.x * g.beat.y * select(0.0, 1.0, (g.dev.x >= 0x80000000u || g.tail.x > 0.0) && g.adhesion > ${f(K.adhMin)})) * ${f(K.metab)};
+        + ${f(K.beatWill ? 0 : K.beatCost)} * g.beat.x * g.beat.y * f32((g.dev.x >= 0x80000000u || g.tail.x > 0.0) && g.adhesion > ${f(K.adhMin)})) * ${f(K.metab)};
 }
 
 // (by slot, not a pointer: a storage pointer can't be a function's argument in Firefox and Safari, which lack WGSL's
@@ -2525,7 +2525,7 @@ fn randomInto(slot: u32, s: ptr<function, u32>, t: f32) {
   g.calcify = select(0.0, ca, ca > 0.7);
   g.topt = clamp(t + gauss(s) * 3.0, 0.0, 45.0);
   g.tol = mix(3.0, 10.0, rnd(s));
-  g.beat = vec4f(select(0.0, mix(0.15, 0.5, rnd(s)), rnd(s) < 0.25), mix(0.5, 2.5, rnd(s)), mix(0.3, 1.2, rnd(s)), select(0.0, 1.0, rnd(s) < 0.25));
+  g.beat = vec4f(select(0.0, mix(0.15, 0.5, rnd(s)), rnd(s) < 0.25), mix(0.5, 2.5, rnd(s)), mix(0.3, 1.2, rnd(s)), f32(rnd(s) < 0.25));
   g.tail = vec4f(select(0.0, mix(0.3, 1.0, rnd(s)), rnd(s) < 0.2), rnd(s), select(0.0, mix(-0.6, 1.0, rnd(s)), rnd(s) < 0.3), 0.0);
   // a third with the jelly gene (a producer's jelly, an eater's piercing; drawn last)
   let jl = rnd(s);
@@ -3472,7 +3472,7 @@ fn beatFold(w: f32) -> f32 {
 // how many tree bonds a cell has (its mother and daughters), at least two: a bond's share is split by the busier end
 fn treeDeg(x: u32) -> f32 {
   let m = bondsOf(x).x;
-  return max(2.0, f32(backN(x)) + select(0.0, 1.0, m < sim.count && m != x));
+  return max(2.0, f32(backN(x)) + f32(m < sim.count && m != x));
 }
 // One pull a tick, the beat reckoned at the tick's middle (a coarse step's substeps, bodyTick, one each).
 // vD: this cell's velocity after the tick's drag fr0. Along each bond it blends with its partner's velocity after
@@ -4326,7 +4326,7 @@ fn bodyTick(@builtin(global_invocation_id) gid: vec3u) {
     if (j == NONE) { continue; }
     let e = treeRel(i, j); let l = length(e);
     let f1 = e * ((l - restTo(j, g.size, role, 1.0)) / max(l, 1e-4));
-    bondF += f1 * select(0.0, 1.0, holdsBack(j, i));
+    bondF += f1 * f32(holdsBack(j, i));
     if (k == 0u && tailCell(g, p.info) && !treeCellAt(j)) { baseB = f1; }
   }
   for (var k = 0u; k < backN(i); k++) {
@@ -5740,7 +5740,7 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
     var novel = cause == 8u && p.age < NOVEL_T;
     if (same) { born = born && (was.look & LOOK_BORN) != 0u; novel = (was.look & LOOK_NOVEL) != 0u && p.age < NOVEL_T; }
     var fed = full;
-    var sleep = select(0.0, 1.0, cause == CYST);
+    var sleep = f32(cause == CYST);
     var ev = vec2f(99.0);
     var markSize = 0.0;
     var biteAt = 0u;
@@ -6414,7 +6414,7 @@ fn chainSD(q: vec2f, s: vec2f, calcify: f32) -> f32 {
     let x = (f32(j) - 1.5) * 0.41;
     let v = q - vec2f(x, 0.13 * sin(x * 4.8 + s.y * 5.0));
     // Slightly larger central heterocyst for biological authenticity
-    let r = 0.27 + 0.04 * select(0.0, 1.0, j == 1u || j == 2u) + 0.025 * sin(f32(j) * 2.1 + s.x * 5.0);
+    let r = 0.27 + 0.04 * f32(j == 1u || j == 2u) + 0.025 * sin(f32(j) * 2.1 + s.x * 5.0);
     let bead = facetSD(v * vec2f(0.95, 1.06), r, 7.0, 0.55, calcify);
     sd = smin(sd, bead, 0.085);
   }
@@ -6648,7 +6648,7 @@ fn packRoom(pack: f32, size: f32) -> f32 {
 // and world angle) and the swell of a meal.
 struct Anim { grow: f32, sleep: f32, fed: f32, mark: f32, markAt: f32, gulp: f32, ate: f32, novel: f32, born: bool, seen: bool };
 fn animOfWith(p: Particle, reproE: f32, st: Sway, hasSt: bool) -> Anim {
-  var a = Anim(1.0, select(0.0, 1.0, (p.info & 15u) == CYST), p.energy / max(reproE, 0.01), 0.0, 0.0, 0.0, 99.0, 0.0, false, false);
+  var a = Anim(1.0, f32((p.info & 15u) == CYST), p.energy / max(reproE, 0.01), 0.0, 0.0, 0.0, 99.0, 0.0, false, false);
   if (!hasSt) { return a; }
   a.seen = true;
   let bDur = birthDur(p.id);
@@ -6927,7 +6927,7 @@ fn spriteOfWith(p: Particle, ii: u32, st: Sway, hasSt: bool) -> Sprite {
     size = g.size * (1.0 - 0.12 * f32(select(roleOf(p.info), gh.role, dead)));
     // what has just happened to it (only cells drawn in detail keep a record)
     let close = detailLOD(view.pointSize * size);
-    a.sleep = select(0.0, 1.0, !dead && cause == CYST);
+    a.sleep = f32(!dead && cause == CYST);
     a.fed = p.energy / max(g.reproE, 0.01);
     if (dead) {
       size *= packRoom(gh.pack, size);
@@ -7320,7 +7320,7 @@ struct SmallPO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @locatio
 @fragment fn fsPointSmall(i: SmallPO) -> PointOut {
   let far = spriteFalloff(i.uv, i.shape & 255u);
   let c = vec4f(i.col * far, far * SPRITE_COVER);
-  return PointOut(c, c * select(0.0, 1.0, (i.shape & 256u) != 0u));
+  return PointOut(c, c * f32((i.shape & 256u) != 0u));
 }
 // (the living's share of the pixel, by coverage, goes to the living's layer too, light and coverage, as fsPointSmall's
 // living sprites write theirs: the composite reads the living's coverage there (cellShare, their shadows, the specks
@@ -7489,7 +7489,7 @@ fn pointCell(ii: u32) -> PointCellOut {
           actMode = m;
           actU = clamp(aT.x / aT.y, 0.0, 1.0);
           actWorldAng = select(f32((st.actInfo >> 4u) & 255u) / 256.0 * TAU, atan2z(dLive.y, dLive.x), dist > 1e-4);
-          extent = max(extent, 1.35 + select(0.24, 0.42, m == 2u));
+          extent = max(extent, select(1.59, 1.77, m == 2u));
         }
       }
     }
@@ -7540,7 +7540,7 @@ fn pointCell(ii: u32) -> PointCellOut {
     // Hoist per-cell heatField & sunlight reads from fragment to vertex (runs once per cell instead of per pixel)
     if ((view.flags & 1u) != 0u && px >= 4.0) {
       let thV = ${shownThermal('*g', 'waterTempAt(p.pos)')};
-      rec.tile.z = select(0.0, 1.0, thV.torpid);
+      rec.tile.z = f32(thV.torpid);
       rec.tile.w = select(0.0, sunAt(p.pos), g.photo > 0.15);
     }
     if (ghost) {
@@ -7878,7 +7878,7 @@ fn evenFill(i: PO, a: f32) -> vec4f {
 // How much of a point is drawn with the living (over the matter): a ghost passes to the matter's layer
 // as it becomes its husk.
 fn liveShare(i: PO) -> f32 {
-  if (i.geom.x <= 2.8) { return select(0.0, 1.0, parts[i.index].kind >= FIRST_LIFE); }
+  if (i.geom.x <= 2.8) { return f32(parts[i.index].kind >= FIRST_LIFE); }
   if (allowMatter() && (i.shape >> 8u) < FIRST_LIFE) { return 0.0; }
   if (!SPECIAL_FX || i.fx.y <= 0.0) { return 1.0; }
   return 1.0 - ghostFade(u32(i.fx.y - 1.0), fract(i.fx.y));
@@ -8603,7 +8603,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
     // (Cheap on purpose: a normalized flank and a second wave along it cost 4% of the scene pass on an RTX 2080.)
     let dim = 1.0 - 0.55 * dying;
     let photo = clamp(g.photo, 0.0, 1.0);
-    let insides = select(0.0, 1.0, (INTERIOR && SPECIAL_FX && (view.interiorFrom < 0.0 || novel > 0.0)) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
+    let insides = f32((INTERIOR && SPECIAL_FX && (view.interiorFrom < 0.0 || novel > 0.0)) || (view.interiorFrom > 0.0 && view.interiorFrom < 1e8));
     let shown = smoothstep(10.0, 28.0, i.geom.x) * inside;
     let nucleus = smoothstep(6.0, 13.0, i.geom.x) * insides;
     let given = max(shown, 0.36 * smoothstep(5.0, 13.0, i.geom.x)) * insides;
@@ -8956,7 +8956,7 @@ fn cellColor(i: PO, p: Particle, kind: u32, far: f32) -> vec4f {
           let sBig = (oCoarse.y * 1.25 + oFine.y * 0.58) * vacHole;
           let gGain = gk * (0.72 + 0.68 * shown) * scWeight * cellRich;
           let pigShare = clamp(0.46 + 0.34 * photo, 0.34, 0.84);
-          let isJewel = select(0.0, select(0.0, 1.0, arch == 1u), ARCH_MODE == 0u || ARCH_MODE == 3u);
+          let isJewel = select(0.0, f32(arch == 1u), ARCH_MODE == 0u || ARCH_MODE == 3u);
           lc += (sFine * 1.05 * pigShare + sBig * 0.92 * pigShare) * gGain;
           lw += (sFine * (0.88 + 0.55 * isJewel) * (1.0 - pigShare) + sBig * (0.52 + 0.85 * isJewel) * (1.0 - pigShare)) * gGain;
           lt += (sBig * (1.05 + 0.35 * isJewel) - sFine * 0.46) * gGain * (0.50 + 0.50 * shown);
@@ -9610,7 +9610,7 @@ fn treeWays(e: BondEnds) -> vec4f {
   let side = atan2z(hM.x * hD.y - hM.y * hD.x, dot(hM, hD));
   let a = select(0.0, -clamp(0.4 * side, -TREE_TWIG, TREE_TWIG), turnOf(d.info) != 0u);
   let dirM = vec2f(hD.x * cos(a) - hD.y * sin(a), hD.x * sin(a) + hD.y * cos(a));
-  treeWay = vec4f(select(0.0, 1.0, qMom), 0.0, dirM);
+  treeWay = vec4f(f32(qMom), 0.0, dirM);
   return select(vec4f(dirM, -hD), vec4f(-hD, dirM), qMom);
 }
 // the ends, from the outlines' reach along the ways (bondReach: xy p's, zw q's)
@@ -9630,7 +9630,7 @@ fn treeAt(e: BondEnds, reach: vec2f, cup: bool) -> vec4f {
   // (a producer's cup reaches past the daughter's middle to its mouth: CUP_AHEAD of her radius)
   let clear = genomes[select(e.q.kind, e.p.kind, qMom)].photo > 0.55;
   let atD = select(-hD * (max(rD - TREE_INSET * wD, 0.0) * k), hD * (wD * CUP_AHEAD), cup && clear);
-  treeBond = vec4f(select(0.0, 1.0, qMom), max(0.0, dist - rM - rD) * view.ppu, wD * view.ppu, select(0.0, 1.0, clear));
+  treeBond = vec4f(f32(qMom), max(0.0, dist - rM - rD) * view.ppu, wD * view.ppu, f32(clear));
   return select(vec4f(atM, atD), vec4f(atD, atM), qMom);
 }
 // A stalk leaves the bell at its base, as a hypha does, and contracts with the beat the simulation drives (beatPull):
@@ -9740,7 +9740,7 @@ fn bondVtxThread(s: BondSeg) -> BondLook {
   l.col = bondGlass(mix(s.colP, s.colQ, s.t)) * (THREAD_GAIN * view.lineGain * s.fade * s.lod);
   l.cover = 0.0;
   let slack = smoothstep(0.0, 0.5, (s.rest - s.len) / s.rest);
-  l.shift = s.normal * (select(-1.0, 1.0, bondPair > 0.5) * 0.09 * s.len * view.ppu * slack * 4.0 * s.t * (1.0 - s.t) * s.lod);
+  l.shift = s.normal * (select(-0.09, 0.09, bondPair > 0.5) * s.len * view.ppu * slack * 4.0 * s.t * (1.0 - s.t) * s.lod);
   l.aux = vec4f(s.side * l.halfWidth, s.len * view.ppu, dot, w);
   return l;
 }
@@ -11231,7 +11231,7 @@ fn mineralSurf(i: SO) -> StoneOut {
       let dv = w - vec2f(cos(th), sin(th)) * rk;
       let dd = length(dv);
       sdm = min(sdm, dd - rad);
-      let hk = sqrt(max(rad * rad - dd * dd, 0.0)) * select(0.0, 1.0, dd < rad) + f32(k) * 1e-4;
+      let hk = sqrt(max(rad * rad - dd * dd, 0.0)) * f32(dd < rad) + f32(k) * 1e-4;
       if (hk > h1) { h2 = h1; h1 = hk; top = -dv / max(hk, rad * 0.3); } else if (hk > h2) { h2 = hk; }
     }
     sd = grainRough(sdm, u, H, 0.01, pxw);
@@ -11534,7 +11534,7 @@ fn reefGrainSurf(u: vec2f, ax: vec2f, ay: vec2f, H: vec2f, ty: u32, gpx: f32, fi
       let dv = w - vec2f(cos(th), sin(th)) * rk;
       let dd = length(dv);
       sdm = select(min(sdm, dd - rad), smin(sdm, dd - rad, fillet), fillet > 0.002);
-      let hk = sqrt(max(rad * rad - dd * dd, 0.0)) * select(0.0, 1.0, dd < rad) + f32(k) * 1e-4;
+      let hk = sqrt(max(rad * rad - dd * dd, 0.0)) * f32(dd < rad) + f32(k) * 1e-4;
       if (hk > h1) { h2 = h1; h1 = hk; top = -dv / max(hk, rad * 0.3); } else if (hk > h2) { h2 = hk; }
     }
     sd = grainRough(sdm, u, H, 0.01, pxw);
@@ -12345,7 +12345,7 @@ struct LitOut { @location(0) scene: vec4f, @location(1) pile: vec4f };
   let cells = cellShare(t, l);
   // (and the living's light that covers nothing, a jelly's hairline or a far cell's splat, as in focus: lensScene
   // leaves it sharp over the pile rather than blurring it with the grains)
-  let lit = select(0.0, 1.0, l.a <= 0.0 && max(l.r, max(l.g, l.b)) > 1e-4);
+  let lit = f32(l.a <= 0.0 && max(l.r, max(l.g, l.b)) > 1e-4);
   return LitOut(overCells(t, l, textureSampleLevel(stoneCacheTex, samp, cuv, 0.0).rgb, cells), vec4f(max(min(1.0, t.a), lit), 0.0, 0.0, pile));
 }
 // (the scene alone, where the composite reads no pile: its focus deep in a pile is for views past lensScene's start)
@@ -14574,7 +14574,7 @@ fn mapsOver(cIn: vec3f, wp: vec2f, pos: vec2f, water: f32) -> vec3f {
   if (post.heatVis > 1.5 || lens > 0.0) {
     // the thermal camera: false color over the map's span (drawn as isotherms alone over a full
     // light map), with an isotherm every 2°; inside the warm stage's or cold probe's lens, whatever else is shown
-    let full = select(0.0, 1.0, post.heatVis > 1.5);
+    let full = f32(post.heatVis > 1.5);
     c = mix(c, heatRamp(clamp((water - post.heat.y) / (post.heat.z - post.heat.y), 0.0, 1.0)), 0.4 * select(0.0, full, post.tideVis < 0.5) * (1.0 - lens));
     // (the lens spans what the hand makes: from freezing to boiling, isotherms every 5°)
     c = mix(c, heatRamp(clamp((water - STAGE_COLD) / (${f(BOIL)} - STAGE_COLD), 0.0, 0.85)), 0.2 * lens);
@@ -15722,7 +15722,7 @@ fn flagellaStep(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
     let hasSt = st.id == p.id && abs(fract((rt - st.time) / SIM_WRAP + 0.5) - 0.5) * SIM_WRAP < 0.25;
     // a cell going dormant folds its flagellum in as it curls up (the sleep its record eases over SLEEP_T: shorter,
     // coiled against the body, gone only once folded), and unfolds it waking; a cyst with no record has none
-    let sleep = select(select(0.0, 1.0, cause == CYST), unpack2x16float(st.sleep).x, hasSt);
+    let sleep = select(f32(cause == CYST), unpack2x16float(st.sleep).x, hasSt);
     if (sleep > 0.95) { continue; }
     let fold = smoothstep(0.0, 0.9, sleep);
 
