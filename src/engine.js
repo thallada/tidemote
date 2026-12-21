@@ -11,7 +11,7 @@ import { SEA, SEA_N, SEA_CASCADES, SEA_LAYERS, seaLayout, seaScales, seaHeightRm
 import { seaTuneDefaults, seaSpecOf } from './seatune.js';
 import { makeRelief, reliefSteps, rankSteps, makeIceOrder } from './geography.js';
 import { LOOK_WORDS } from './look.js';
-import { wgslParts } from './wgslparts.js';
+import { wgslParts, stamped } from './wgslparts.js';
 // where the post uniforms' hand words begin (struct Post: the lamp, the lens), after the sea's
 const POST_LAMP = 104 + 4 * SEA_CASCADES;
 // the look's words (Post.look, src/look.js) after the hand's
@@ -95,7 +95,7 @@ export async function casWorks(device) {
   const code = `@group(0) @binding(0) var<storage, read_write> w: array<atomic<u32>>;
 @compute @workgroup_size(1) fn main() { if (atomicCompareExchangeWeak(&w[0], 0u, 1u).exchanged) { atomicAdd(&w[1], 1u); } }`;
   try {
-    await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code, label: 'casProbe' }), entryPoint: 'main' }, label: 'casProbe' });
+    await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code: stamped(code), label: 'casProbe' }), entryPoint: 'main' }, label: 'casProbe' });
     return true;
   } catch (e) {
     console.warn('[tidemote] atomicCompareExchangeWeak does not compile here; claims take atomicMax instead:', String(e?.message || e).slice(-300));
@@ -116,7 +116,7 @@ class Shader {
       const code = this.parts.only([s.entryPoint], keep);
       m = this.byText.get(code);
       if (!m) {
-        m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
+        m = this.device.createShaderModule({ code: stamped(code), label: `${this.label} ${s.entryPoint}` });
         this.byText.set(code, m);
         this.made?.(m);
       }
@@ -1131,16 +1131,19 @@ class Engine {
     // for; held: the rest waits (lateHold)
     this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
     for (const j of [...need, ...rest]) j.w = cost(j);
-    // The rest longest first too, where several compile at once: Chrome keeps only the first 6 MiB of compiled shaders
-    // written to its cache (docs/desktop.md, Shader cache), and short ones begun beside the last of those needed were
-    // written before it, so lifeMainCoarse compiled again on every visit (4.7 s, all of the wait before Begin).
+    // (the rest longest first too, where several compile at once)
     if (!this._serial) rest.sort(by);
     const width = compileWidth();
     // longest first; with few at once the first wave ahead of what else is needed, so its world is measured sooner
     const queue = width > 3 ? [...first, ...need].sort(by) : [...first.sort(by), ...need.sort(by)];
     this.lateWidth = this._serial ? 6 : width; // (serial: one compiling and the next waiting their turn)
     const go = this._serial ? new Promise((r) => { this._lateGo = r; }) : null;
-    const next = (idx) => queue.shift() ?? (go || this.lateHold ? held(idx) : rest.shift());
+    // The rest waits until all of those have landed: Chrome's cache keeps what was written first, and the longest to
+    // compile (lifeMainCoarse) is the last of them written. Begun beside it, the rest got in ahead of it, and it compiled
+    // again on every visit (5 s of a 6 s wait).
+    let left = queue.length, landed;
+    const gate = new Promise((r) => { landed = r; });
+    const next = (idx) => queue.shift() ?? gate.then(() => (go || this.lateHold ? held(idx) : idx < this.lateWidth ? rest.shift() : null));
     // (one at a time where held: several asked for at once cannot be taken back when the viewer begins)
     const held = async (idx) => {
       await go;
@@ -1157,9 +1160,9 @@ class Engine {
     this._lateDone = runCompilePool(next, () => this.lateWidth, async (j) => {
       if (j.first) {
         try { j.set(await this._make(j, cutDesc(j.desc))); } catch (e) { j.fail(e); }
-        return;
-      }
-      await this._land(j);
+      } else await this._land(j);
+      if ((j.first || j.need) && !--left) landed();
+      if (j.first) return;
       this.late.done++;
       if (j.need) this.late.needDone++;
       this.onLate?.(this.late);
