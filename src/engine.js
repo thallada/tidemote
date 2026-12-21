@@ -11,6 +11,7 @@ import { SEA, SEA_N, SEA_CASCADES, SEA_LAYERS, seaLayout, seaScales, seaHeightRm
 import { seaTuneDefaults, seaSpecOf } from './seatune.js';
 import { makeRelief, reliefSteps, rankSteps, makeIceOrder } from './geography.js';
 import { LOOK_WORDS } from './look.js';
+import { wgslParts } from './wgslparts.js';
 // where the post uniforms' hand words begin (struct Post: the lamp, the lens), after the sea's
 const POST_LAMP = 104 + 4 * SEA_CASCADES;
 // the look's words (Post.look, src/look.js) after the hand's
@@ -102,6 +103,37 @@ export async function casWorks(device) {
   }
 }
 
+// A shader module as the engine writes it, made for the browser one entry point at a time, cut down to what that uses
+// (wgslparts.js): stage(s) is a pipeline's stage with the browser's own module in place of this one. Pipelines of one
+// entry point share its module (the overrides they set are kept in it), and `made` hears of each new one.
+class Shader {
+  constructor(device, { code, label }, made) { Object.assign(this, { device, code, label, made }); this.cuts = new Map(); this.byText = new Map(); }
+  stage(s) {
+    const keep = Object.keys(s.constants || {}).sort(), key = [s.entryPoint, ...keep].join(' ');
+    let m = this.cuts.get(key);
+    if (!m) {
+      this.parts ??= wgslParts(this.code);
+      const code = this.parts.only([s.entryPoint], keep);
+      m = this.byText.get(code);
+      if (!m) {
+        m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
+        this.byText.set(code, m);
+        this.made?.(m);
+      }
+      this.cuts.set(key, m);
+    }
+    return { ...s, module: m };
+  }
+}
+/** A shader module cut down for each entry point as pipelines are made of it (Shader, cutDesc). */
+export const shaderOf = (device, desc, made) => new Shader(device, desc, made);
+/** A pipeline's descriptor as the browser takes it: its stages' Shaders made modules. */
+export function cutDesc(desc) {
+  const out = { ...desc };
+  for (const k of ['compute', 'vertex', 'fragment']) if (out[k]?.module instanceof Shader) out[k] = out[k].module.stage(out[k]);
+  return out;
+}
+
 // --------------------------------------------------------------------- engine
 // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
 // late: return before the pipelines a new world can do without (LATE) are ready; until then coarse
@@ -115,8 +147,12 @@ export async function createEngine(device, format, { hasTimestamps = false, K = 
   const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
   e._leanKernels = lean;
   await e._initShaders(onProgress);
-  const errs = await e.compileErrors();
-  if (errs.length) throw new Error('Shader compile failed:\n' + errs.join('\n'));
+  // (the page asks what a module's compile said only once a pipeline of it fails, pipelinesReady: asked first, every
+  // module is waited on before any pipeline starts)
+  if (!late) {
+    const errs = await e.compileErrors();
+    if (errs.length) throw new Error('Shader compile failed:\n' + errs.join('\n'));
+  }
   await e.pipelinesReady(onProgress);
   if (late) {
     e.late = { done: 0, total: e._later.length, needDone: 0, need: e._later.filter((j) => j.need).length };
@@ -199,7 +235,7 @@ const LERP_PX = 1 / 8;
 // water's light, the sky, the simulated clock, the hand's lamp; crumble: how long ago in sim time the stone cache the view is
 // served from was drawn and lit, its last eight lightings newest first, for grains crumbling, crumbleAt; none where stone is
 // drawn every frame; bond: the kind every bond is drawn as, K.bondLook). Engine._writeView, and the card page's studio.
-export function viewWords(data, K, { cam, W, H, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0 }, w) {
+export function viewWords(data, K, { cam, W, H, dpr, time, anim = time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble = null, trails = 0, few = false }, w) {
   const ppu = cam.ppu;
   // a cell keeps one world size at every zoom, so zooming in only resolves it
   const pointSize = Math.max(1.1 * dpr, 0.085 * ppu);
@@ -223,7 +259,8 @@ export function viewWords(data, K, { cam, W, H, dpr, time, anim = time, selId, d
   v[24] = w.level;
   // the world's light, as the composite shows it, for silt's sparkle (sunAt), none in views shown unlit (1); trails kept
   // (the fraction of a 60 Hz frame, 0 for none: the high half a frame's share of them, fsPointLive)
-  vu[25] = ((lit ? 1 : 0) | (trails > 0 ? Math.round((1 - trails) * 65535) * 65536 : 0)) >>> 0;
+  // (few: the main view's cells listed for two pipelines alone, pointPrep)
+  vu[25] = ((lit ? 1 : 0) | (few ? 2 : 0) | (trails > 0 ? Math.round((1 - trails) * 65535) * 65536 : 0)) >>> 0;
   // the radius from which listMain gives cells their insides (none when the tuner leaves them out); split: below 0, a
   // view without listMain whose cells are drawn without their insides but a new species' sparkle (_drawScene)
   v[26] = split ? -1 : w.interiors ? 6.5 : 1e9;
@@ -509,7 +546,7 @@ class Engine {
     const enqueue = (desc, compute) => {
       const w = COMPILE_COST[desc.label] ?? 1.5;
       if (!late) {
-        const pr = compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc);
+        const pr = compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc));
         this._pipes.push({ pr, w });
         return pr;
       }
@@ -544,25 +581,20 @@ class Engine {
     // scan became senseMain)
     const apple = d.adapterInfo?.vendor === 'apple';
     const lifeWG = apple ? 256 : 128;
-    // every module made here, for compileErrors (large modules yield a frame on the page so Tint parsing on CrGpuMain
-    // never blocks the loading animation across multiple modules back to back)
-    const shader = async (desc) => {
-      const m = d.createShaderModule(desc);
-      this.modules.push(m);
-      if (late && desc.code.length > 50000) await yieldFrame();
-      return m;
-    };
+    // each is cut down to what a pipeline's entry point uses as the pipeline is made (cutDesc); every module so made,
+    // for compileErrors
+    const shader = (desc) => shaderOf(d, desc, (m) => this.modules.push(m));
     this.modules = [];
     const cas = await casWorks(d);
-    this.simModule = await shader({ code: simWGSL(K, { dp4a, lifeWG, cas }), label: 'sim' });
-    this.pickModule = await shader({ code: PICK_WGSL, label: 'pick' });
-    this.listenModule = await shader({ code: LISTEN_WGSL, label: 'listen' });
-    this.watchModule = await shader({ code: WATCH_WGSL, label: 'watch' });
-    this.surveyModule = await shader({ code: SURVEY_WGSL, label: 'survey' });
-    this.noteModule = await shader({ code: NOTE_WGSL, label: 'note' });
-    this.drawModule = await shader({ code: DRAW_WGSL, label: 'draw' });
+    this.simModule = shader({ code: simWGSL(K, { dp4a, lifeWG, cas }), label: 'sim' });
+    this.pickModule = shader({ code: PICK_WGSL, label: 'pick' });
+    this.listenModule = shader({ code: LISTEN_WGSL, label: 'listen' });
+    this.watchModule = shader({ code: WATCH_WGSL, label: 'watch' });
+    this.surveyModule = shader({ code: SURVEY_WGSL, label: 'survey' });
+    this.noteModule = shader({ code: NOTE_WGSL, label: 'note' });
+    this.drawModule = shader({ code: DRAW_WGSL, label: 'draw' });
     // coarse steps drawn in between (LERP_WGSL): this.lerp is how far along the last step to draw the world, or null
-    const lerpModule = await shader({ code: LERP_WGSL, label: 'lerp' });
+    const lerpModule = shader({ code: LERP_WGSL, label: 'lerp' });
     this.cpLerp = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpApply' }, label: 'lerpApply' });
     this.cpLerpBack = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpRestore' }, label: 'lerpRestore' });
     this.lerp = null;
@@ -575,7 +607,7 @@ class Engine {
     this._lerpN = 0;
     this._lerpOk = false;
     // culling for the main view, the loupe and the specimen (CULL_WGSL): uniforms, segments, draw arguments
-    const cullModule = await shader({ code: CULL_WGSL, label: 'cull' });
+    const cullModule = shader({ code: CULL_WGSL, label: 'cull' });
     this.cpCull = cPipe({ layout: 'auto', compute: { module: cullModule, entryPoint: 'cullRows' }, label: 'cullRows' });
     this.cull = [0, 1, 2].map(() => {
       const u = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
@@ -586,11 +618,11 @@ class Engine {
     // particles are in grid-cell order (cellStart valid) once a step has sorted them
     this.sorted = false;
     b.inbondU = d.createBuffer({ size: 80, usage: U.UNIFORM | U.COPY_DST });
-    const inbond = await shader({ code: INBOND_WGSL, label: 'inbond' });
+    const inbond = shader({ code: INBOND_WGSL, label: 'inbond' });
     this.cpInbond = ['inbondReset', 'inbondGather', 'contactGather'].map((entryPoint) => cPipe({ layout: 'auto', compute: { module: inbond, entryPoint }, label: entryPoint }));
     this.cpCarry = cPipe({ layout: 'auto', compute: { module: inbond, entryPoint: 'touchCarry' }, label: 'touchCarry' });
     // physics-based low-Reynolds-number flagella (compute solver + tapered Catmull-Rom ribbon pass)
-    this.flagModule = await shader({ code: FLAGELLA_WGSL, label: 'flagella' });
+    this.flagModule = shader({ code: FLAGELLA_WGSL, label: 'flagella' });
     this.cpFlagella = cPipe({ layout: 'auto', compute: { module: this.flagModule, entryPoint: 'flagellaStep' }, label: 'flagellaStep' });
     b.flagU = d.createBuffer({ size: 192, usage: U.UNIFORM | U.COPY_DST });
     b.flagella = d.createBuffer({ size: FLAG_SLOTS * FLAG_BYTES, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
@@ -600,7 +632,7 @@ class Engine {
     this._flagOn = false;
     this._flagGen = -1;
     // procedural biological interaction & death FX (EVENT_WGSL: reads in-view ledger events, injects Sway impulses, draws darkfield FX)
-    this.eventModule = await shader({ code: EVENT_WGSL, label: 'eventFx' });
+    this.eventModule = shader({ code: EVENT_WGSL, label: 'eventFx' });
     this.cpEventSync = cPipe({ layout: 'auto', compute: { module: this.eventModule, entryPoint: 'eventSync' }, label: 'eventSync' });
     b.eventU = d.createBuffer({ size: 32, usage: U.UNIFORM | U.COPY_DST });
     b.evPool = d.createBuffer({ size: EVFX_MAX * EVFX_BYTES, usage: U.STORAGE | U.COPY_SRC });
@@ -638,7 +670,7 @@ class Engine {
     new Uint32Array(b.studioSway.getMappedRange()).fill(0xffffffff);
     b.studioSway.unmap();
     this.studioBridgeBG = null;
-    this.postModule = await shader({ code: POST_WGSL, label: 'post' });
+    this.postModule = shader({ code: POST_WGSL, label: 'post' });
 
     const cp = (mod, entryPoint) => cPipe({ layout: 'auto', compute: { module: mod, entryPoint }, label: entryPoint });
     this.cpDefs = {
@@ -704,12 +736,12 @@ class Engine {
     this.cpWatchArgs = cp(this.watchModule, 'watchArgs');
     this.cpSurvey = { pipe: cp(this.surveyModule, 'surveyMain'), bg: null };
     this.cpNote = { pipe: cp(this.noteModule, 'noteMain'), bg: null };
-    const seaModule = await shader({ code: SEA_WGSL, label: 'sea' });
+    const seaModule = shader({ code: SEA_WGSL, label: 'sea' });
     // the water's bend over the main view, read back for the page's overlays (seaShiftMap; seaShift)
     this.cpShift = cp(this.postModule, 'seaShiftMap');
     this.cpSeaField = cp(this.postModule, 'seaFieldMain');
     this.cpOptics = cp(this.postModule, 'opticsMain');
-    const iceShowModule = await shader({ code: ICE_SHOW_WGSL, label: 'iceShow' });
+    const iceShowModule = shader({ code: ICE_SHOW_WGSL, label: 'iceShow' });
     this.cpIceShow = cp(iceShowModule, 'iceShowMain');
     this.cpIceArgs = cp(iceShowModule, 'iceArgsMain');
     this.cpIceAxes = cp(iceShowModule, 'iceAxesMain');
@@ -778,7 +810,7 @@ class Engine {
     this.pCompClear = defer((fmt) => compDesc({ MICRO_SUSPENSION: 0 }, fmt), false, (p) => { this.pCompClear = p; });
     this.pCompLean = late ? rPipe(compDesc({ LEAN: 1 })) : null;
     this.pCompClearLean = late ? rPipe(compDesc({ LEAN: 1, MICRO_SUSPENSION: 0 })) : null;
-    const leanP = (constants) => d.createRenderPipelineAsync(compDesc({ LEAN: 1, ...constants }));
+    const leanP = (constants) => d.createRenderPipelineAsync(cutDesc(compDesc({ LEAN: 1, ...constants })));
     this._leanP = () => late ? null : Promise.all([leanP({}), leanP({ MICRO_SUSPENSION: 0 })]).then(([a, c]) => {
       if (this._compHot) return;
       // (its bind groups made with the composite's, here and on every resize)
@@ -795,7 +827,7 @@ class Engine {
     if (late && this._leanKernels !== false) for (const q of this.compParts) q.desc.forEach((desc, i) => this._later.push({
       descOf: (fmt) => compDesc({ LEAN: 1, ...(i ? { MICRO_SUSPENSION: 0 } : {}), ...q.part }, fmt), compute: false, set: partSet(q, i) }));
     this._partsP = () => late ? null : Promise.all(this.compParts.flatMap((q) => q.desc.map((desc, i) =>
-      d.createRenderPipelineAsync(desc).then(partSet(q, i))))).then(() => this._rebindLate()).catch(() => {});
+      d.createRenderPipelineAsync(cutDesc(desc)).then(partSet(q, i))))).then(() => this._rebindLate()).catch(() => {});
     // the composite's smooth fields, drawn before it each frame (fsField: three targets at 1 / FIELD_STEP of the view
     // each way); in the first wave, so whichever composite draws has them
     this.pField = rPipe({ layout: 'auto', label: 'fsField', primitive: { topology: 'triangle-list' },
@@ -908,7 +940,7 @@ class Engine {
     const holdDesc = (fmt = format) => rpDesc(this.postModule, 'vsFull', 'fsReproj', 'triangle-list', undefined, fmt);
     this.pHold = rPipe(holdDesc());
     // the panels' frosted glass (setGlass): blurred across into glassTex[1], then down into the view, faded as its panel
-    const glassMod = await shader({ code: GLASS_WGSL, label: 'glass' });
+    const glassMod = shader({ code: GLASS_WGSL, label: 'glass' });
     const glassFade = { color: { srcFactor: 'constant', dstFactor: 'one-minus-constant', operation: 'add' }, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } };
     const glassDesc = (blend, fmt = format) => ({ layout: 'auto', label: 'fsGlass', primitive: { topology: 'triangle-list' },
       vertex: { module: glassMod, entryPoint: 'vsGlass' }, fragment: { module: glassMod, entryPoint: 'fsGlass', targets: [{ format: fmt, blend }] } });
@@ -931,7 +963,7 @@ class Engine {
     this.glass = [];
 
     // the main view's micro-suspension: specks found per frame, then drawn as quads (MICRO_WGSL)
-    this.microModule = await shader({ code: MICRO_WGSL, label: 'micro' });
+    this.microModule = shader({ code: MICRO_WGSL, label: 'micro' });
     this.cpMicro = defer({ layout: 'auto', compute: { module: this.microModule, entryPoint: 'microSpecks' }, label: 'microSpecks' }, true, (p) => { this.cpMicro = p; });
     this.pSpeck = defer(rpDesc(this.microModule, 'vsSpeck', 'fsSpeck', 'triangle-strip', additive), false, (p) => { this.pSpeck = p; });
     b.microU = d.createBuffer({ size: 256, usage: U.UNIFORM | U.COPY_DST });
@@ -957,7 +989,7 @@ class Engine {
         let failed = null;
         await runCompilePool(queue, concurrency, async (p) => {
           try {
-            const pipe = await (p.compute ? d.createComputePipelineAsync(p.desc) : d.createRenderPipelineAsync(p.desc));
+            const pipe = await (p.compute ? d.createComputePipelineAsync(cutDesc(p.desc)) : d.createRenderPipelineAsync(cutDesc(p.desc)));
             p.resolve(pipe);
             done += p.w;
             onProgress?.(done / total);
@@ -973,7 +1005,10 @@ class Engine {
     } catch (f) {
       const e = f?.e ?? f;
       // a pipeline that fails validation is a shader error; anything else (a lost device) may pass on a retry
-      throw new Error(e?.reason === 'validation' ? compileFailure(e.message, f?.label) : String(e?.message || e));
+      if (e?.reason !== 'validation') throw new Error(String(e?.message || e));
+      // (what its module's compile said, where the module is what failed)
+      const errs = await this.compileErrors();
+      throw new Error(compileFailure([e.message, ...errs].join('\n'), f?.label));
     }
     this._pipes = null;
     const plain = (v) => v && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype);
@@ -1014,7 +1049,7 @@ class Engine {
     await Promise.allSettled([this._lateDone, this._wave1]);
     if (fmt === this.format) return null;
     const jobs = this._canvasJobs(fmt);
-    const pipes = await Promise.all(jobs.map(([desc]) => this.device.createRenderPipelineAsync(desc)));
+    const pipes = await Promise.all(jobs.map(([desc]) => this.device.createRenderPipelineAsync(cutDesc(desc))));
     return () => {
       this.format = fmt;
       jobs.forEach(([, set], i) => set(pipes[i]));
@@ -1048,7 +1083,7 @@ class Engine {
         let fmt, p;
         do {
           fmt = this.format;
-          const desc = j.descOf ? j.descOf(fmt) : j.desc;
+          const desc = cutDesc(j.descOf ? j.descOf(fmt) : j.desc);
           p = await (j.compute ? d.createComputePipelineAsync(desc) : d.createRenderPipelineAsync(desc));
         } while (j.descOf && fmt !== this.format);
         j.set(p);
@@ -3357,9 +3392,9 @@ class Engine {
   }
 
   // detail: resolve cells as they grow on screen (false keeps the distant sprite at every zoom)
-  _writeView(buf, data, cam, W, H, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble, trails = 0) {
+  _writeView(buf, data, cam, W, H, dpr, time, selId, detail = true, culled = false, splat = 0, lit = false, split = false, crumble, trails = 0, few = false) {
     const clk = this._clock();
-    viewWords(data, this.K, { cam, W, H, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails }, {
+    viewWords(data, this.K, { cam, W, H, dpr, time, anim: this.animTime ?? time, selId, detail, culled, splat, lit, split, crumble, trails, few }, {
       grid: this.grid, exposure: this.settings.exposure, focus: this.focus, level: this.K.pond ? this.level : 1,
       interiors: this.fx.interiors, tide: this.tide, tidePh: clk.tidePh, season: this.season, ambient: this.ambient,
       sky: this.K.pond ? this.sky : 1, t: clk.t, hand: this.hand, wraps: Math.floor(this.simTime / SIM_CLOCK), simT: clk.t, shownLag: this._shownLag ?? 0, simRec: (this.simTime + (this._shownLag ?? 0)) % 4096 });
@@ -3429,15 +3464,11 @@ class Engine {
         const rbg = this.recBG;
         pass.setPipeline(pl.recBig); pass.setBindGroup(0, rbg.big); pass.drawIndirect(quads, 16);
         pass.setPipeline(pl.recTiny); pass.setBindGroup(0, rbg.tiny); pass.drawIndirect(quads, 32);
-        pass.setPipeline(pl.recGranS); pass.setBindGroup(0, rbg.granS); pass.drawIndirect(quads, 48);
-        pass.setPipeline(pl.recLobeS); pass.setBindGroup(0, rbg.lobeS); pass.drawIndirect(quads, 64);
-        pass.setPipeline(pl.recFlowS); pass.setBindGroup(0, rbg.flowS); pass.drawIndirect(quads, 80);
-        pass.setPipeline(pl.recGranL); pass.setBindGroup(0, rbg.granL); pass.drawIndirect(quads, 96);
-        pass.setPipeline(pl.recLobeL); pass.setBindGroup(0, rbg.lobeL); pass.drawIndirect(quads, 112);
-        pass.setPipeline(pl.recFlowL); pass.setBindGroup(0, rbg.flowL); pass.drawIndirect(quads, 128);
-        pass.setPipeline(pl.recBiteGran); pass.setBindGroup(0, rbg.biteGran); pass.drawIndirect(quads, 144);
-        pass.setPipeline(pl.recBiteLobe); pass.setBindGroup(0, rbg.biteLobe); pass.drawIndirect(quads, 160);
-        pass.setPipeline(pl.recBiteFlow); pass.setBindGroup(0, rbg.biteFlow); pass.drawIndirect(quads, 176);
+        // (the rest hold nothing until the last of them has landed: pointPrep under View's few)
+        for (const [k, p, at] of [['granS', pl.recGranS, 48], ['lobeS', pl.recLobeS, 64], ['flowS', pl.recFlowS, 80], ['granL', pl.recGranL, 96], ['lobeL', pl.recLobeL, 112],
+          ['flowL', pl.recFlowL, 128], ['biteGran', pl.recBiteGran, 144], ['biteLobe', pl.recBiteLobe, 160], ['biteFlow', pl.recBiteFlow, 176]]) {
+          if (rbg[k]) { pass.setPipeline(p); pass.setBindGroup(0, rbg[k]); pass.drawIndirect(quads, at); }
+        }
       }
       if (detail && bg.calcify) {
         pass.setPipeline(pl.calcify); pass.setBindGroup(0, bg.calcify);
@@ -3655,8 +3686,10 @@ class Engine {
     // otherwise each sprite in view is sized once and those drawn small take a slim pipeline (listMain); not until the
     // full and bare point pipelines have landed (_compileLate): the lean one drawing in their place would draw the
     // full one's count of a list it does not read, and none of the cells resolved past interiorLOD
-    const recReady = !!(this.recBG?.big && this.recBG?.tiny && this.recBG?.granS && this.recBG?.lobeS && this.recBG?.flowS && this.recBG?.granL && this.recBG?.lobeL && this.recBG?.flowL && this.recBG?.biteGran && this.recBG?.biteLobe && this.recBG?.biteFlow);
-    const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && recReady;
+    // (the pipelines split off by size and build only make drawing cheaper: until the last of them lands, the one that
+    // leaves nothing out draws their cells too, pointPrep under View's few)
+    const rbg = this.recBG, recAll = !!rbg && Object.values(rbg).every(Boolean);
+    const listed = !plain && !splat && this.settings.nodes && !!this.sceneBG[0].point && !!rbg?.big && !!rbg.tiny;
     // The stone cache: lit at once when the view or a setting leaves it stale; lit again where it is every so often
     // while the world runs, over three frames (the top bands, the rest and the edges, then the light), which the view
     // reads only once lit: at once, an M1 spent about 1.8 ms more on that frame twice a second (now 1.2, then less).
@@ -3671,7 +3704,7 @@ class Engine {
     if (stonePart === 0 || stonePart === 1) this._stoneDrawnAt = this.simTime;
     if (stonePart === 0 || stonePart === 3) { lit.unshift({ drawn: this._stoneDrawnAt, lit: this.simTime }); lit.length = Math.min(lit.length, 8); }
     const crumble = lit.flatMap((c) => [this.simTime - c.drawn, this.simTime - c.lit]);
-    this._writeView(this.b.view, this.viewData, cam, W, H, dpr, time, selId, lod, culled[0], listed ? -1 : splat, true, false, crumble, this.settings.trails);
+    this._writeView(this.b.view, this.viewData, cam, W, H, dpr, time, selId, lod, culled[0], listed ? -1 : splat, true, false, crumble, this.settings.trails, !recAll);
     if (splat) {
       d.queue.writeBuffer(this.b.quads, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0]));
       this._clear(enc, this.b.splat, 0, W * H * 20);

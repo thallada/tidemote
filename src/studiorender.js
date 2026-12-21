@@ -5,7 +5,7 @@
 // fsPlain reads their light alone; their bonds by the world's bonds' pass (vsBridge, fsBridge) over buffers of the
 // portrait's own (studioBonds), as the engine draws a mini-card's.
 import { DRAW_WGSL, POST_WGSL, DEFAULT_K, FIRST_LIFE, G_BYTES, P_BYTES, STUDIO_N, BOND_SP_AT, MAXK, SWAY_BYTES } from './shaders.js';
-import { viewWords, makeNoiseTex, VIEW_BYTES, POST_WORDS, POST_LOOK, HDR } from './engine.js';
+import { viewWords, makeNoiseTex, VIEW_BYTES, POST_WORDS, POST_LOOK, HDR, shaderOf, cutDesc } from './engine.js';
 import { DARKFIELD, packLook } from './look.js';
 import { stage } from './studio.js';
 import { tr } from './i18n.js';
@@ -31,17 +31,18 @@ export async function studioPortrait(words, g, cells, step = () => {}) {
   const d = await adapter.requestDevice();
   try {
     step('compile');
-    const mod = (code, label) => d.createShaderModule({ code, label });
+    const mod = (code, label) => shaderOf(d, { code, label });
     const draw = mod(DRAW_WGSL, 'draw'), post = mod(POST_WGSL, 'post');
     const additive = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
+    const make = (desc) => d.createRenderPipelineAsync(cutDesc(desc));
     const [cellsP, plain, bondsP] = await Promise.all([
-      d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-strip' },
+      make({ layout: 'auto', primitive: { topology: 'triangle-strip' },
         vertex: { module: draw, entryPoint: 'vsStudio' },
         // (its own genomes, so its own outlines: bodySD, not the main view's shape atlas, which it binds empty)
         fragment: { module: draw, entryPoint: 'fsPoint', constants: { SHAPE_ATLAS: 0 }, targets: [{ format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } } }] } }),
-      d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-list' },
+      make({ layout: 'auto', primitive: { topology: 'triangle-list' },
         vertex: { module: post, entryPoint: 'vsFull' }, fragment: { module: post, entryPoint: 'fsPlain', targets: [{ format: 'rgba8unorm' }] } }),
-      d.createRenderPipelineAsync({ layout: 'auto', primitive: { topology: 'triangle-strip' },
+      make({ layout: 'auto', primitive: { topology: 'triangle-strip' },
         vertex: { module: draw, entryPoint: 'vsBridge' }, fragment: { module: draw, entryPoint: 'fsBridge', targets: [{ format: HDR, blend: additive }] } }),
     ]);
 
