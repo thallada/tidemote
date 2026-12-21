@@ -274,8 +274,12 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
 - By December 2026 the compiled set was three times what the cache holds (123 pipelines, 18 MiB on disk; an RTX 4070
   Ti, `tools/perf/boot.mjs`), so some compile again on every visit whatever is done. Which ones is a matter of order:
   loaded newest first, each past 6 MiB pushing out the earliest loaded, the oldest 6 MiB written are what a start finds.
-  The page therefore compiles what Begin needs first and the rest longest first behind it (`Engine._compile`), so that
-  what is lost is what no one waits for (docs/performance.md, Starting up).
+  A pipeline lost compiles again, is written again as the newest, and so is lost again on every visit. The page
+  therefore compiles what Begin needs first and starts the rest only once all of that has landed (`Engine._compile`),
+  so that what is lost is what no one waits for (docs/performance.md, Starting up).
+- For the same reason an update compiles everything again, once: each module ends in the version of the page's shaders
+  (`stamped`, `src/wgslparts.js`; Chrome knows a compiled shader by its module's text). Shaders an update left alone
+  would otherwise be found in memory, not written back to the cache the clear emptied, and be the newest a visit later.
 - Not done: keeping the compiled set well under 6 MiB would leave room for an update and for other sites' WebGPU.
 
 The desktop app was measured with `runs/perf/cpu/boot-read.mjs`, also a one-off outside the repo (it reads

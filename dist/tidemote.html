@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+e77f8bfc12d9", environment: "production", line: 2188, debugId: "0354912b-cb2e-4c78-adf5-b0582adc75fa" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+eb5a1d06ba17", environment: "production", line: 2188, debugId: "115d338f-63a8-47da-b012-c2286f6d2107" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23978,6 +23978,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
   }
 
   // src/wgslparts.js
+  var stamped = (code) => false ? code : `${code}
+// ${"2621387f65f225f1"}`;
   var IDENT = /[A-Za-z_]\w*/g;
   var NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;
   function bare(code) {
@@ -24102,7 +24104,7 @@ ${m}`;
     const code = `@group(0) @binding(0) var<storage, read_write> w: array<atomic<u32>>;
 @compute @workgroup_size(1) fn main() { if (atomicCompareExchangeWeak(&w[0], 0u, 1u).exchanged) { atomicAdd(&w[1], 1u); } }`;
     try {
-      await device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code, label: "casProbe" }), entryPoint: "main" }, label: "casProbe" });
+      await device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: stamped(code), label: "casProbe" }), entryPoint: "main" }, label: "casProbe" });
       return true;
     } catch (e) {
       console.warn("[tidemote] atomicCompareExchangeWeak does not compile here; claims take atomicMax instead:", String(e?.message || e).slice(-300));
@@ -24123,7 +24125,7 @@ ${m}`;
         const code = this.parts.only([s.entryPoint], keep);
         m = this.byText.get(code);
         if (!m) {
-          m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
+          m = this.device.createShaderModule({ code: stamped(code), label: `${this.label} ${s.entryPoint}` });
           this.byText.set(code, m);
           this.made?.(m);
         }
@@ -25127,7 +25129,11 @@ ${m}`;
       const go2 = this._serial ? new Promise((r) => {
         this._lateGo = r;
       }) : null;
-      const next = (idx) => queue.shift() ?? (go2 || this.lateHold ? held(idx) : rest.shift());
+      let left = queue.length, landed;
+      const gate = new Promise((r) => {
+        landed = r;
+      });
+      const next = (idx) => queue.shift() ?? gate.then(() => go2 || this.lateHold ? held(idx) : idx < this.lateWidth ? rest.shift() : null);
       const held = async (idx) => {
         await go2;
         if (idx >= this.lateWidth) return null;
@@ -25152,9 +25158,9 @@ ${m}`;
           } catch (e) {
             j2.fail(e);
           }
-          return;
-        }
-        await this._land(j2);
+        } else await this._land(j2);
+        if ((j2.first || j2.need) && !--left) landed();
+        if (j2.first) return;
         this.late.done++;
         if (j2.need) this.late.needDone++;
         this.onLate?.(this.late);
@@ -43160,7 +43166,7 @@ struct TO { @builtin(position) pos: vec4f, @location(0) p: vec2f, @location(1) @
     }
     _pipelines() {
       const d = this.device;
-      this.mod = d.createShaderModule({ code: WGSL, label: "noteDraw" });
+      this.mod = d.createShaderModule({ code: stamped(WGSL), label: "noteDraw" });
       this.bgl = d.createBindGroupLayout({ entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
@@ -52078,14 +52084,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "3f130970233592a4") return;
+      if (localStorage.getItem(key) === "2621387f65f225f1") return;
       if (firstVisit) {
-        localStorage.setItem(key, "3f130970233592a4");
+        localStorage.setItem(key, "2621387f65f225f1");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "3f130970233592a4");
+          localStorage.setItem(key, "2621387f65f225f1");
         } catch {
         }
       }).catch(() => {
@@ -52992,7 +52998,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "3f130970233592a4", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "2621387f65f225f1", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;

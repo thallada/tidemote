@@ -70,7 +70,7 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
   });
   // what the page's WGSL is made from: when it changes, the page clears Chrome's shader cache once (main.js)
   const shaders = createHash('sha256');
-  for (const f of ['src/shaders.js', 'src/engine.js']) shaders.update(await readFile(new URL(f, import.meta.url)));
+  for (const f of ['src/shaders.js', 'src/engine.js', 'src/wgslparts.js']) shaders.update(await readFile(new URL(f, import.meta.url)));
   let template = await readFile(new URL('src/page.html', import.meta.url), 'utf8');
   // the page's own words in the locale (the source's are already there, unless marked)
   if (locale !== SOURCE || marked) {

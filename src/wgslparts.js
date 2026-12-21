@@ -1,9 +1,15 @@
 // A WGSL module cut down to what one entry point uses. The engine's modules hold up to thirty entry points each (the
 // draw's is 350 KB), and a browser pays for the whole module every time it makes a pipeline from it: Chrome's Tint
 // lowers all of it before it strips what the entry point leaves out, Firefox's naga clones, compacts and validates it
-// again. Both also know a compiled shader by its module's text, so a word changed anywhere in a module threw away every
-// pipeline made from it. Cut down, a pipeline costs what it uses, and an update recompiles only what it changed.
-// docs/performance.md, Starting up.
+// again. Cut down, a pipeline costs what it uses. docs/performance.md, Starting up.
+
+/* global __TIDEMOTE_SHADERS__ */
+/** A module's text with the version of the page's shaders at its end (none outside the built page). Chrome knows a
+ *  compiled shader by its module's text, comments and all, so after an update every pipeline compiles again, in the
+ *  order that keeps what Begin needs (Engine._compile), into a cache freshShaders has just emptied. Were the unchanged
+ *  ones found in its memory instead, they would not be written back to the emptied cache, would compile on the visit
+ *  after, and written last would be the ones it loses from then on. */
+export const stamped = (code) => (typeof __TIDEMOTE_SHADERS__ === 'undefined' ? code : `${code}\n// ${__TIDEMOTE_SHADERS__}`);
 
 const IDENT = /[A-Za-z_]\w*/g;
 const NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;
