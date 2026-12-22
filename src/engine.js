@@ -1117,10 +1117,8 @@ class Engine {
   // behind the world, as the next of their writings (gen: another number at the end of their text, so another shader to
   // the cache), and are then the last written. keep.save has the page remember the numbers. docs/desktop.md, Shader cache.
   async _keepShaders(jobs) {
-    if (!this._keep || (this._compiled || 0) < 8) return;
-    this.late.keeping = true;
     try {
-      await new Promise((r) => setTimeout(r, 3000));
+      if (!this._keep || (this._compiled || 0) < 8) return;
       const next = Math.max(...this._keep.gens) + 1;
       const queue = jobs.map((j) => [KEPT.indexOf(j.desc.label), j]).sort((a, b) => a[0] - b[0]);
       const width = compileWidth() > 5 ? 2 : 1;
@@ -1171,8 +1169,8 @@ class Engine {
     this._wants = new Set();
     // how many have landed (or failed) of how many, for the page's indicator: onLate after each; and of those a world's
     // first moments need (job.need: cells' insides and bridges, jelly), which the page's Begin waits
-    // for; held: the rest waits (lateHold)
-    this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
+    // for; held: the rest waits (lateHold); keeping: until the dearest are written for the next visit (_keepShaders)
+    this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false, keeping: !!this._keep };
     for (const j of [...need, ...rest]) j.w = cost(j);
     // (the rest longest first too, where several compile at once)
     if (!this._serial) rest.sort(by);
