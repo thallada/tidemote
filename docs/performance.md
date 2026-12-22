@@ -1224,11 +1224,14 @@ affair (Chrome on disk; Firefox nothing between loads). What the page can choose
 many a start needs, in what order and how many at once:
 
 - **Each pipeline gets only its own code** (`wgslparts.js`, `cutDesc`): its entry point's module cut down to the
-  declarations it reaches, about 11 KB where the whole draw module is 356. {CUT}
+  declarations it reaches, about 11 KB where the whole draw module is 356. Alone it
+  took a first visit's first shaders on dynamo (RTX 4070 Ti, Chrome 159) from 13.0 to 10.1 s and all of them from 60.9
+  to 50.4; Firefox gained nothing.
 - **What a new world shows compiles first** (`need` in `defer`): seen whole it is sprites, so `vsPointFar` stands in for
   the full point pipelines, and `listMain`/`pointPrep` put every resolved cell on the one list `recBig` draws until the
   split-off pipelines have landed (`few`, a bit of `view.flags`). The lean composite, the coarse kernels and bonds are in
-  it; the loupe, the close-up, the fine cell lists, jelly, the ice, mud, calcifying cells and the specks are not. Drawn with that set and with every pipeline, a world differs by the specks alone.
+  it; the loupe, the close-up, the fine cell lists, jelly, the ice, mud, calcifying cells and the specks are not. Drawn
+  with that set and with every pipeline, a world differs by the specks alone.
 - **One pool from the first pipeline to the last** (`Engine._compile`): up to ten at once on a desktop (`compileWidth`),
   longest first, the needed ones among the first wave; two at a time once the world runs. The rest starts only when all
   of those have landed: begun beside `lifeMainCoarse`, the longest to compile, it took that one's place in Chrome's cache.
@@ -1245,7 +1248,20 @@ many a start needs, in what order and how many at once:
 - **The measured count is kept** for two weeks on the same GPU, view size and shaders (`keptCount`).
 - **A first visit skips the cache-clearing request** (`freshShaders`): it has nothing old to clear.
 
-{TABLE}
+Navigation to Begin on dynamo (RTX 4070 Ti, D3D12, Chrome 159, Firefox 162; December 2026):
+
+| | before | after |
+|---|---|---|
+| Chrome, first visit | 30.6 s | 12.5 s |
+| Chrome, first visit, every pipeline | 59.9 s | 24.5 s |
+| Chrome, reload | 27.5 s | 1.8-2.2 s |
+| Firefox, every visit | 78-88 s | 40 s |
+
+A world plays as before after Begin (Chrome 138-141 fps, Firefox 141), also while the dearest are written again (the
+longest frame 14 ms), which takes about 35 s of one core. The reload was measured before `rewritten` took its present
+form, and a return to a Chrome just started or long open has not been timed with it. On symphony (RTX 2080 Super, 7.7 GB)
+the GPU process passes 600 MB while the first pipelines compile, before and after alike: under a 900 MB cap neither
+starts cold.
 
 Measured with `tools/perf/boot.mjs`, which starts a browser with nothing attached and has the page post its own times.
 
