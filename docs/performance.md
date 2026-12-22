@@ -1255,11 +1255,14 @@ Navigation to Begin on dynamo (RTX 4070 Ti, D3D12, Chrome 159, Firefox 162; Dece
 | Chrome, first visit | 30.6 s | 12.5 s |
 | Chrome, first visit, every pipeline | 59.9 s | 24.5 s |
 | Chrome, reload | 27.5 s | 1.8-2.2 s |
+| Chrome just started, a return | 18.3 s | 2.2-2.5 s |
+| Chrome open 6 minutes, a return | not timed | 4.0 s |
 | Firefox, every visit | 78-88 s | 40 s |
 
 A world plays as before after Begin (Chrome 138-141 fps, Firefox 141), also while the dearest are written again (the
-longest frame 14 ms), which takes about 35 s of one core. The reload was measured before `rewritten` took its present
-form, and a return to a Chrome just started or long open has not been timed with it. On symphony (RTX 2080 Super, 7.7 GB)
+longest frame 14 ms), which takes about 35 s of one core. The returns and reloads
+after were one or two visits each beside other work on the machine, so rough. An update's first visits have not been timed
+with the shaders written twice. On symphony (RTX 2080 Super, 7.7 GB)
 the GPU process passes 600 MB while the first pipelines compile, before and after alike: under a 900 MB cap neither
 starts cold.
 
