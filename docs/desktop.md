@@ -270,17 +270,29 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
   Tidemote's HTTP cache, not its saves or settings. The GPU process keeps what it loaded at startup,
   before any page or header can act, so the first visit after an update compiles what changed (about
   3 s), the second what the clear took (about 3.5 s), and loads are back to 0.6 s from the third.
-  Measured: without it 4.6, 3.1, 3.0 s on, never better.
-- By December 2026 the compiled set was three times what the cache holds (123 pipelines, 18 MiB on disk; an RTX 4070
-  Ti, `tools/perf/boot.mjs`), so some compile again on every visit whatever is done. Which ones is a matter of order:
-  loaded newest first, each past 6 MiB pushing out the earliest loaded, the oldest 6 MiB written are what a start finds.
-  A pipeline lost compiles again, is written again as the newest, and so is lost again on every visit. The page
-  therefore compiles what Begin needs first and starts the rest only once all of that has landed (`Engine._compile`),
-  so that what is lost is what no one waits for (docs/performance.md, Starting up).
-- For the same reason an update compiles everything again, once: each module ends in the version of the page's shaders
-  (`stamped`, `src/wgslparts.js`; Chrome knows a compiled shader by its module's text). Shaders an update left alone
-  would otherwise be found in memory, not written back to the cache the clear emptied, and be the newest a visit later.
-- Not done: keeping the compiled set well under 6 MiB would leave room for an update and for other sites' WebGPU.
+  Measured (October): without it 4.6, 3.1, 3.0 s on, never better.
+- By December 2026 the compiled set was twice what the cache holds: 118 pipelines, 380 entries, 11.8 MiB (an RTX 4070
+  Ti; `tools/perf/boot.mjs --sizes 1` reads the cache entry by entry), so some compile again on every visit whatever is
+  done. Which ones depends on the cache (Chromium 159's source, checked against `boot.mjs`):
+  - A reload finds what the GPU process still has in memory: the 6 MiB last used or written.
+  - A start in a Chrome that has been open 5.5 minutes or more, and any start on Mac and Linux, finds what was written
+    last: the disk cache then trims to 5 MiB as it is written, oldest first.
+  - A start in a Chrome opened less than 5.5 minutes ago, on Windows, finds what was written first: nothing is trimmed
+    yet, and the start loads the newest first, each past 6 MiB pushing out the earliest loaded.
+
+  So the page writes what Begin waits longest for at both ends. Begin's shaders compile first and the rest starts only
+  once they have landed (`Engine._compile`); and once a visit has compiled its shaders, the nineteen dearest (`KEPT`, 3.6
+  MB) are compiled again behind the world under the next number (`stamped`'s `gen`, in localStorage as
+  `tidemote.shaders.kept`), another shader to the cache, and so the last written (`Engine._keepShaders`). A start asks
+  for the first of them under the last two numbers and goes on with whichever the cache has (`Engine._pickGen`). It costs
+  about 35 s of one core's time on a visit that compiled much, two at a time behind the world; not on phones (2 MiB in
+  all) nor in Firefox (nothing is kept).
+- An update compiles everything again, once: each module ends in the version of the page's shaders (`stamped`,
+  `src/wgslparts.js`; Chrome knows a compiled shader by its module's text). Shaders an update left alone would otherwise
+  be found in memory, not written back to the cache the clear emptied, and be missing a visit later.
+- The clear itself cannot be counted on: Chrome 159 tries out leaving shader caches alone when a page asks
+  (`DisablePartialStorageCleanupForGPUDiskCache`, off by default, on for some profiles), and there the old version's
+  shaders stay until the cache trims them.
 
 The desktop app was measured with `runs/perf/cpu/boot-read.mjs`, also a one-off outside the repo (it reads
 `__tidemote.boot` from an app started with `--remote-debugging-port`, attaching after it started:
