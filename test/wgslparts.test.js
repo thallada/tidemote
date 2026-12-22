@@ -52,9 +52,18 @@ test('every entry point of the engine\'s modules is cut to declarations that sta
   assert.ok(n > 60 && cut < whole / 8, `${n} entry points, ${cut} of ${whole} characters`);
 });
 
-test('a shader written again is the same but for one variable of its entry point', () => {
+test('a shader written again is the same but for a test nothing passes', () => {
   const code = '@group(0) @binding(0) var<storage, read_write> w: array<u32>;\nfn half(x: u32) -> u32 { return x / 2u; }\n@compute @workgroup_size(vec3(1, 1, 1).x) fn go(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>) { w[id.x] = half(n.x); }\n';
   assert.equal(rewritten(code, 'go', 0), code);
-  assert.equal(rewritten(code, 'go', 3), code.replace('n: vec3<u32>) {', 'n: vec3<u32>) { var writing_ = 3u;'));
-  assert.equal(rewritten('@fragment fn fs(p: P) -> @location(0) vec4<f32> { return p.c; }', 'fs', 2), '@fragment fn fs(p: P) -> @location(0) vec4<f32> { var writing_ = 2u; return p.c; }');
+  assert.equal(rewritten(code, 'go', 3), code.replace('n: vec3<u32>) {', 'n: vec3<u32>) { let given_ = arrayLength(&w); if (given_ * given_ == 14u) { return; }'));
+  const given = (vars, number) => {
+    const fs = `${vars}\n@fragment fn fs(p: P) -> @location(0) vec4<f32> { return p.c; }`;
+    assert.equal(rewritten(fs, 'fs', 2), fs.replace('vec4<f32> {', `vec4<f32> { let given_ = ${number}; if (given_ * given_ == 10u) { return vec4<f32>(); }`));
+  };
+  given('@group(0) @binding(1) var tex: texture_2d<f32>;', 'textureDimensions(tex).x');
+  given('struct View { cam: vec2f, ppu: f32, n: u32 }\n@group(0) @binding(0) var<uniform> view: View;', 'bitcast<u32>(view.ppu)');
+  // (no square is 2 past a multiple of 4, wrapped to 32 bits or not)
+  for (let i = 0, x = 1; i < 1000; i++, x = Math.imul(x, 69069) + 1 >>> 0) assert.ok((Math.imul(x, x) >>> 0) % 4 < 2);
+  const alone = '@fragment fn fs() -> @location(0) vec4<f32> { return vec4(0.); }';
+  assert.equal(rewritten(alone, 'fs', 2), alone);
 });

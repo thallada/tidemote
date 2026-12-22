@@ -1183,7 +1183,7 @@ class Engine {
     // compile (lifeMainCoarse) is the last of them written. Begun beside it, the rest got in ahead of it, and it compiled
     // again on every visit (5 s of a 6 s wait).
     const kept = queue.filter((j) => j.desc && KEPT.includes(j.desc.label));
-    const picked = this._pickGen(kept).then((gen) => { for (const j of kept) j.gen = gen; this._gen = gen; });
+    const picked = this._pickGen(kept).then((gen) => { for (const j of kept) j.gen = gen; this._gen = this.late.gen = gen; });
     let left = queue.length, landed;
     const gate = new Promise((r) => { landed = r; });
     const next = async (idx) => {

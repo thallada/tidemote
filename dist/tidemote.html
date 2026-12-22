@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+cafe292c3d49", environment: "production", line: 2188, debugId: "6b3b894a-8578-496e-8fff-c1379026f9ed" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+0e2c4418f27f", environment: "production", line: 2188, debugId: "b5595896-a20e-4f7d-87d2-de3cb9ceb0f5" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23979,16 +23979,28 @@ fn evCellWhite(col: vec3f) -> vec3f {
 
   // src/wgslparts.js
   function rewritten(code, entryPoint, gen) {
-    if (!gen) return code;
-    let i = code.search(new RegExp(`\\bfn\\s+${entryPoint}\\s*\\(`));
-    if (i < 0) return code;
-    i = code.indexOf("(", i);
+    const at2 = gen ? code.search(new RegExp(`\\bfn\\s+${entryPoint}\\s*\\(`)) : -1;
+    const given = at2 < 0 ? null : someNumber(code);
+    if (!given) return code;
+    let i = code.indexOf("(", at2);
     for (let depth = 0; i < code.length; i++) {
       if (code[i] === "(") depth++;
       else if (code[i] === ")" && !--depth) break;
     }
-    i = code.indexOf("{", i) + 1;
-    return i ? `${code.slice(0, i)} var writing_ = ${gen >>> 0}u;${code.slice(i)}` : code;
+    const body = code.indexOf("{", i) + 1;
+    const result = code.slice(i + 1, body - 1).replace(/@\w+\s*(\([^()]*\))?/g, "").replace("->", "").trim();
+    const test = `let given_ = ${given}; if (given_ * given_ == ${4 * gen + 2}u) { return${result ? ` ${result}()` : ""}; }`;
+    return `${code.slice(0, body)} ${test}${code.slice(body)}`;
+  }
+  function someNumber(code) {
+    const buffer = code.match(/var<storage[^>]*>\s*(\w+)\s*:\s*array<(?:\w+|\w+<\w+>)>\s*;/);
+    if (buffer) return `arrayLength(&${buffer[1]})`;
+    for (const [, name, type] of code.matchAll(/var<uniform>\s*(\w+)\s*:\s*(\w+)\s*;/g)) {
+      const field = code.match(new RegExp(`\\bstruct\\s+${type}\\s*\\{[^}]*?\\b(\\w+)\\s*:\\s*[fu]32\\b`));
+      if (field) return `bitcast<u32>(${name}.${field[1]})`;
+    }
+    const texture = code.match(/var\s+(\w+)\s*:\s*texture_\w+/);
+    return texture && `textureDimensions(${texture[1]}).x`;
   }
   var IDENT = /[A-Za-z_]\w*/g;
   var NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;
@@ -25197,7 +25209,7 @@ ${m}`;
       const kept = queue.filter((j2) => j2.desc && KEPT.includes(j2.desc.label));
       const picked = this._pickGen(kept).then((gen) => {
         for (const j2 of kept) j2.gen = gen;
-        this._gen = gen;
+        this._gen = this.late.gen = gen;
       });
       let left = queue.length, landed;
       const gate = new Promise((r) => {
@@ -52160,14 +52172,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "cbb97b6200703d20") return;
+      if (localStorage.getItem(key) === "d106412b42ddb867") return;
       if (firstVisit) {
-        localStorage.setItem(key, "cbb97b6200703d20");
+        localStorage.setItem(key, "d106412b42ddb867");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "cbb97b6200703d20");
+          localStorage.setItem(key, "d106412b42ddb867");
         } catch {
         }
       }).catch(() => {
@@ -53092,7 +53104,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "cbb97b6200703d20", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "d106412b42ddb867", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;
