@@ -3,14 +3,21 @@
 // lowers all of it before it strips what the entry point leaves out, Firefox's naga clones, compacts and validates it
 // again. Cut down, a pipeline costs what it uses. docs/performance.md, Starting up.
 
-/* global __TIDEMOTE_SHADERS__ */
-/** A module's text with the version of the page's shaders at its end (none outside the built page), and which writing
- *  of it this is where it is kept in Chrome's cache by writing it again (gen; Engine._keepShaders). Chrome knows a
- *  compiled shader by its module's text, comments and all, so after an update every pipeline compiles again, in the
- *  order that keeps what Begin needs (Engine._compile), into a cache freshShaders has just emptied. Were the unchanged
- *  ones found in its memory instead, they would not be written back to the emptied cache, would compile on the visit
- *  after, and written last would be the ones it loses from then on. */
-export const stamped = (code, gen = 0) => (typeof __TIDEMOTE_SHADERS__ === 'undefined' && !gen ? code : `${code}\n// ${typeof __TIDEMOTE_SHADERS__ === 'undefined' ? '' : __TIDEMOTE_SHADERS__}${gen ? ` ${gen}` : ''}`);
+/** An entry point's module as its gen'th writing: the same shader, and another one to Chrome's cache (Engine._keepShaders).
+ *  The cache knows a compiled shader by the HLSL made from it, where comments and names are gone: so a variable of the
+ *  entry point's own, set and never read, which the HLSL keeps and its compiler drops. */
+export function rewritten(code, entryPoint, gen) {
+  if (!gen) return code;
+  let i = code.search(new RegExp(`\\bfn\\s+${entryPoint}\\s*\\(`));
+  if (i < 0) return code;
+  i = code.indexOf('(', i);
+  for (let depth = 0; i < code.length; i++) {
+    if (code[i] === '(') depth++;
+    else if (code[i] === ')' && !--depth) break;
+  }
+  i = code.indexOf('{', i) + 1;
+  return i ? `${code.slice(0, i)} var writing_ = ${gen >>> 0}u;${code.slice(i)}` : code; // i18n-ignore (WGSL)
+}
 
 const IDENT = /[A-Za-z_]\w*/g;
 const NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;

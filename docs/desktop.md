@@ -282,14 +282,13 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
 
   So the page writes what Begin waits longest for at both ends. Begin's shaders compile first and the rest starts only
   once they have landed (`Engine._compile`); and once a visit has compiled its shaders, the nineteen dearest (`KEPT`, 3.6
-  MB) are compiled again behind the world under the next number (`stamped`'s `gen`, in localStorage as
-  `tidemote.shaders.kept`), another shader to the cache, and so the last written (`Engine._keepShaders`). A start asks
+  MB) are compiled again behind the world as another writing (`rewritten` in `src/wgslparts.js`, numbered in localStorage
+  as `tidemote.shaders.kept`), and so are the last written too (`Engine._keepShaders`). Chrome knows a compiled shader
+  by the HLSL made from it: a comment changed made it only the same entry with a new date, lost from the other end, so
+  a writing differs by a variable set and never read, which the HLSL keeps and its compiler drops. A start asks
   for the first of them under the last two numbers and goes on with whichever the cache has (`Engine._pickGen`). It costs
   about 35 s of one core's time on a visit that compiled much, two at a time behind the world; not on phones (2 MiB in
   all) nor in Firefox (nothing is kept).
-- An update compiles everything again, once: each module ends in the version of the page's shaders (`stamped`,
-  `src/wgslparts.js`; Chrome knows a compiled shader by its module's text). Shaders an update left alone would otherwise
-  be found in memory, not written back to the cache the clear emptied, and be missing a visit later.
 - The clear itself cannot be counted on: Chrome 159 tries out leaving shader caches alone when a page asks
   (`DisablePartialStorageCleanupForGPUDiskCache`, off by default, on for some profiles), and there the old version's
   shaders stay until the cache trims them.

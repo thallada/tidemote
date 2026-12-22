@@ -129,8 +129,12 @@ async function visit(html, dir, open = 0, each = null) {
   }
   if (open) await sleep(open);
   // (a moment for the browser to write its cache to disk)
-  // (localStorage reaches the disk some 5 s after it is written, and a page's note of what it kept there is read by the next)
-  await sleep(!sizes && (mode === 'cold' || mode === 'fresh') ? 300 : 8000);
+  await sleep(!sizes && (mode === 'cold' || mode === 'fresh') ? 300 : 3000);
+  // (closed as a person closes it: killed, Chrome loses up to a minute of localStorage, a page's note of what it kept there)
+  if (mode !== 'cold' && mode !== 'fresh' && browser !== 'firefox') {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid)]); else p.kill('SIGTERM');
+    for (let i = 0; i < 100 && p.exitCode == null && p.signalCode == null; i++) await sleep(100);
+  }
   kill(p);
   await sleep(700);
   return r;

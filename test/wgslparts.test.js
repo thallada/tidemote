@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bare, wgslParts } from '../src/wgslparts.js';
+import { bare, rewritten, wgslParts } from '../src/wgslparts.js';
 import * as S from '../src/shaders.js';
 
 const SMALL = `diagnostic(off, derivative_uniformity);
@@ -50,4 +50,11 @@ test('every entry point of the engine\'s modules is cut to declarations that sta
     }
   }
   assert.ok(n > 60 && cut < whole / 8, `${n} entry points, ${cut} of ${whole} characters`);
+});
+
+test('a shader written again is the same but for one variable of its entry point', () => {
+  const code = '@group(0) @binding(0) var<storage, read_write> w: array<u32>;\nfn half(x: u32) -> u32 { return x / 2u; }\n@compute @workgroup_size(vec3(1, 1, 1).x) fn go(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>) { w[id.x] = half(n.x); }\n';
+  assert.equal(rewritten(code, 'go', 0), code);
+  assert.equal(rewritten(code, 'go', 3), code.replace('n: vec3<u32>) {', 'n: vec3<u32>) { var writing_ = 3u;'));
+  assert.equal(rewritten('@fragment fn fs(p: P) -> @location(0) vec4<f32> { return p.c; }', 'fs', 2), '@fragment fn fs(p: P) -> @location(0) vec4<f32> { var writing_ = 2u; return p.c; }');
 });

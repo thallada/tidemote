@@ -11,7 +11,7 @@ import { SEA, SEA_N, SEA_CASCADES, SEA_LAYERS, seaLayout, seaScales, seaHeightRm
 import { seaTuneDefaults, seaSpecOf } from './seatune.js';
 import { makeRelief, reliefSteps, rankSteps, makeIceOrder } from './geography.js';
 import { LOOK_WORDS } from './look.js';
-import { wgslParts, stamped } from './wgslparts.js';
+import { wgslParts, rewritten } from './wgslparts.js';
 // where the post uniforms' hand words begin (struct Post: the lamp, the lens), after the sea's
 const POST_LAMP = 104 + 4 * SEA_CASCADES;
 // the look's words (Post.look, src/look.js) after the hand's
@@ -95,7 +95,7 @@ export async function casWorks(device) {
   const code = `@group(0) @binding(0) var<storage, read_write> w: array<atomic<u32>>;
 @compute @workgroup_size(1) fn main() { if (atomicCompareExchangeWeak(&w[0], 0u, 1u).exchanged) { atomicAdd(&w[1], 1u); } }`;
   try {
-    await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code: stamped(code), label: 'casProbe' }), entryPoint: 'main' }, label: 'casProbe' });
+    await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code, label: 'casProbe' }), entryPoint: 'main' }, label: 'casProbe' });
     return true;
   } catch (e) {
     console.warn('[tidemote] atomicCompareExchangeWeak does not compile here; claims take atomicMax instead:', String(e?.message || e).slice(-300));
@@ -113,7 +113,7 @@ class Shader {
     let m = this.cuts.get(key);
     if (!m) {
       this.parts ??= wgslParts(this.code);
-      const code = stamped(this.parts.only([s.entryPoint], keep), gen);
+      const code = rewritten(this.parts.only([s.entryPoint], keep), s.entryPoint, gen);
       m = this.byText.get(code);
       if (!m) {
         m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
@@ -127,7 +127,7 @@ class Shader {
 }
 /** A shader module cut down for each entry point as pipelines are made of it (Shader, cutDesc). */
 export const shaderOf = (device, desc, made) => new Shader(device, desc, made);
-/** A pipeline's descriptor as the browser takes it: its stages' Shaders made modules (gen: stamped, wgslparts.js). */
+/** A pipeline's descriptor as the browser takes it: its stages' Shaders made modules (gen: rewritten, wgslparts.js). */
 export function cutDesc(desc, gen = 0) {
   const out = { ...desc };
   for (const k of ['compute', 'vertex', 'fragment']) if (out[k]?.module instanceof Shader) out[k] = out[k].module.stage(out[k], gen);
@@ -1114,7 +1114,7 @@ class Engine {
   // Chrome keeps too little of what the page compiles for the next visit (6 MiB of 12 in its GPU process, for a reload;
   // 5 on disk, for a start after that), and what it keeps is what was written last, which was never what Begin waits for:
   // that compiles first. So once a visit has compiled its shaders, those dearest to a start (KEPT) are compiled again
-  // behind the world, as the next of their writings (gen: another number at the end of their text, so another shader to
+  // behind the world, as the next of their writings (gen: rewritten in wgslparts.js, the same shader and another one to
   // the cache), and are then the last written. keep.save has the page remember the numbers. docs/desktop.md, Shader cache.
   async _keepShaders(jobs) {
     try {

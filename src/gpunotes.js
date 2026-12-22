@@ -18,7 +18,6 @@
 // 963 ms a second (179 with them off) and ran at 37-49 fps (runs/perf/fps20).
 
 import { SRGB_WGSL } from './hdr.js';
-import { stamped } from './wgslparts.js';
 
 const INST_W = 12; // words an instance: a (4), b (4), color, kind, clip, z
 const TRI_W = 4; // words a triangle's vertex: x, y, color, clip
@@ -268,7 +267,7 @@ export class NoteCanvas {
 
   _pipelines() {
     const d = this.device;
-    this.mod = d.createShaderModule({ code: stamped(WGSL), label: 'noteDraw' });
+    this.mod = d.createShaderModule({ code: WGSL, label: 'noteDraw' });
     this.bgl = d.createBindGroupLayout({ entries: [
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
