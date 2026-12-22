@@ -113,6 +113,7 @@ function profile() {
 }
 async function visit(html, dir, open = 0, each = null) {
   const start = uptime ? base + 'wait' : base;
+  again = null; // (the last browser's page, closed as it asked)
   const flags = browser === 'firefox' ? ['-no-remote', ...(process.platform === 'win32' ? ['-wait-for-browser'] : []), '-profile', dir, ...(o.args ? o.args.split(' ') : []), start]
     : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(o.args ? o.args.split(' ') : []), start];
   let report = new Promise((done) => { current = { html, done }; });

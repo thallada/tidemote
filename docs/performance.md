@@ -1231,8 +1231,9 @@ many a start needs, in what order and how many at once:
   it; the loupe, the close-up, the fine cell lists, jelly, the ice, mud, calcifying cells and the specks are not. Drawn with that set and with every pipeline, a world differs by the specks alone.
 - **One pool from the first pipeline to the last** (`Engine._compile`): up to ten at once on a desktop (`compileWidth`),
   longest first, the needed ones among the first wave; two at a time once the world runs. The rest starts only when all
-  of those have landed: Chrome's cache keeps on a start the oldest 6 MiB written, and `lifeMainCoarse`, the longest to
-  compile and so the last written, was recompiled on every visit (5 s of a 6 s wait) while the rest began beside it.
+  of those have landed: begun beside `lifeMainCoarse`, the longest to compile, it took that one's place in Chrome's cache.
+- **The dearest are written to Chrome's cache last as well** (`Engine._keepShaders`): it keeps 5-6 MiB of the page's 12,
+  the last written or the first by how long Chrome has been open. docs/desktop.md, Shader cache.
 - **A world starts on the coarse kernels alone** (`COARSE_PIPES`, `Engine._kernel`): a coarse kernel takes a 1/60 s step
   exactly as the fine one does, so the fine pair lands later. The fine replay of a cell's mind is never compiled there.
 - **What only some visits use compiles when first reached for** (`LAZY`, `Engine.want`): a watched cell's mind, the
