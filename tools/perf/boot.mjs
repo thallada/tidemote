@@ -23,7 +23,8 @@
 //               after it what was written last, and most visits come to a browser open for hours: measure both (0 and 345)
 // --sizes 1     one visit in a fresh profile, its pipelines compiled one at a time, and what each left in Chrome's cache
 //
-// On Linux without a display TIDEMOTE_VK=1 runs Chrome headless on the GPU through Vulkan (tools/vk.mjs).
+// On Linux without a display TIDEMOTE_VK=1 runs Chrome headless on the GPU through Vulkan (tools/vk.mjs), without its
+// sandbox, as Playwright does (Ubuntu's AppArmor refuses it to a browser outside a package).
 //
 // Each page posts its own numbers: every pipeline's creation (asked, done), every module's, and the page's milestones
 // (ms since navigation). A summary is printed: medians, and the pipelines longest to compile.
@@ -118,7 +119,7 @@ async function visit(html, dir, open = 0, each = null) {
   const start = uptime ? base + 'wait' : base;
   again = null; // (the last browser's page, closed as it asked)
   const flags = browser === 'firefox' ? ['-no-remote', ...(process.platform === 'win32' ? ['-wait-for-browser'] : []), '-profile', dir, ...(o.args ? o.args.split(' ') : []), start]
-    : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(vkOn ? ['--headless=new', ...launchOptions().args] : []), ...(o.args ? o.args.split(' ') : []), start];
+    : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(vkOn ? ['--headless=new', '--no-sandbox', ...launchOptions().args] : []), ...(o.args ? o.args.split(' ') : []), start];
   let report = new Promise((done) => { current = { html, done }; });
   const p = spawn(exe, flags, { stdio: o.verbose ? 'inherit' : 'ignore', detached: process.platform !== 'win32' });
   const answer = () => Promise.race([report, sleep(timeout).then(() => current.sofar || { why: 'timed out, the page never answered' }), new Promise((done) => p.on('error', (e) => done({ why: `cannot start ${exe}: ${e.message}` })))]);
