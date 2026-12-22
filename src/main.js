@@ -334,15 +334,15 @@ async function freshShaders() {
   } catch { /* storage or network unavailable: compile as usual */ }
 }
 // The writings of the shaders a start waits longest for that Chrome's cache may hold (Engine._keepShaders): the last two,
-// for this version of the shaders. None on a phone, whose browser keeps 2 MiB in all, nor where nothing is kept (Firefox).
+// whichever version of the page wrote them. None on a phone, whose browser keeps 2 MiB in all, nor where nothing is kept (Firefox).
 function keptShaders() {
-  const key = 'tidemote.shaders.kept', v = typeof __TIDEMOTE_SHADERS__ === 'undefined' ? null : __TIDEMOTE_SHADERS__;
-  if (!v || throttles || !navigator.userAgentData?.brands?.some((b) => b.brand === 'Chromium')) return null;
+  const key = 'tidemote.shaders.kept';
+  if (throttles || !navigator.userAgentData?.brands?.some((b) => b.brand === 'Chromium')) return null;
   let kept = null;
   try { kept = JSON.parse(localStorage.getItem(key)); } catch { /* none, or storage unavailable */ }
   return {
-    gens: kept?.v === v && kept.gens?.length && kept.gens.every(Number.isInteger) ? kept.gens : [0],
-    save: (gens) => { try { localStorage.setItem(key, JSON.stringify({ v, gens: [...new Set(gens)] })); } catch { /* storage unavailable */ } },
+    gens: Array.isArray(kept) && kept.length && kept.every(Number.isInteger) ? kept : [0],
+    save: (gens) => { try { localStorage.setItem(key, JSON.stringify([...new Set(gens)])); } catch { /* storage unavailable */ } },
   };
 }
 // The canvas's size for a scene drawn at dpr device pixels per CSS pixel (run's fit), and the dpr the page opens at
