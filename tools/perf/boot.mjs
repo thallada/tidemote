@@ -129,7 +129,8 @@ async function visit(html, dir, open = 0, each = null) {
   }
   if (open) await sleep(open);
   // (a moment for the browser to write its cache to disk)
-  await sleep(!sizes && (mode === 'cold' || mode === 'fresh') ? 300 : 3000);
+  // (localStorage reaches the disk some 5 s after it is written, and a page's note of what it kept there is read by the next)
+  await sleep(!sizes && (mode === 'cold' || mode === 'fresh') ? 300 : 8000);
   kill(p);
   await sleep(700);
   return r;

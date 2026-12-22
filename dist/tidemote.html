@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+942a66287d82", environment: "production", line: 2188, debugId: "e4aa3912-32fb-418d-94fe-bf9573e9ea1b" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+c8fee924cea1", environment: "production", line: 2188, debugId: "9a3c1a80-499e-4056-b79c-4d0a64e735b1" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23979,7 +23979,7 @@ fn evCellWhite(col: vec3f) -> vec3f {
 
   // src/wgslparts.js
   var stamped = (code, gen = 0) => false ? code : `${code}
-// ${false ? "" : "60b32e7e642bafd3"}${gen ? ` ${gen}` : ""}`;
+// ${false ? "" : "558259d1d0da5d6f"}${gen ? ` ${gen}` : ""}`;
   var IDENT = /[A-Za-z_]\w*/g;
   var NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;
   function bare(code) {
@@ -25124,10 +25124,8 @@ ${m}`;
     // behind the world, as the next of their writings (gen: another number at the end of their text, so another shader to
     // the cache), and are then the last written. keep.save has the page remember the numbers. docs/desktop.md, Shader cache.
     async _keepShaders(jobs) {
-      if (!this._keep || (this._compiled || 0) < 8) return;
-      this.late.keeping = true;
       try {
-        await new Promise((r) => setTimeout(r, 3e3));
+        if (!this._keep || (this._compiled || 0) < 8) return;
         const next = Math.max(...this._keep.gens) + 1;
         const queue = jobs.map((j2) => [KEPT.indexOf(j2.desc.label), j2]).sort((a, b2) => a[0] - b2[0]);
         const width = compileWidth() > 5 ? 2 : 1;
@@ -25177,7 +25175,7 @@ ${m}`;
       this._lazy = this._later.filter((j2) => LAZY.has(j2.tag));
       this._later = [];
       this._wants = /* @__PURE__ */ new Set();
-      this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false };
+      this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false, keeping: !!this._keep };
       for (const j2 of [...need, ...rest]) j2.w = cost(j2);
       if (!this._serial) rest.sort(by);
       const width = compileWidth();
@@ -52152,14 +52150,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "60b32e7e642bafd3") return;
+      if (localStorage.getItem(key) === "558259d1d0da5d6f") return;
       if (firstVisit) {
-        localStorage.setItem(key, "60b32e7e642bafd3");
+        localStorage.setItem(key, "558259d1d0da5d6f");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "60b32e7e642bafd3");
+          localStorage.setItem(key, "558259d1d0da5d6f");
         } catch {
         }
       }).catch(() => {
@@ -52169,7 +52167,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
     }
   }
   function keptShaders() {
-    const key = "tidemote.shaders.kept", v = false ? null : "60b32e7e642bafd3";
+    const key = "tidemote.shaders.kept", v = false ? null : "558259d1d0da5d6f";
     if (!v || throttles || !navigator.userAgentData?.brands?.some((b2) => b2.brand === "Chromium")) return null;
     let kept = null;
     try {
@@ -53084,7 +53082,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "60b32e7e642bafd3", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "558259d1d0da5d6f", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;
