@@ -67,7 +67,7 @@ const probe = (salt) => `<script>(() => {
   const frames = [];
   const send = (why, last = true) => { if (sent) return; sent = last; const T = globalThis.__tidemote;
     fetch(last ? '/report' : '/sofar', { method: 'POST', body: JSON.stringify({ why, origin: performance.timeOrigin, now: now(), readyAt, begun, boot: T?.boot, late: T?.eng?.late && { ...T.eng.late }, count: T?.eng?.count, calib: T?.perf?.calib, pipes: P, mods: M, frames, long, errors, ua: navigator.userAgent, size: [innerWidth, innerHeight, devicePixelRatio], hidden: document.hidden }) }).then(() => { if (last && ${mode === 'reload'}) return fetch('/again').then((r) => r.text()).then((t) => { if (t === 'go') location.reload(); }); }); };
-  const idle = () => P.every((p) => p.end != null) && (() => { const L = globalThis.__tidemote?.eng?.late; return !L || L.done >= L.total || L.held; })();
+  const idle = () => P.every((p) => p.end != null) && (() => { const L = globalThis.__tidemote?.eng?.late; return !L || (L.done >= L.total && !L.keeping) || L.held; })();
   const tick = (t) => { if (begun && !sent) { frames.push(+t.toFixed(1)); requestAnimationFrame(tick); } };
   // (what there is so far, so a run given up on still says how far it came)
   const so = setInterval(() => (sent ? clearInterval(so) : send('timed out', false)), 5000);
@@ -168,13 +168,15 @@ const cacheOf = (dir) => {
 const drop = async (dir) => { cacheOf(dir); for (let i = 0; i < 5; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { await sleep(500); } } };
 
 const med = (a) => { const s = a.filter((x) => x != null && Number.isFinite(x)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+// (without those a page compiles again behind its world so that Chrome keeps them: Engine._keepShaders)
+const own = (r) => (r.pipes || []).filter((q) => !/^kept /.test(q.label));
 const out = [], name = (h) => path.relative(process.cwd(), h);
 const keep = (html, i, r) => {
   const x = { html: name(html), run: i, mode, salt, ...r };
   out.push(x);
   if (o.out) { fs.mkdirSync(path.dirname(path.resolve(o.out)), { recursive: true }); fs.writeFileSync(o.out, JSON.stringify(out)); }
   const b = r.boot || {};
-  console.log(`${x.html} #${i}: ${r.why} · device ${b.device} engine ${b.engine} running ${b.running} ready ${b.ready} · every shader ${Math.round(Math.max(0, ...(r.pipes || []).map((q) => q.end || 0)))} · ${r.pipes?.length} pipelines · ${r.count} particles${r.errors?.length ? ` · ${r.errors.length} errors: ${r.errors[0]}` : ''}`);
+  console.log(`${x.html} #${i}: ${r.why} · device ${b.device} engine ${b.engine} running ${b.running} ready ${b.ready} · every shader ${Math.round(Math.max(0, ...own(r).map((q) => q.end || 0)))} · ${own(r).length} pipelines · ${r.count} particles${r.errors?.length ? ` · ${r.errors.length} errors: ${r.errors[0]}` : ''}`);
 };
 // what each pipeline left in the cache: the entries written between the end of the one before it and its own
 if (sizes) {
@@ -224,11 +226,11 @@ for (const html of htmls) {
   const rs = out.filter((r) => r.html === name(html) && r.boot?.ready);
   if (!rs.length) continue;
   const m = (f) => Math.round(med(rs.map(f)) ?? NaN);
-  console.log(`\n${name(html)} (${browser}, ${mode}, ${rs.length} runs), medians in ms: device ${m((r) => r.boot.device)}, first shaders ${m((r) => r.boot.engine)}, measured ${m((r) => r.boot.running)}, Begin ${m((r) => r.boot.ready)}, every shader ${m((r) => Math.max(...r.pipes.map((q) => q.end)))}`);
+  console.log(`\n${name(html)} (${browser}, ${mode}, ${rs.length} runs), medians in ms: device ${m((r) => r.boot.device)}, first shaders ${m((r) => r.boot.engine)}, measured ${m((r) => r.boot.running)}, Begin ${m((r) => r.boot.ready)}, every shader ${m((r) => Math.max(...own(r).map((q) => q.end)))}`);
   // each pipeline's time; where they compile in turn, the time since the one before it was done
   const by = new Map();
   for (const r of rs) {
-    const ps = [...r.pipes].filter((q) => q.end != null).sort((a, b) => a.end - b.end);
+    const ps = own(r).filter((q) => q.end != null).sort((a, b) => a.end - b.end);
     let prev = 0;
     for (const q of ps) { const k = q.label; if (!by.has(k)) by.set(k, { wall: [], turn: [] }); by.get(k).wall.push(q.end - q.at); by.get(k).turn.push(q.end - Math.max(prev, q.at)); prev = q.end; }
   }
