@@ -33,8 +33,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { arg, cliArgs } from '../lib/args.mjs';
-import { CHROME } from '../lib/browser.mjs';
-import { vkOn, vkLaunch } from '../vk.mjs';
+import { CHROME, launchOptions } from '../lib/browser.mjs';
+import { vkOn } from '../vk.mjs';
 
 const o = { ...cliArgs(), args: arg('args', '') };
 const browser = o.browser || 'chrome', mode = o.mode || 'cold', runs = +(o.runs || 3), timeout = (+(o.timeout || 240) + +(o.uptime || 0)) * 1000;
@@ -118,7 +118,7 @@ async function visit(html, dir, open = 0, each = null) {
   const start = uptime ? base + 'wait' : base;
   again = null; // (the last browser's page, closed as it asked)
   const flags = browser === 'firefox' ? ['-no-remote', ...(process.platform === 'win32' ? ['-wait-for-browser'] : []), '-profile', dir, ...(o.args ? o.args.split(' ') : []), start]
-    : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(vkOn ? ['--headless=new', ...vkLaunch().args] : []), ...(o.args ? o.args.split(' ') : []), start];
+    : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(vkOn ? ['--headless=new', ...launchOptions().args] : []), ...(o.args ? o.args.split(' ') : []), start];
   let report = new Promise((done) => { current = { html, done }; });
   const p = spawn(exe, flags, { stdio: o.verbose ? 'inherit' : 'ignore', detached: process.platform !== 'win32' });
   const answer = () => Promise.race([report, sleep(timeout).then(() => current.sofar || { why: 'timed out, the page never answered' }), new Promise((done) => p.on('error', (e) => done({ why: `cannot start ${exe}: ${e.message}` })))]);
