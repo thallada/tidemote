@@ -23,6 +23,8 @@
 //               after it what was written last, and most visits come to a browser open for hours: measure both (0 and 345)
 // --sizes 1     one visit in a fresh profile, its pipelines compiled one at a time, and what each left in Chrome's cache
 //
+// On Linux without a display TIDEMOTE_VK=1 runs Chrome headless on the GPU through Vulkan (tools/vk.mjs).
+//
 // Each page posts its own numbers: every pipeline's creation (asked, done), every module's, and the page's milestones
 // (ms since navigation). A summary is printed: medians, and the pipelines longest to compile.
 import http from 'node:http';
@@ -32,6 +34,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { arg, cliArgs } from '../lib/args.mjs';
 import { CHROME } from '../lib/browser.mjs';
+import { vkOn, vkLaunch } from '../vk.mjs';
 
 const o = { ...cliArgs(), args: arg('args', '') };
 const browser = o.browser || 'chrome', mode = o.mode || 'cold', runs = +(o.runs || 3), timeout = (+(o.timeout || 240) + +(o.uptime || 0)) * 1000;
@@ -115,7 +118,7 @@ async function visit(html, dir, open = 0, each = null) {
   const start = uptime ? base + 'wait' : base;
   again = null; // (the last browser's page, closed as it asked)
   const flags = browser === 'firefox' ? ['-no-remote', ...(process.platform === 'win32' ? ['-wait-for-browser'] : []), '-profile', dir, ...(o.args ? o.args.split(' ') : []), start]
-    : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(o.args ? o.args.split(' ') : []), start];
+    : [`--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--window-size=1600,900', '--window-position=0,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(vkOn ? ['--headless=new', ...vkLaunch().args] : []), ...(o.args ? o.args.split(' ') : []), start];
   let report = new Promise((done) => { current = { html, done }; });
   const p = spawn(exe, flags, { stdio: o.verbose ? 'inherit' : 'ignore', detached: process.platform !== 'win32' });
   const answer = () => Promise.race([report, sleep(timeout).then(() => current.sofar || { why: 'timed out, the page never answered' }), new Promise((done) => p.on('error', (e) => done({ why: `cannot start ${exe}: ${e.message}` })))]);
@@ -182,7 +185,7 @@ const keep = (html, i, r) => {
   out.push(x);
   if (o.out) { fs.mkdirSync(path.dirname(path.resolve(o.out)), { recursive: true }); fs.writeFileSync(o.out, JSON.stringify(out)); }
   const b = r.boot || {};
-  console.log(`${x.html} #${i}: ${r.why} · device ${b.device} engine ${b.engine} running ${b.running} ready ${b.ready} · every shader ${Math.round(Math.max(0, ...own(r).map((q) => q.end || 0)))} · ${own(r).length} pipelines · ${r.count} particles${r.errors?.length ? ` · ${r.errors.length} errors: ${r.errors[0]}` : ''}`);
+  console.log(`${x.html} #${i}: ${r.why} · device ${b.device} engine ${b.engine} running ${b.running} ready ${b.ready} · every shader ${Math.round(Math.max(0, ...own(r).map((q) => q.end || 0)))} · ${own(r).length} pipelines · ${r.count} particles${r.late?.keeping != null && r.late.gen != null ? ` · writing ${r.late.gen}` : ''}${r.errors?.length ? ` · ${r.errors.length} errors: ${r.errors[0]}` : ''}`);
 };
 // what each pipeline left in the cache: the entries written between the end of the one before it and its own
 if (sizes) {

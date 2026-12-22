@@ -4,19 +4,36 @@
 // again. Cut down, a pipeline costs what it uses. docs/performance.md, Starting up.
 
 /** An entry point's module as its gen'th writing: the same shader, and another one to Chrome's cache (Engine._keepShaders).
- *  The cache knows a compiled shader by the HLSL made from it, where comments and names are gone: so a variable of the
- *  entry point's own, set and never read, which the HLSL keeps and its compiler drops. */
+ *  The cache knows each step of a compile by what the step before it made (the WGSL, its HLSL, its DXIL), so whatever a
+ *  compiler drops (a comment, a variable never read) leaves the later and dearer steps the entries they were. What
+ *  stays is a test it cannot answer beforehand: whether some number the shader is given (a buffer's length, a uniform,
+ *  a texture's width) squares to 4 gen + 2. None does, a square being 0 or 1 past a multiple of 4. A stage that is given
+ *  nothing stays as it was. */
 export function rewritten(code, entryPoint, gen) {
-  if (!gen) return code;
-  let i = code.search(new RegExp(`\\bfn\\s+${entryPoint}\\s*\\(`));
-  if (i < 0) return code;
-  i = code.indexOf('(', i);
+  const at = gen ? code.search(new RegExp(`\\bfn\\s+${entryPoint}\\s*\\(`)) : -1;
+  const given = at < 0 ? null : someNumber(code);
+  if (!given) return code;
+  let i = code.indexOf('(', at);
   for (let depth = 0; i < code.length; i++) {
     if (code[i] === '(') depth++;
     else if (code[i] === ')' && !--depth) break;
   }
-  i = code.indexOf('{', i) + 1;
-  return i ? `${code.slice(0, i)} var writing_ = ${gen >>> 0}u;${code.slice(i)}` : code; // i18n-ignore (WGSL)
+  const body = code.indexOf('{', i) + 1;
+  const result = code.slice(i + 1, body - 1).replace(/@\w+\s*(\([^()]*\))?/g, '').replace('->', '').trim();
+  const test = `let given_ = ${given}; if (given_ * given_ == ${4 * gen + 2}u) { return${result ? ` ${result}()` : ''}; }`; // i18n-ignore (WGSL)
+  return `${code.slice(0, body)} ${test}${code.slice(body)}`;
+}
+
+// A u32 the module is given from outside, the same for the whole draw or dispatch
+function someNumber(code) {
+  const buffer = code.match(/var<storage[^>]*>\s*(\w+)\s*:\s*array<(?:\w+|\w+<\w+>)>\s*;/);
+  if (buffer) return `arrayLength(&${buffer[1]})`;
+  for (const [, name, type] of code.matchAll(/var<uniform>\s*(\w+)\s*:\s*(\w+)\s*;/g)) {
+    const field = code.match(new RegExp(`\\bstruct\\s+${type}\\s*\\{[^}]*?\\b(\\w+)\\s*:\\s*[fu]32\\b`));
+    if (field) return `bitcast<u32>(${name}.${field[1]})`;
+  }
+  const texture = code.match(/var\s+(\w+)\s*:\s*texture_\w+/);
+  return texture && `textureDimensions(${texture[1]}).x`;
 }
 
 const IDENT = /[A-Za-z_]\w*/g;
