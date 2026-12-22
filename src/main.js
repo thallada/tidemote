@@ -333,6 +333,18 @@ async function freshShaders() {
     await Promise.race([asked, new Promise((r) => setTimeout(r, 2000))]);
   } catch { /* storage or network unavailable: compile as usual */ }
 }
+// The writings of the shaders a start waits longest for that Chrome's cache may hold (Engine._keepShaders): the last two,
+// for this version of the shaders. None on a phone, whose browser keeps 2 MiB in all, nor where nothing is kept (Firefox).
+function keptShaders() {
+  const key = 'tidemote.shaders.kept', v = typeof __TIDEMOTE_SHADERS__ === 'undefined' ? null : __TIDEMOTE_SHADERS__;
+  if (!v || throttles || !navigator.userAgentData?.brands?.some((b) => b.brand === 'Chromium')) return null;
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(key)); } catch { /* none, or storage unavailable */ }
+  return {
+    gens: kept?.v === v && kept.gens?.length && kept.gens.every(Number.isInteger) ? kept.gens : [0],
+    save: (gens) => { try { localStorage.setItem(key, JSON.stringify({ v, gens: [...new Set(gens)] })); } catch { /* storage unavailable */ } },
+  };
+}
 // The canvas's size for a scene drawn at dpr device pixels per CSS pixel (run's fit), and the dpr the page opens at
 function sizeCanvas(device, dpr) {
   // (set even to the size it has, a canvas drops its SharedImage: primeCanvas)
@@ -443,7 +455,7 @@ async function boot(tries = 4) {
   // the shaders' compile fills the first half of the loading bar (calibrate the rest)
   const bar = document.querySelector('.intro-rule i');
   const onProgress = (f) => { $('calib').textContent = tr('intro.compiling', 'Compiling shaders'); bar.style.width = `${Math.round(f * 50)}%`; };
-  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual', lean: !serialCompile, serial: serialCompile }), lostWhile]); }
+  try { eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K, onProgress, late: 'manual', lean: !serialCompile, serial: serialCompile, keep: keptShaders() }), lostWhile]); }
   catch (e) {
     const msg = String(e.message || e);
     if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {

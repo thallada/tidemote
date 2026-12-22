@@ -2190,7 +2190,7 @@ Double-tap: real time"><span><span id="t-speed-v">×1</span></span><small id="t-
   var define_TIDEMOTE_MESSAGES_default = {};
 
   // <define:__TIDEMOTE_SENTRY__>
-  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+eb5a1d06ba17", environment: "production", line: 2188, debugId: "115d338f-63a8-47da-b012-c2286f6d2107" };
+  var define_TIDEMOTE_SENTRY_default = { dsn: "https://b2c0c9e348f9cb5938f859c2a07d4709@o1382253.ingest.us.sentry.io/4512558308130816", release: "tidemote@1.0.6+942a66287d82", environment: "production", line: 2188, debugId: "e4aa3912-32fb-418d-94fe-bf9573e9ea1b" };
 
   // src/sea.js
   var SEA_N = 256;
@@ -23978,8 +23978,8 @@ fn evCellWhite(col: vec3f) -> vec3f {
   }
 
   // src/wgslparts.js
-  var stamped = (code) => false ? code : `${code}
-// ${"2621387f65f225f1"}`;
+  var stamped = (code, gen = 0) => false ? code : `${code}
+// ${false ? "" : "60b32e7e642bafd3"}${gen ? ` ${gen}` : ""}`;
   var IDENT = /[A-Za-z_]\w*/g;
   var NAMED = /^(?:@\w+\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*)*(fn|struct|const|override|var|alias|diagnostic|enable|requires|const_assert)\b\s*(?:<[^>]*>\s*)?(\w+)?/;
   function bare(code) {
@@ -24117,15 +24117,15 @@ ${m}`;
       this.cuts = /* @__PURE__ */ new Map();
       this.byText = /* @__PURE__ */ new Map();
     }
-    stage(s) {
-      const keep = Object.keys(s.constants || {}).sort(), key = [s.entryPoint, ...keep].join(" ");
+    stage(s, gen = 0) {
+      const keep = Object.keys(s.constants || {}).sort(), key = [s.entryPoint, gen, ...keep].join(" ");
       let m = this.cuts.get(key);
       if (!m) {
         this.parts ??= wgslParts(this.code);
-        const code = this.parts.only([s.entryPoint], keep);
+        const code = stamped(this.parts.only([s.entryPoint], keep), gen);
         m = this.byText.get(code);
         if (!m) {
-          m = this.device.createShaderModule({ code: stamped(code), label: `${this.label} ${s.entryPoint}` });
+          m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
           this.byText.set(code, m);
           this.made?.(m);
         }
@@ -24135,17 +24135,18 @@ ${m}`;
     }
   };
   var shaderOf = (device, desc, made) => new Shader(device, desc, made);
-  function cutDesc(desc) {
+  function cutDesc(desc, gen = 0) {
     const out = { ...desc };
-    for (const k2 of ["compute", "vertex", "fragment"]) if (out[k2]?.module instanceof Shader) out[k2] = out[k2].module.stage(out[k2]);
+    for (const k2 of ["compute", "vertex", "fragment"]) if (out[k2]?.module instanceof Shader) out[k2] = out[k2].module.stage(out[k2], gen);
     return out;
   }
-  async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true, serial = false } = {}) {
+  async function createEngine(device, format, { hasTimestamps = false, K: K3 = {}, onProgress = null, late = false, lean = true, serial = false, keep = null } = {}) {
     const unknown = Object.keys(K3).filter((k2) => !(k2 in DEFAULT_K));
     if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(", ")} (see DEFAULT_K in shaders.js)`);
     const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K3 }, !!late);
     e._leanKernels = lean;
     e._serial = !!late && serial;
+    e._keep = late ? keep : null;
     await e._initShaders(onProgress);
     if (!late) {
       const errs = await e.compileErrors();
@@ -24193,6 +24194,28 @@ ${m}`;
     };
     await Promise.all(Array.from({ length: width() }, (_, i) => worker(i)));
   }
+  var KEPT = [
+    "resolveCount",
+    "heatMain",
+    "seaShiftMap",
+    "fsField",
+    "fsStone edge",
+    "fsStone",
+    "splatMain",
+    "fsPointSmall+live",
+    "matterMain",
+    "contactGather",
+    "fsComposite",
+    "senseMainCoarse",
+    "bodyTick",
+    "fsPointRec+tiny",
+    "listMain",
+    "fsPointRec+big",
+    "fsBridge+live",
+    "pointPrep",
+    "lifeMainCoarse"
+  ];
+  var COMPILED_MS = 300;
   var compileWidth = (cores = globalThis.navigator?.hardwareConcurrency || 4) => cores >= 12 ? Math.min(10, cores >> 1) : Math.max(2, Math.floor(cores / 3));
   var COARSE_PIPES = ["senseMainCoarse", "lifeMainCoarse", "bodyTick", "bodyArgs"];
   var LATE = ["senseMain", "lifeMain", "mindMainCoarse", "rangeMain"];
@@ -25089,8 +25112,41 @@ ${m}`;
         for (const j2 of this._lazy) if (j2.tag === t) this._land(j2);
       }
     }
-    _make(j2, desc) {
-      return j2.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc);
+    async _make(j2, desc) {
+      const t = performance.now();
+      const p2 = await (j2.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc));
+      if (performance.now() - t > COMPILED_MS) this._compiled = (this._compiled || 0) + 1;
+      return p2;
+    }
+    // Chrome keeps too little of what the page compiles for the next visit (6 MiB of 12 in its GPU process, for a reload;
+    // 5 on disk, for a start after that), and what it keeps is what was written last, which was never what Begin waits for:
+    // that compiles first. So once a visit has compiled its shaders, those dearest to a start (KEPT) are compiled again
+    // behind the world, as the next of their writings (gen: another number at the end of their text, so another shader to
+    // the cache), and are then the last written. keep.save has the page remember the numbers. docs/desktop.md, Shader cache.
+    async _keepShaders(jobs) {
+      if (!this._keep || (this._compiled || 0) < 8) return;
+      this.late.keeping = true;
+      try {
+        await new Promise((r) => setTimeout(r, 3e3));
+        const next = Math.max(...this._keep.gens) + 1;
+        const queue = jobs.map((j2) => [KEPT.indexOf(j2.desc.label), j2]).sort((a, b2) => a[0] - b2[0]);
+        const width = compileWidth() > 5 ? 2 : 1;
+        await runCompilePool(() => queue.shift(), () => width, ([, j2]) => this._make(j2, { ...cutDesc(j2.desc, next), label: `kept ${j2.desc.label}` }), this._aborted);
+        if (!this._aborted()) this._keep.save([this._gen, next]);
+      } catch (e) {
+        console.warn("[tidemote] keeping the shaders:", e?.message || e);
+      } finally {
+        this.late.keeping = false;
+      }
+    }
+    // Which writing of the KEPT shaders to start with: the last, or the one before where only that is still in the
+    // browser's cache (a Chrome open less than 5.5 minutes has not trimmed its cache, and then loads what was written
+    // first). Whichever has the first shader written ready sooner.
+    async _pickGen(jobs) {
+      const gens = this._keep?.gens || [0], last = gens.at(-1), j2 = jobs.find((x2) => x2.desc.label === KEPT[0]);
+      if (gens.length < 2 || !j2) return last;
+      const has = (gen) => this._make(j2, { ...cutDesc(j2.desc, gen), label: `kept ${j2.desc.label}` }).then(() => gen, () => last);
+      return Promise.race([...gens.map(has), new Promise((r) => setTimeout(() => r(last), COMPILED_MS))]);
     }
     // A pipeline of the second wave, compiled and put in its place
     async _land(j2) {
@@ -25098,7 +25154,7 @@ ${m}`;
         let fmt3, p2;
         do {
           fmt3 = this.format;
-          const desc = cutDesc(j2.descOf ? j2.descOf(fmt3) : j2.desc);
+          const desc = cutDesc(j2.descOf ? j2.descOf(fmt3) : j2.desc, j2.gen);
           p2 = await this._make(j2, desc);
         } while (j2.descOf && fmt3 !== this.format);
         if (this._aborted()) return;
@@ -25115,6 +25171,7 @@ ${m}`;
     _compile(first, aborted) {
       const by = (a, b2) => (b2.w ?? 0) - (a.w ?? 0);
       this._aborted = aborted;
+      this._gen = 0;
       const cost = (j2) => COMPILE_COST[(j2.desc ?? j2.descOf(this.format)).label] ?? 1.5;
       const need = this._later.filter((j2) => j2.need), rest = this._later.filter((j2) => !j2.need && !LAZY.has(j2.tag));
       this._lazy = this._later.filter((j2) => LAZY.has(j2.tag));
@@ -25129,11 +25186,21 @@ ${m}`;
       const go2 = this._serial ? new Promise((r) => {
         this._lateGo = r;
       }) : null;
+      const kept = queue.filter((j2) => j2.desc && KEPT.includes(j2.desc.label));
+      const picked = this._pickGen(kept).then((gen) => {
+        for (const j2 of kept) j2.gen = gen;
+        this._gen = gen;
+      });
       let left = queue.length, landed;
       const gate = new Promise((r) => {
         landed = r;
       });
-      const next = (idx) => queue.shift() ?? gate.then(() => go2 || this.lateHold ? held(idx) : idx < this.lateWidth ? rest.shift() : null);
+      const next = async (idx) => {
+        await picked;
+        if (queue.length) return queue.shift();
+        await gate;
+        return go2 || this.lateHold ? held(idx) : idx < this.lateWidth ? rest.shift() : null;
+      };
       const held = async (idx) => {
         await go2;
         if (idx >= this.lateWidth) return null;
@@ -25154,7 +25221,7 @@ ${m}`;
       this._lateDone = runCompilePool(next, () => this.lateWidth, async (j2) => {
         if (j2.first) {
           try {
-            j2.set(await this._make(j2, cutDesc(j2.desc)));
+            j2.set(await this._make(j2, cutDesc(j2.desc, j2.gen)));
           } catch (e) {
             j2.fail(e);
           }
@@ -25165,6 +25232,7 @@ ${m}`;
         if (j2.need) this.late.needDone++;
         this.onLate?.(this.late);
       }, aborted);
+      this._lateDone.then(() => this._keepShaders(kept));
     }
     /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
     closeupReady(studio = false) {
@@ -52084,14 +52152,14 @@ ${stack2}`, contentType: "text/plain" }] : [];
     const key = "tidemote.shaders";
     try {
       if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || false) return;
-      if (localStorage.getItem(key) === "2621387f65f225f1") return;
+      if (localStorage.getItem(key) === "60b32e7e642bafd3") return;
       if (firstVisit) {
-        localStorage.setItem(key, "2621387f65f225f1");
+        localStorage.setItem(key, "60b32e7e642bafd3");
         return;
       }
       const asked = fetch("fresh-shaders.txt", { cache: "no-store" }).then(() => {
         try {
-          localStorage.setItem(key, "2621387f65f225f1");
+          localStorage.setItem(key, "60b32e7e642bafd3");
         } catch {
         }
       }).catch(() => {
@@ -52099,6 +52167,24 @@ ${stack2}`, contentType: "text/plain" }] : [];
       await Promise.race([asked, new Promise((r) => setTimeout(r, 2e3))]);
     } catch {
     }
+  }
+  function keptShaders() {
+    const key = "tidemote.shaders.kept", v = false ? null : "60b32e7e642bafd3";
+    if (!v || throttles || !navigator.userAgentData?.brands?.some((b2) => b2.brand === "Chromium")) return null;
+    let kept = null;
+    try {
+      kept = JSON.parse(localStorage.getItem(key));
+    } catch {
+    }
+    return {
+      gens: kept?.v === v && kept.gens?.length && kept.gens.every(Number.isInteger) ? kept.gens : [0],
+      save: (gens) => {
+        try {
+          localStorage.setItem(key, JSON.stringify({ v, gens: [...new Set(gens)] }));
+        } catch {
+        }
+      }
+    };
   }
   function sizeCanvas(device, dpr) {
     const px = (css) => Math.min(device.limits.maxTextureDimension2D, Math.max(1, Math.round(css * dpr))), w2 = px(innerWidth), h2 = px(innerHeight);
@@ -52209,7 +52295,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
       bar.style.width = `${Math.round(f2 * 50)}%`;
     };
     try {
-      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual", lean: !serialCompile, serial: serialCompile }), lostWhile]);
+      eng = await Promise.race([createEngine(device, format, { hasTimestamps: hasTS, K: K3, onProgress, late: "manual", lean: !serialCompile, serial: serialCompile, keep: keptShaders() }), lostWhile]);
     } catch (e) {
       const msg = String(e.message || e);
       if (tries > 1 && !/^(Shader compile failed|unknown tunables)/.test(msg)) {
@@ -52998,7 +53084,7 @@ ${stack2}`, contentType: "text/plain" }] : [];
         state.busy = false;
       }
     }
-    const measuredAs = () => [false ? "" : "2621387f65f225f1", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
+    const measuredAs = () => [false ? "" : "60b32e7e642bafd3", ...["vendor", "architecture", "device"].map((k2) => device.adapterInfo?.[k2] ?? ""), hasTS].join(" ");
     const KEEP_MEASURE = 14 * 864e5;
     function keptCount() {
       const by = measuredBy, r = by && canvas.width * canvas.height / by.px;

@@ -108,15 +108,15 @@ export async function casWorks(device) {
 // entry point share its module (the overrides they set are kept in it), and `made` hears of each new one.
 class Shader {
   constructor(device, { code, label }, made) { Object.assign(this, { device, code, label, made }); this.cuts = new Map(); this.byText = new Map(); }
-  stage(s) {
-    const keep = Object.keys(s.constants || {}).sort(), key = [s.entryPoint, ...keep].join(' ');
+  stage(s, gen = 0) {
+    const keep = Object.keys(s.constants || {}).sort(), key = [s.entryPoint, gen, ...keep].join(' ');
     let m = this.cuts.get(key);
     if (!m) {
       this.parts ??= wgslParts(this.code);
-      const code = this.parts.only([s.entryPoint], keep);
+      const code = stamped(this.parts.only([s.entryPoint], keep), gen);
       m = this.byText.get(code);
       if (!m) {
-        m = this.device.createShaderModule({ code: stamped(code), label: `${this.label} ${s.entryPoint}` });
+        m = this.device.createShaderModule({ code, label: `${this.label} ${s.entryPoint}` });
         this.byText.set(code, m);
         this.made?.(m);
       }
@@ -127,10 +127,10 @@ class Shader {
 }
 /** A shader module cut down for each entry point as pipelines are made of it (Shader, cutDesc). */
 export const shaderOf = (device, desc, made) => new Shader(device, desc, made);
-/** A pipeline's descriptor as the browser takes it: its stages' Shaders made modules. */
-export function cutDesc(desc) {
+/** A pipeline's descriptor as the browser takes it: its stages' Shaders made modules (gen: stamped, wgslparts.js). */
+export function cutDesc(desc, gen = 0) {
   const out = { ...desc };
-  for (const k of ['compute', 'vertex', 'fragment']) if (out[k]?.module instanceof Shader) out[k] = out[k].module.stage(out[k]);
+  for (const k of ['compute', 'vertex', 'fragment']) if (out[k]?.module instanceof Shader) out[k] = out[k].module.stage(out[k], gen);
   return out;
 }
 
@@ -141,14 +141,16 @@ export function cutDesc(desc) {
 // lean: false leaves lifeMain's lean kernels and the lean composite's ice and bubble forms out of the page's second
 // wave (the full ones run in their place): where pipelines compile one at a time (Firefox), each is seconds of the
 // GPU's queue held for a small saving a frame
+// keep: { gens, save(gens) } where Chrome's cache of compiled shaders is to be kept useful between visits (_keepShaders)
 // serial: pipelines compile one at a time (Firefox), so every one before Begin adds its whole time to the wait: what a
 // new world needs comes first and everything else once startLate is called, held while lateHold says (_compile)
-export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false } = {}) {
+export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null } = {}) {
   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
   const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
   e._leanKernels = lean;
   e._serial = !!late && serial;
+  e._keep = late ? keep : null;
   await e._initShaders(onProgress);
   // (the page asks what a module's compile said only once a pipeline of it fails, pipelinesReady: asked first, every
   // module is waited on before any pipeline starts)
@@ -194,6 +196,13 @@ async function runCompilePool(next, width, runJob, aborted = () => false) {
   };
   await Promise.all(Array.from({ length: width() }, (_, i) => worker(i)));
 }
+// What a start waits longest for (each 0.4 s to 10 s to compile on an RTX 4070 Ti, December 2026; 3.6 MB of Chrome's 5
+// kept), in the order _keepShaders writes them again: the cheapest first, since the first written are the first lost.
+const KEPT = ['resolveCount', 'heatMain', 'seaShiftMap', 'fsField', 'fsStone edge', 'fsStone', 'splatMain', 'fsPointSmall+live',
+  'matterMain', 'contactGather', 'fsComposite', 'senseMainCoarse', 'bodyTick', 'fsPointRec+tiny', 'listMain', 'fsPointRec+big',
+  'fsBridge+live', 'pointPrep', 'lifeMainCoarse'];
+// a pipeline that took longer than this (ms) was compiled, not found in the browser's cache
+const COMPILED_MS = 300;
 // How many pipelines the page compiles at once while its visitor waits. On a desktop half its threads, up to ten (a
 // first visit is a few pipelines of several seconds each and dozens of short ones); a machine of few cores keeps some
 // for the browser's compositor and the GPU's driver. Once the world runs: two (lateWidth).
@@ -1095,7 +1104,40 @@ class Engine {
     }
   }
 
-  _make(j, desc) { return j.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc); }
+  async _make(j, desc) {
+    const t = performance.now();
+    const p = await (j.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc));
+    if (performance.now() - t > COMPILED_MS) this._compiled = (this._compiled || 0) + 1;
+    return p;
+  }
+
+  // Chrome keeps too little of what the page compiles for the next visit (6 MiB of 12 in its GPU process, for a reload;
+  // 5 on disk, for a start after that), and what it keeps is what was written last, which was never what Begin waits for:
+  // that compiles first. So once a visit has compiled its shaders, those dearest to a start (KEPT) are compiled again
+  // behind the world, as the next of their writings (gen: another number at the end of their text, so another shader to
+  // the cache), and are then the last written. keep.save has the page remember the numbers. docs/desktop.md, Shader cache.
+  async _keepShaders(jobs) {
+    if (!this._keep || (this._compiled || 0) < 8) return;
+    this.late.keeping = true;
+    try {
+      await new Promise((r) => setTimeout(r, 3000));
+      const next = Math.max(...this._keep.gens) + 1;
+      const queue = jobs.map((j) => [KEPT.indexOf(j.desc.label), j]).sort((a, b) => a[0] - b[0]);
+      const width = compileWidth() > 5 ? 2 : 1;
+      await runCompilePool(() => queue.shift(), () => width, ([, j]) => this._make(j, { ...cutDesc(j.desc, next), label: `kept ${j.desc.label}` }), this._aborted);
+      if (!this._aborted()) this._keep.save([this._gen, next]);
+    } catch (e) { console.warn('[tidemote] keeping the shaders:', e?.message || e); } finally { this.late.keeping = false; }
+  }
+
+  // Which writing of the KEPT shaders to start with: the last, or the one before where only that is still in the
+  // browser's cache (a Chrome open less than 5.5 minutes has not trimmed its cache, and then loads what was written
+  // first). Whichever has the first shader written ready sooner.
+  async _pickGen(jobs) {
+    const gens = this._keep?.gens || [0], last = gens.at(-1), j = jobs.find((x) => x.desc.label === KEPT[0]);
+    if (gens.length < 2 || !j) return last;
+    const has = (gen) => this._make(j, { ...cutDesc(j.desc, gen), label: `kept ${j.desc.label}` }).then(() => gen, () => last);
+    return Promise.race([...gens.map(has), new Promise((r) => setTimeout(() => r(last), COMPILED_MS))]);
+  }
 
   // A pipeline of the second wave, compiled and put in its place
   async _land(j) {
@@ -1105,7 +1147,7 @@ class Engine {
       let fmt, p;
       do {
         fmt = this.format;
-        const desc = cutDesc(j.descOf ? j.descOf(fmt) : j.desc);
+        const desc = cutDesc(j.descOf ? j.descOf(fmt) : j.desc, j.gen);
         p = await this._make(j, desc);
       } while (j.descOf && fmt !== this.format);
       if (this._aborted()) return;
@@ -1121,6 +1163,7 @@ class Engine {
   _compile(first, aborted) {
     const by = (a, b) => (b.w ?? 0) - (a.w ?? 0);
     this._aborted = aborted;
+    this._gen = 0;
     const cost = (j) => COMPILE_COST[(j.desc ?? j.descOf(this.format)).label] ?? 1.5;
     const need = this._later.filter((j) => j.need), rest = this._later.filter((j) => !j.need && !LAZY.has(j.tag));
     this._lazy = this._later.filter((j) => LAZY.has(j.tag));
@@ -1141,9 +1184,16 @@ class Engine {
     // The rest waits until all of those have landed: Chrome's cache keeps what was written first, and the longest to
     // compile (lifeMainCoarse) is the last of them written. Begun beside it, the rest got in ahead of it, and it compiled
     // again on every visit (5 s of a 6 s wait).
+    const kept = queue.filter((j) => j.desc && KEPT.includes(j.desc.label));
+    const picked = this._pickGen(kept).then((gen) => { for (const j of kept) j.gen = gen; this._gen = gen; });
     let left = queue.length, landed;
     const gate = new Promise((r) => { landed = r; });
-    const next = (idx) => queue.shift() ?? gate.then(() => (go || this.lateHold ? held(idx) : idx < this.lateWidth ? rest.shift() : null));
+    const next = async (idx) => {
+      await picked;
+      if (queue.length) return queue.shift();
+      await gate;
+      return go || this.lateHold ? held(idx) : idx < this.lateWidth ? rest.shift() : null;
+    };
     // (one at a time where held: several asked for at once cannot be taken back when the viewer begins)
     const held = async (idx) => {
       await go;
@@ -1159,7 +1209,7 @@ class Engine {
     };
     this._lateDone = runCompilePool(next, () => this.lateWidth, async (j) => {
       if (j.first) {
-        try { j.set(await this._make(j, cutDesc(j.desc))); } catch (e) { j.fail(e); }
+        try { j.set(await this._make(j, cutDesc(j.desc, j.gen))); } catch (e) { j.fail(e); }
       } else await this._land(j);
       if ((j.first || j.need) && !--left) landed();
       if (j.first) return;
@@ -1167,6 +1217,7 @@ class Engine {
       if (j.need) this.late.needDone++;
       this.onLate?.(this.late);
     }, aborted);
+    this._lateDone.then(() => this._keepShaders(kept));
   }
 
   /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
