@@ -1261,8 +1261,8 @@ Navigation to Begin on dynamo (RTX 4070 Ti, D3D12, Chrome 159, Firefox 162; Dece
 
 A world plays as before after Begin (Chrome 138-141 fps, Firefox 141), also while the dearest are written again (the
 longest frame 14 ms), which takes about 35 s of one core. The returns and reloads
-after were one or two visits each beside other work on the machine, so rough. An update's first visits have not been timed
-with the shaders written twice. On symphony (RTX 2080 Super, 7.7 GB)
+after were one or two visits each beside other work on the machine, so rough. After an update from the build before, the
+first visit took 12.1 s (what changed compiles once) and the next two 2.5 and 3.1. On symphony (RTX 2080 Super, 7.7 GB)
 the GPU process passes 600 MB while the first pipelines compile, before and after alike: under a 900 MB cap neither
 starts cold.
 
