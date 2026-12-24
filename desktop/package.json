@@ -1,7 +1,7 @@
 {
   "name": "tidemote-desktop",
   "productName": "Tidemote",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "type": "module",
   "description": "A sealed GPU ecosystem: particle life, evolution and ecology on WebGPU. Built for desktop in Electron, for Steam and Itch.io",
