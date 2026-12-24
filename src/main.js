@@ -2,7 +2,8 @@ import { createSound, songClip, DEFAULT_VOLUME } from './audio/sound.js';
 import { voiceOf } from './audio/mapping.js';
 import { signalAt } from './audio/motif.js';
 import { V_SCALE } from './audio/listen.js';
-import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, compactState, particleBindBytes } from './engine.js';
+import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, compactState, particleBindBytes, worldBytes } from './engine.js';
+import { gpuAway, thrownByLoss, appleParticles, mayRestart } from './gpuloss.js';
 import { genomeSerial, readGenome, writeGenome, parseParticle, thermalGuild, dietGuild, mobilityGuild, growPlan, hasTails } from './genome.js';
 import { seasonAt, createClimate, abioRate, EVENT_TYPES, EVENT_NAME, excursionAt, eraName, eventSpan } from './climate.js';
 import { countPools } from './geography.js';
@@ -364,6 +365,14 @@ function primeCanvas(device, ctx) {
     device.queue.submit([enc.finish()]);
   } catch { /* device lost or canvas unready */ }
 }
+// Whether the opening menu waits with its new world made but not begun (run says)
+let waiting = () => false;
+const tabStore = () => { try { return sessionStorage; } catch { return null; } };
+// The page started again, at once or when next looked at (hidden, its GPU could be taken away again)
+function restart() {
+  if (!document.hidden) { location.reload(); return; }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) location.reload(); });
+}
 async function boot(tries = 4) {
   if (tries === 4) await freshShaders();
   if (!navigator.gpu) {
@@ -411,7 +420,8 @@ async function boot(tries = 4) {
     return;
   }
   // (asked again with a limit lowered where the device refuses one that the adapter listed: src/limits.js)
-  const device = await requestDeviceWithin(adapter, {
+  let device;
+  try { device = await requestDeviceWithin(adapter, {
     features: hasTS ? ['timestamp-query'] : [],
     limits: {
       maxStorageBufferBindingSize: Math.min(lim.maxStorageBufferBindingSize, 2 ** 31 - 4),
@@ -422,16 +432,34 @@ async function boot(tries = 4) {
       ...Object.fromEntries(['maxStorageBuffersInVertexStage', 'maxStorageBuffersInFragmentStage'].filter((k) => lim[k] !== undefined)
         .map((k) => [k, Math.min(lim[k], lim.maxStorageBuffersPerShaderStage, STORAGE_BUFFERS)])),
     },
-  });
+  }); } catch (e) {
+    // (the GPU's process gone since the adapter was given, as after a crash while compiling: given longer to come back)
+    if (tries > 1 && gpuAway(e)) {
+      console.warn('[tidemote] asking for the GPU again:', String(e.message || e));
+      await new Promise((r) => setTimeout(r, 1500));
+      return boot(tries - 1);
+    }
+    throw e;
+  }
   bootTimes.device = Math.round(performance.now());
   // A device lost once the world has started is shown, whatever its reason: Chromium reports its GPU process dying as
   // 'destroyed' too, and the world's clock would run on with nothing stepping it. Only boot's own retry destroys it.
   let started = false;
-  device.lost.then((info) => { if (started) fail(tr('err.device-lost', 'The GPU device was lost'),
+  device.lost.then((info) => {
+    if (!started) return;
     // i18n: {why} is the driver's own words (English, from the browser) or err.device-lost.reset
-    tr('err.device-lost.detail', '{why} The running simulation was lost. Reload the page to start a new world.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') }), [RELOAD],
+    const detail = tr('err.device-lost.detail', '{why} The running simulation was lost. Reload the page to start a new world.', { why: info.message || tr('err.device-lost.reset', 'The driver reset the device.') });
     // (whether the page was in the background: a phone's system may take a hidden tab's GPU away, TIDEMOTE-F)
-    { id: 'err.device-lost', extra: { reason: info.reason, message: info.message, visibility: document.visibilityState } }); });
+    const extra = { reason: info.reason, message: info.message, visibility: document.visibilityState };
+    // Lost while the opening menu waits, its new world not begun (an iPhone left there, TIDEMOTE-J): nothing is lost
+    // with it, so the page starts again by itself
+    if (waiting() && mayRestart(tabStore())) {
+      reportFailure('err.device-lost', detail, null, { ...extra, restarted: true });
+      restart();
+      return;
+    }
+    fail(tr('err.device-lost', 'The GPU device was lost'), detail, [RELOAD], { id: 'err.device-lost', extra });
+  });
   device.addEventListener('uncapturederror', (e) => { console.error('[tidemote]', e.error.message); reportGpuError(e.error); });
 
   // the display: HDR and wide color as the screen can show them and the viewer asks (src/hdr.js, docs/hdr.md); the
@@ -446,7 +474,9 @@ async function boot(tries = 4) {
   const specCtx = $('specimen').getContext('webgpu');
   specCtx.configure(canvasConfig(device, format, plan.config));
   sizeCanvas(device, openingDpr(loadPrefs()));
-  primeCanvas(device, ctx);
+  // (not where the GPU was lost a first time: an Arm phone of 1.0.7, the first release to prime, lost it half a second into
+  // nearly every try, TIDEMOTE-E, and the canvas is what the GPU is first given)
+  if (tries === 4) primeCanvas(device, ctx);
   // #k={"shade":0.1} opens the page with tunables overridden (DEFAULT_K), to watch a variant live
   let K = {};
   const kHash = /[#&]k=([^&]*)/.exec(location.hash);
@@ -770,7 +800,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // for something that needs one (Engine.want). Elsewhere the rest compiles on behind the world, two at a time.
   // (nor at once when Begin shows, so one pressed there and then is not met by a frozen world)
   if (serialCompile) eng.lateHold = () => !document.hidden && (state.phase !== 'running' || (introHidden ? !state.paused : performance.now() - (bootTimes.ready ?? Infinity) < BEGIN_GRACE));
-  addEventListener('resize', () => { fit(); if (lab) drawWorldChart(); });
+  addEventListener('resize', () => {
+    // (on a lost GPU Safari throws here, before the page hears of the loss: made again by the next frame, whose failure
+    // waits to hear of it, `stopped`)
+    try { fit(); } catch (e) { if (!thrownByLoss(e)) throw e; eng.size = [0, 0]; resizeDue = true; return; }
+    if (lab) drawWorldChart();
+  });
 
   // ------------------------------------------------------------ camera
   const cam = { x: 0, y: 0, zoom: 1, zoomTarget: 1, anchor: null };
@@ -1181,6 +1216,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / particleBindBytes(K) / 4096) * 4096;
     return Math.min(hardCap, 8388608, Math.floor(MAX_CELLS * K.density * 0.95), window.__MC_MAX || Infinity);
   }
+  // The most a new world is made with, by the menus and by Auto: on an iPhone or iPad its memory too (src/gpuloss.js). A
+  // saved world is held to maxParticles alone, so one that opened before still does.
+  const mostParticles = () => (appleTouch() ? Math.min(maxParticles(), appleParticles(device.limits.maxBufferSize, PARTICLE_SIZES, (n) => worldBytes(n, K))) : maxParticles());
+  // the count chosen (Settings, the menus), as this device is given it; null: Auto
+  const chosenN = () => (state.perf.particles ? Math.min(state.perf.particles, mostParticles()) : null);
   // the count measured this session (the menu's Auto offers it again without measuring)
   let measuredN = null;
   // a count well past what this GPU drew smoothly (the menus mark it with a hot tick): by this session's measure, else
@@ -1222,10 +1262,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
   // (kept: a count kept from an earlier visit will do)
   async function calibrate(kept = false) {
-    const maxN = maxParticles();
+    const maxN = mostParticles();
     // a count chosen in Settings skips the measuring
     if (state.perf.particles) {
-      const n = await allocDown(Math.min(state.perf.particles, maxN));
+      const n = await allocDown(chosenN());
       seedWorld(n);
       state.busy = false;
       // i18n: the intro's loading line: the world's particle count
@@ -3914,8 +3954,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // A new world: its particle count (Auto, as many as the GPU draws smoothly, or a size; kept as the count for worlds
     // after it, as the opening menu keeps it), then begun, this one saved first if it has run since it was last saved
     function new_() {
-      const P = state.perf, cur = pickN ?? (P.particles || 'auto');
-      const sizes = PARTICLE_SIZES.filter((n) => n <= maxParticles());
+      const cur = pickN ?? chosenN() ?? 'auto';
+      const sizes = PARTICLE_SIZES.filter((n) => n <= mostParticles());
       // i18n: the menu's New world: the Auto count, with the count this GPU was measured to draw smoothly ({n}, short: 64k)
       const auto = measuredN ? tr('gamemenu.auto-measured', 'Auto {n}', { n: kfmt(measuredN) }) : tr('settings.auto', 'Auto');
       const off = wBusy ? ' disabled' : '';
@@ -3934,7 +3974,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         try { await saveWorld(defaultName()); } catch (e) { flash(String(e.message || e)); wBusy = ''; render(); return; }
         wBusy = '';
       }
-      const n = pickN ?? (state.perf.particles || 'auto');
+      const n = pickN ?? chosenN() ?? 'auto';
       pickN = null;
       close(true);
       await newWorld(n);
@@ -5484,6 +5524,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   matchMedia('(max-width: 720px)').addEventListener('change', renderTime);
 
   let introHidden = false;
+  waiting = () => !introHidden && state.paused && state.phase === 'running';
   function hideIntro() {
     if (introHidden || state.phase !== 'running') return;
     introHidden = true; if (!serialCompile) eng.lateWidth = 2; $('intro').classList.add('gone'); setTimeout(stopLoader, 1300); document.body.classList.add('live');
@@ -5506,7 +5547,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     let whenStarted = null;
     const startedP = new Promise((r) => { whenStarted = r; });
     const P = state.perf;
-    const countText = () => (P.particles ? kfmt(P.particles) : measuredN ? kfmt(measuredN) : tr('menu.auto', 'Auto'));
+    const countText = () => (P.particles ? kfmt(chosenN()) : measuredN ? kfmt(measuredN) : tr('menu.auto', 'Auto'));
     const listed = () => (saves || []).filter((m) => m.downloading == null);
     // the last session (the desktop app keeps one as it quits): continued in a press
     const lastSave = () => listed().find((m) => m.last && openable(m.version) === 'ok');
@@ -5515,7 +5556,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const heavy = heavyN;
     function nPanel() {
       const off = busy ? ' disabled' : '';
-      const sizes = PARTICLE_SIZES.filter((n) => n <= maxParticles());
+      const sizes = PARTICLE_SIZES.filter((n) => n <= mostParticles());
       const chip = (v, label, on, hint, cls = '') => `<button type="button" class="chip${cls}" data-n="${v}" aria-pressed="${on}" data-hint="${esc(hint)}"${off}>${label}</button>`;
       // i18n: the menu's particle counts, their hints (two lines): Auto, {n} the count measured; a count {n}, past what
       // the GPU drew smoothly ({measured}, short: 64k) or not
@@ -5524,7 +5565,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       return `<div class="menu-h"><span>${tr('menu.new-world', 'Size of new world')}</span><b>${busy === 'n' ? tr('menu.seeding', 'Seeding') : fmt(eng.count)}</b></div>`
         // i18n: the Auto count, with the count measured ({n}, short: 64k)
         + `<div class="menu-chips" role="group" aria-label="${tr('menu.particles.aria', 'Particles')}">${chip('auto', measuredN ? tr('menu.auto-measured', 'Auto <b>{n}</b>', { n: kfmt(measuredN) }) : tr('menu.auto', 'Auto'), !P.particles, autoHint, ' auto')}`
-        + sizes.map((n) => chip(n, kfmt(n), P.particles === n, hint(n), heavy(n) ? ' heavy' : '')).join('') + '</div>'
+        + sizes.map((n) => chip(n, kfmt(n), chosenN() === n, hint(n), heavy(n) ? ' heavy' : '')).join('') + '</div>'
         + (err ? `<p class="menu-note"><em>${esc(err)}</em></p>` : '');
     }
     function row(m) {
@@ -5600,7 +5641,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const pickN = (v) => take('n', async () => {
       P.particles = v === 'auto' ? null : +v;
       persist();
-      const want = v === 'auto' ? measuredN : Math.min(+v, maxParticles());
+      const want = v === 'auto' ? measuredN : Math.min(+v, mostParticles());
       if (want === eng.count && eng.simTime < 1) return;
       state.phase = 'calibrating';
       // Auto, never measured this session (a count was kept, or the measuring was cut short): measured now
@@ -7601,7 +7642,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     try { frameWork(now); } catch (e) { stopped(e); return; }
     requestAnimationFrame(frame);
   }
-  function stopped(e) {
+  async function stopped(e) {
+    // (thrown because the GPU is gone: device.lost says so on its own screen, and reports it, a moment later)
+    if (thrownByLoss(e) && await Promise.race([device.lost.then(() => true), sleep(3000)])) return;
     console.error('[tidemote] the world stopped:', e);
     const again = performance.now() - lastStop < 15000; // going on failed at once: don't offer it again
     lastStop = performance.now();
