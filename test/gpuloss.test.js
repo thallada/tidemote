@@ -22,9 +22,9 @@ test('what Safari throws on a lost device is told from the page\'s own errors', 
   assert.ok(!thrownByLoss(undefined));
 });
 
-test('an iPhone or iPad is offered worlds whose buffers together fit its largest one', () => {
+test('Auto gives an iPhone or iPad worlds whose buffers together fit its largest one', () => {
   const sizes = Array.from({ length: 11 }, (_, i) => 8192 << i);
-  // (the two devices of TIDEMOTE-J: the 4M that lost their GPU is no longer offered, a million still is)
+  // (the two devices of TIDEMOTE-J: the 4M that lost their GPU is past it, and marked in the menus)
   assert.equal(appleParticles(715827880, sizes, worldBytes), 1048576);
   assert.equal(appleParticles(1073741824, sizes, worldBytes), 1048576);
   assert.ok(worldBytes(4194304) > 2e9);

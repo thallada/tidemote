@@ -1216,17 +1216,22 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const hardCap = Math.floor(Math.min(lim.maxStorageBufferBindingSize, lim.maxBufferSize) / particleBindBytes(K) / 4096) * 4096;
     return Math.min(hardCap, 8388608, Math.floor(MAX_CELLS * K.density * 0.95), window.__MC_MAX || Infinity);
   }
-  // The most a new world is made with, by the menus and by Auto: on an iPhone or iPad its memory too (src/gpuloss.js). A
-  // saved world is held to maxParticles alone, so one that opened before still does.
-  const mostParticles = () => (appleTouch() ? Math.min(maxParticles(), appleParticles(device.limits.maxBufferSize, PARTICLE_SIZES, (n) => worldBytes(n, K))) : maxParticles());
+  // The most Auto gives a new world: on an iPhone or iPad no more than its memory likely holds (src/gpuloss.js). A count
+  // chosen by hand, like a saved world, is held to maxParticles alone; the menus mark one past this (heavyN).
+  const autoMost = () => (appleTouch() ? Math.min(maxParticles(), appleParticles(device.limits.maxBufferSize, PARTICLE_SIZES, (n) => worldBytes(n, K))) : maxParticles());
   // the count chosen (Settings, the menus), as this device is given it; null: Auto
-  const chosenN = () => (state.perf.particles ? Math.min(state.perf.particles, mostParticles()) : null);
+  const chosenN = () => (state.perf.particles ? Math.min(state.perf.particles, maxParticles()) : null);
   // the count measured this session (the menu's Auto offers it again without measuring)
   let measuredN = null;
   // a count well past what this GPU drew smoothly (the menus mark it with a hot tick): by this session's measure, else
-  // the last one kept (a world continued or opened from a save never measures)
+  // the last one kept (a world continued or opened from a save never measures); or, measured or not, past what an iPhone
+  // or iPad likely has the memory for
   const gpuN = () => measuredN || prefs.measured || null;
-  const heavyN = (n) => gpuN() && n > gpuN() * 1.4;
+  const heavyN = (n) => n > autoMost() || (gpuN() && n > gpuN() * 1.4);
+  // i18n: the hint of a count so marked (two lines: the count {n}, then why): past the memory an iPhone or iPad likely
+  // has, or past what this GPU drew smoothly ({measured}, short: 64k)
+  const heavyHint = (n) => (n > autoMost() ? tr('menu.count.hint-memory', '{n, plural, other {# particles}}\nMay be more than this device has the memory for', { n })
+    : tr('menu.count.hint-heavy', '{n, plural, other {# particles}}\nMore than this GPU\'s measured capability ({measured})', { n, measured: kfmt(gpuN()) }));
   // A new world starts K.foundLife of its particles alive and blooms within minutes to about half (a 143k world on an
   // M1: 50% living at five minutes; saves 15-45%, the gate's 32k worlds 33% at thirty): what the measure of a new
   // world leaves out is the living cells' passes for the rest. Their cost per living cell differs most between GPUs
@@ -1262,7 +1267,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
   // (kept: a count kept from an earlier visit will do)
   async function calibrate(kept = false) {
-    const maxN = mostParticles();
+    const maxN = autoMost();
     // a count chosen in Settings skips the measuring
     if (state.perf.particles) {
       const n = await allocDown(chosenN());
@@ -3955,12 +3960,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // after it, as the opening menu keeps it), then begun, this one saved first if it has run since it was last saved
     function new_() {
       const cur = pickN ?? chosenN() ?? 'auto';
-      const sizes = PARTICLE_SIZES.filter((n) => n <= mostParticles());
+      const sizes = PARTICLE_SIZES.filter((n) => n <= maxParticles());
       // i18n: the menu's New world: the Auto count, with the count this GPU was measured to draw smoothly ({n}, short: 64k)
       const auto = measuredN ? tr('gamemenu.auto-measured', 'Auto {n}', { n: kfmt(measuredN) }) : tr('settings.auto', 'Auto');
       const off = wBusy ? ' disabled' : '';
-      // i18n: a count well past what this GPU drew smoothly: a hot tick, and its hint (two lines: the count {n}; {measured}, short: 64k)
-      const hot = (n) => (heavyN(n) ? tr('menu.count.hint-heavy', '{n, plural, other {# particles}}\nMore than this GPU\'s measured capability ({measured})', { n, measured: kfmt(gpuN()) }) : '');
+      // (a count too much for this GPU: a hot tick, and its hint)
+      const hot = (n) => (heavyN(n) ? heavyHint(n) : '');
       // i18n: the menu's New world: what beginning one does to this one, and its buttons
       return group('new', '', choice('n', tr('settings.perf.particles', 'Particles'), '', [['auto', auto], ...sizes.map((n) => [n, kfmt(n), false, hot(n)])], cur, 'particles')
         + `<p class="gm-note">${tr('gamemenu.new-note', 'Starting a new world will replace the current one.')}</p>`
@@ -5556,12 +5561,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const heavy = heavyN;
     function nPanel() {
       const off = busy ? ' disabled' : '';
-      const sizes = PARTICLE_SIZES.filter((n) => n <= mostParticles());
+      const sizes = PARTICLE_SIZES.filter((n) => n <= maxParticles());
       const chip = (v, label, on, hint, cls = '') => `<button type="button" class="chip${cls}" data-n="${v}" aria-pressed="${on}" data-hint="${esc(hint)}"${off}>${label}</button>`;
-      // i18n: the menu's particle counts, their hints (two lines): Auto, {n} the count measured; a count {n}, past what
-      // the GPU drew smoothly ({measured}, short: 64k) or not
+      // i18n: the menu's particle counts, their hints (two lines): Auto, {n} the count measured; a count {n}
       const autoHint = measuredN ? tr('menu.auto.hint-measured', 'As many particles as this GPU can draw smoothly\nMeasured just now: {n, number}', { n: measuredN }) : tr('menu.auto.hint', 'As many particles as this GPU can draw smoothly\nMeasured as the world starts');
-      const hint = (n) => (heavy(n) ? tr('menu.count.hint-heavy', '{n, plural, other {# particles}}\nMore than this GPU\'s measured capability ({measured})', { n, measured: kfmt(gpuN()) }) : tr('menu.count.hint', '{n, plural, other {# particles}}\nPreference is saved as the default for future world starts', { n }));
+      const hint = (n) => (heavy(n) ? heavyHint(n) : tr('menu.count.hint', '{n, plural, other {# particles}}\nPreference is saved as the default for future world starts', { n }));
       return `<div class="menu-h"><span>${tr('menu.new-world', 'Size of new world')}</span><b>${busy === 'n' ? tr('menu.seeding', 'Seeding') : fmt(eng.count)}</b></div>`
         // i18n: the Auto count, with the count measured ({n}, short: 64k)
         + `<div class="menu-chips" role="group" aria-label="${tr('menu.particles.aria', 'Particles')}">${chip('auto', measuredN ? tr('menu.auto-measured', 'Auto <b>{n}</b>', { n: kfmt(measuredN) }) : tr('menu.auto', 'Auto'), !P.particles, autoHint, ' auto')}`
@@ -5641,7 +5645,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const pickN = (v) => take('n', async () => {
       P.particles = v === 'auto' ? null : +v;
       persist();
-      const want = v === 'auto' ? measuredN : Math.min(+v, mostParticles());
+      const want = v === 'auto' ? measuredN : Math.min(+v, maxParticles());
       if (want === eng.count && eng.simTime < 1) return;
       state.phase = 'calibrating';
       // Auto, never measured this session (a count was kept, or the measuring was cut short): measured now
