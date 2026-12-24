@@ -73,6 +73,11 @@ export const MAX_STEPS = 512;
 // maxStorageBufferBindingSize must hold (a phone's 128 MiB fits 1.2M particles' sense, not 3.3M particles)
 const BONDS_BYTES = (9 + 18 + 1) * 4;
 export const particleBindBytes = (K) => Math.max(P_BYTES, LITE_BYTES, BONDS_BYTES, senseWords({ ...DEFAULT_K, ...K }) * 4, 32);
+// What n particles take in all their buffers together (allocate's that grow with the count): parts and sortedFull, lite,
+// bonds, sense, small, bondsIn, intent, aux and lerpEnd, a word each of subL, stoneList, ledger, livingList and quads,
+// then the tables that stop growing (touch and sway at 1M, the point records)
+export const worldBytes = (n, K = {}) => n * (2 * P_BYTES + LITE_BYTES + BONDS_BYTES + senseWords({ ...DEFAULT_K, ...K }) * 4 + 32 + 20 + 16 + 8 + 8 + 5 * 4)
+  + Math.min(n, 1 << 20) * (24 + SWAY_BYTES) + Math.min(n, POINT_REC_MAX) * (POINT_REC_BYTES + 12 * 4);
 
 // The message for a pipeline that failed to compile: "Shader compile failed", the pipeline's label, then the
 // browser's words. Safari's (WebKit) are the whole Metal source it generated with Metal's own error at the very end
