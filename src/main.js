@@ -585,10 +585,12 @@ let onDisplayChange = null;
 function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const K = eng.K;
   // a still world's picture left on the screen, undrawn, until anything it is made from changes (still.js); the
-  // browser's own reasons to show the page afresh among them
+  // browser's own reasons to show the page afresh among them, and any press, key, scroll or choice, whatever it does
+  // (a pointer that moves is compared: lastPtr)
   const still = createStill();
   still.watch(device.queue);
-  for (const e of ['resize', 'visibilitychange', 'pageshow', 'focus', 'fullscreenchange', 'beforeprint', 'afterprint']) addEventListener(e, still.wake, true);
+  for (const e of ['resize', 'visibilitychange', 'pageshow', 'resume', 'focus', 'blur', 'fullscreenchange', 'beforeprint', 'afterprint',
+    'pointerdown', 'pointerup', 'pointercancel', 'click', 'wheel', 'keydown', 'keyup', 'input', 'change', 'drop']) addEventListener(e, still.wake, { capture: true, passive: true });
   const prefs = loadPrefs();
   // the display's choices (HDR, its headroom, wide color: applyDisplay)
   const dsp = displayPrefs(prefs);
@@ -6221,7 +6223,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (a window another listener cut off, as one taking the engine's callback alone would, is let go after 15 s; one
     // only slow to come is handed back too, or every frame from then on would be timed, and a still world drawn)
     if (prof && now - perf.profAt > 15000) { if (eng.onPassTimes === prof.mine) { eng.passProfile = prof.was; eng.onPassTimes = prof.other; } prof = null; }
-    if (!hasTS || prof || !still.why || still.why === 'settling' || still.why === 'must' || state.speed > 1 || state.phase !== 'running' || now - perf.profAt < 10000) return;
+    if (!hasTS || prof || !still.why || still.why === 'beat' || still.why === 'settling' || still.why === 'must' || state.speed > 1 || state.phase !== 'running' || now - perf.profAt < 10000) return;
     perf.profAt = now;
     const other = eng.onPassTimes, was = eng.passProfile;
     prof = { n: 0, passes: {} };

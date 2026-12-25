@@ -11,6 +11,9 @@
 // What it cannot see is a drawing that moves on the real clock alone (View.time, Post.time in a shader). Such a thing
 // is frozen here on purpose (the film grain, the haze's shimmer, silt's twinkle, a selected body's pulse) or must ask for frames while it shows
 // (asksFrames in main.js; Engine.asks). Pure; tested in test/still.test.js, on the page by tools/still-check.mjs.
+//
+// And it cannot stay wrong: whatever none of this sees (a browser that let go of the canvas's image, a buffer changed
+// where nobody looked) is mended by a frame drawn whole every STILL.beat all the same.
 
 /**
  * Whether a still view rests at all. Resting freezes what moves only on the real clock: the film grain, the heat
@@ -23,8 +26,12 @@ export const REST_WHEN_STILL = true;
  * trails (Exposure, 0.88 kept a 60 Hz frame: 1/2000 left after a second), the ice as drawn (ICE_EASE), a cell's
  * contacts let in (15 gatherings of up to 4 frames each), and new species' shapes baked 16 a frame. (The fades the page
  * runs, the bloom's, the sea's, the look's, a panel's glass, are values of the engine's: they are the change.)
+ * fix: then frames with the picture's clock held, over which the trails (0.88^45: 0.3% left) come to hold this one
+ * moment and no mean of the last ones, so that a frame drawn from now on is the very picture on the screen.
+ * beat: ms between the frames drawn at rest all the same, each that same picture: how long anything that spoiled it
+ * unseen can last (a frame a second is a sixtieth of the drawing).
  */
-export const STILL = { ms: 1500, frames: 75 };
+export const STILL = { ms: 1500, frames: 75, fix: 45, beat: 1000 };
 
 // (more values than this, or deeper, is not compared but taken for a change: a cycle, or a table that should not be
 // walked every frame. An array longer than BIG goes by its identity: its contents reach the GPU by a write, which wakes)
@@ -86,15 +93,18 @@ export function createDiff() {
   });
 }
 
-export function createStill({ on = REST_WHEN_STILL, ms = STILL.ms, frames = STILL.frames } = {}) {
+export function createStill({ on = REST_WHEN_STILL, ms = STILL.ms, frames = STILL.frames, fix = STILL.fix, beat = STILL.beat } = {}) {
   const compare = createCompare();
+  // (what cannot be looked at, as a buffer handed to a worker, is a change, never an error that stops the world)
+  const same = (roots) => { try { return compare.same(roots()); } catch { return false; } };
   let since = null; // when the picture last changed
-  let drawn = 0; // frames drawn since
+  let drawn = 0, stood = 0, drewAt = 0; // frames drawn since, those of them with the clock held, and when the last was
   let woken = true, drawing = false;
   let last = null, held = 0; // the picture's clock: the last frame's time, and how long it has been held
   const still = {
-    on, resting: false,
-    // why the last frame was drawn (for tools): what asked, 'changed', 'settling', or '' at rest
+    on, beat, resting: false,
+    // why the last frame was drawn (for tools): what asked, 'changed', 'settling', 'beat' (at rest, all the same), or ''
+    // when it was not
     why: '',
     /**
      * Whether this frame can be left undrawn. asks: what must be drawn whatever has changed, in a word ('' none); roots:
@@ -105,22 +115,28 @@ export function createStill({ on = REST_WHEN_STILL, ms = STILL.ms, frames = STIL
       const w = woken;
       woken = false;
       let why = still.on ? asks : 'off';
-      if (!why && (!compare.same(roots()) || w)) why = 'changed';
-      if (why) { since = now; drawn = 0; }
+      if (!why && (!same(roots) || w)) why = 'changed';
+      let stands = false; // the picture's clock
+      if (why) { since = now; drawn = stood = 0; }
       else if (must) why = 'must';
       else if (now - since < ms || drawn < frames) why = 'settling';
+      else {
+        stands = true;
+        if (stood < fix) { stood++; why = 'settling'; }
+        else if (now - drewAt >= still.beat) why = 'beat';
+      }
       still.why = why;
-      still.resting = !why;
-      if (still.resting && last != null) held += now - last;
+      still.resting = !why || why === 'beat';
+      if (stands) held += now - last;
       last = now;
-      if (why) drawn++;
-      return still.resting;
+      if (why) { drawn++; drewAt = now; }
+      return !why;
     },
     /** Something may have changed what the screen shows: the next frame is drawn, and those after it until it settles. */
     wake() { woken = true; still.resting = false; },
     /**
      * The picture's clock (s) at this frame: real time, held while the view rests, so that what moves on it (the haze,
-     * the grain) goes on from where it stood instead of jumping.
+     * the grain) stands through a beat's frame, and goes on from there instead of jumping.
      */
     time: (now) => (now - held) / 1000,
     /** The frame's own writes, between begin() and end(), are no change. */
@@ -128,6 +144,7 @@ export function createStill({ on = REST_WHEN_STILL, ms = STILL.ms, frames = STIL
     end() { drawing = false; },
     /** Every other write to the GPU wakes the view (an empty submit, Firefox's nudge, writes nothing). */
     watch(queue) {
+      still.queue = queue; // (held: a browser may drop a wrapper nobody holds, and what was set on it with it)
       for (const k of ['submit', 'writeBuffer', 'writeTexture', 'copyExternalImageToTexture']) {
         const f = queue[k];
         queue[k] = function () {

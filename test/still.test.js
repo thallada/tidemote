@@ -6,8 +6,8 @@ import { createStill, createCompare, createDiff } from '../src/still.js';
 
 const T = 1000 / 60;
 // a view of { opts, eng } looped at 60 fps: run(frames) → how many were drawn
-function view({ ms = 200, frames = 10, on = true, skip = { tick: 1 } } = {}) {
-  const v = { still: createStill({ ms, frames, on }), opts: { cam: { x: 1, y: 2 } }, eng: { tick: 0, settings: { bloom: 1 }, look: new Float32Array(4) }, now: 1000, asks: '', must: false, times: [] };
+function view({ ms = 200, frames = 10, on = true, fix = 0, beat = Infinity, skip = { tick: 1 } } = {}) {
+  const v = { still: createStill({ ms, frames, on, fix, beat }), opts: { cam: { x: 1, y: 2 } }, eng: { tick: 0, settings: { bloom: 1 }, look: new Float32Array(4) }, now: 1000, asks: '', must: false, times: [] };
   v.run = (n = 1) => {
     let drawn = 0;
     for (let i = 0; i < n; i++) {
@@ -54,6 +54,35 @@ test('what a frame moves on by itself is no change, and neither is the same valu
   v.run(100);
   v.eng.tick = 99; v.eng.settings = { bloom: 1 }; v.opts = { cam: { x: 1, y: 2 } };
   assert.equal(v.run(10), 0);
+});
+
+test('at rest a frame is drawn every beat, the picture\'s own, and it goes on resting', () => {
+  const v = view({ fix: 5, beat: 1000 });
+  const first = v.run(60);
+  assert.ok(first >= 17 && first <= 19, `drawn ${first} frames to settle and stand`);
+  const stood = v.times.at(-1);
+  assert.ok(v.times.slice(-5).every((t) => Math.abs(t - stood) < 1e-9), 'the last of them at one moment');
+  assert.ok(v.times.at(-7) < stood - 0.01, 'and those before as time went');
+  v.times.length = 0;
+  const beats = v.run(600);
+  assert.ok(beats >= 9 && beats <= 10, `${beats} beats in 10 s`);
+  assert.ok(v.times.every((t) => Math.abs(t - stood) < 1e-9), 'each the same moment');
+  assert.equal(v.still.resting, true);
+  v.still.wake(); v.times.length = 0;
+  assert.equal(v.run(10), 10);
+  assert.ok(Math.abs(v.times[0] - stood - T / 1000) < 1e-9, 'and time goes on from there');
+});
+
+test('what throws when it is looked at counts as a change, not as an error', () => {
+  const v = view(), ab = new ArrayBuffer(8);
+  v.eng.staging = ab;
+  v.run(100);
+  assert.equal(v.run(1), 0);
+  structuredClone(ab, { transfer: [ab] }); // (handed to a worker)
+  assert.equal(v.run(5), 5);
+  v.eng.staging = null;
+  v.run(100);
+  assert.equal(v.run(1), 0);
 });
 
 test('switched off, every frame is drawn', () => {
