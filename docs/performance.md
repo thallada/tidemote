@@ -1529,9 +1529,21 @@ an hour, 150 at once):
 | 1 | 27 → 10 | 112 → 18 | 276 → 34 |
 | 2 | 28 → 17 | 120 → 41 | 306 → 54 |
 
-The seams between bands are kept on purpose: leaving them out is quicker still (9 ms at a week) but a quarter brighter than
-the paths on Chrome's usual renderer. What the paths looked like depended on the renderer: Chrome's software one lost light
-to rounding in every thin band, its GPU ones speckle old worlds, and Graphite (Skia's newer one) shows hardly any seams.
+The picture is the paths' own to within what they themselves change by from one sample to the next, but for their speckle in
+old worlds. Seams between bands are kept where the browser's own paths leave them; Graphite (Skia's newer renderer) leaves
+none, and a picture with them was a quarter dimmer there, so `seams` in `src/charts.js` draws a few half-pixel bands once
+and looks. Chrome's software renderer loses light to rounding in every thin band, so a world 100 hours old is brighter now
+than its paths were there.
+
+At fast speeds samples come several a second, and each moves the whole chart along, so it is drawn for them at most once a
+second (`CHART_EVERY` in `src/main.js`); whatever the viewer does still draws it at once. JS ms of every 20 s on the chart,
+medians of 5 (the built page on a stand-in GPU, 128 simulated seconds a second, a 4-core server):
+
+| world's age | a path each, every sample | by the pixel | and once a second |
+| --- | --- | --- | --- |
+| 0.3 h | 1662 | 1692 (paths still) | 351 |
+| 5.5 h | 1919 | 1207 | 270 |
+| 24 h | 2744 | 1616 | 376 |
 
 ## Culling and per-particle work
 
