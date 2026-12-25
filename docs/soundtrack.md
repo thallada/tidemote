@@ -62,11 +62,20 @@ field weights them back to their real share.
 
 **Settings → Audio** also mixes it (`src/audio/mix.js`): the level of each layer (Music, Cells, Water, Tools),
 the room's Space (the reverb's size and share) and Tone (warm to bright), and whether it fades out or keeps
-playing while the page is hidden. The default mix renders exactly what no mix would.
+playing while the page is hidden. The default mix renders exactly what no mix would. A layer set to Off fades
+out as any change of level does and, once nothing of it is left (its gain under 1e-60, about 11 s), costs next to
+nothing: its notes are not begun (so they no longer crowd out the other layers' either) and its held voices (the sea,
+the drone, the swarm) rest, only their glides going on, so turned up again it returns where the water is by then,
+with the notes that begin from there.
 
 The audio thread watches its own load. Where the device can't keep up (a phone, or any machine once
 it heats up and slows down) fewer notes may sound at once and the oldest fade out over a few
 milliseconds, so the soundtrack thins instead of crackling. **Settings → Performance** shows the load.
+
+Chromium's audio thread does not flush denormal numbers (doubles under 2^-1022) to 0, and arithmetic on them is many
+times slower: a decay left to run on after it is silent costs more than the note did. The filters clear their own
+state (`zap`), a struck note's blow (`Strike`) ends once it is under the smallest float, and so does a layer's gain. A
+new unit with an exponential decay needs the same.
 
 `tools/motif-gallery.mjs --out gallery --legacy` renders a page of songs side by side (founders of
 every archetype, lineages of mutants drawn over their parents, sweeps of one trait at a time, each

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MIX, LAYERS, defaultMix, fullMix, mixMessage } from '../src/audio/mix.js';
-import { Engine, Master, FDN, Buses } from '../src/audio/voices.js';
+import { Engine, Master, FDN, Buses, Tine } from '../src/audio/voices.js';
 import { Conductor } from '../src/audio/conductor.js';
-import { BS, RGen } from '../src/audio/ugens.js';
+import { BS, RGen, Decay2 } from '../src/audio/ugens.js';
 
 const SR = 48000;
 // (the master's scratch buffers, as the engine's)
@@ -47,6 +47,43 @@ test('every layer off is silence, and Quiet is about 6 dB down', () => {
   assert.ok(Math.abs(normal - quiet - 6) < 1.5, `${normal} vs ${quiet}`);
 });
 
+// (a gain below the smallest float: heard as nothing, but its voices are still synthesized, as Off's once were)
+const FAINT = 1e-50;
+test('a layer that is off rests: its notes are not begun, its held voices wait, and the others sound the same', () => {
+  const run = (gain) => {
+    const eng = new Engine(SR, { seed: 5 }), c = new Conductor(eng, { seed: 5 }), l = new Float32Array(BS), r = new Float32Array(BS), out = [];
+    eng.groups.water = eng.groupTo.water = eng.groups.music = eng.groupTo.music = gain;
+    for (let b = 0; b < 750 * 4; b++) { if (b % 375 === 50) c.message({ type: 'hand', ev: b % 2 ? 'ring' : 'dip', pan: 0 }); c.render(l, r); out.push(...l); }
+    return { out, eng, c };
+  };
+  const off = run(0), faint = run(FAINT);
+  assert.ok(off.out.some((x) => Math.abs(x) > 0.01) && off.out.every((x, i) => x === faint.out[i]));
+  assert.ok(off.eng.voices.every((v) => v.persistent || v.p.grp === 'tools') && faint.eng.voices.some((v) => !v.persistent && v.p.grp === 'music'));
+  assert.ok(off.eng.nodes.has(off.c.sea) && off.eng.nodes.has(off.c.drone));
+  // the held voices' glides go on, so turned up they are where the water is by now
+  const at = (x) => { const sea = x.eng.nodes.get(x.c.sea), dr = x.eng.nodes.get(x.c.drone); return [sea.tl, sea.ll, sea.fl, dr.ll, dr.fl].map((g) => g.y1); };
+  assert.deepEqual(at(off), at(faint));
+});
+
+test('turned off, a layer fades to exactly nothing; turned on again, it comes back at its level without a click', () => {
+  const run = (rest) => {
+    const eng = new Engine(SR, { seed: 5 }), c = new Conductor(eng, { seed: 5 }), l = new Float32Array(BS), r = new Float32Array(BS), out = [];
+    c.message(mixMessage({ music: 0, cells: 0, tools: 0 })); Object.assign(eng.groups, eng.groupTo);
+    const water = (level) => c.message(mixMessage({ music: 0, cells: 0, tools: 0, water: level }));
+    for (let b = 0; b < 750 * 20; b++) {
+      if (b === 750 * 4) { if (rest) water(0); else eng.groupTo.water = FAINT; }
+      if (b === 750 * 16) { if (rest) assert.equal(eng.groups.water, 0); water(2); }
+      c.render(l, r); out.push(...l);
+    }
+    return out;
+  };
+  const a = run(true), b = run(false), sec = (x, t0, t1) => x.slice(t0 * SR, t1 * SR);
+  assert.ok(sec(a, 0, 16).every((x, i) => x === b[i]), 'fading out and off: the same samples as if it were synthesized');
+  assert.ok(Math.abs(db(sec(a, 17, 20)) - db(sec(b, 17, 20))) < 4, 'back at its level'); // (its swells elsewhere in their course)
+  const jump = (x) => { let m = 0; for (let i = 2; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - 2 * x[i - 1] + x[i - 2])); return m; };
+  assert.ok(jump(sec(a, 15.9, 16.5)) <= 1.5 * jump(sec(b, 15.9, 16.5)), 'its samples as smooth as if it had been synthesized all along');
+});
+
 test('a close space dies away sooner than a vast one', () => {
   const tail = (space) => {
     const x = render({ music: 0, cells: 0, water: 0, space }, 4, (c, b) => { if (b === 750) c.message({ type: 'hand', ev: 'ring', pan: 0 }); });
@@ -72,4 +109,17 @@ test('Warm takes the highs well down and Bright lifts them', () => {
   };
   const warm = highs(0), normal = highs(1), bright = highs(2);
   assert.ok(warm < normal - 15 && bright > normal + 4, `${warm} ${normal} ${bright}`);
+});
+
+test("a struck note's blow ends once nothing of it is left, sample for sample what its decay would give", () => {
+  // (left to decay it would stay in the denormal doubles, many times slower on a browser's audio thread, until the note ends)
+  const { st } = new Tine(new Engine(SR), {}), d = new Decay2(SR), imp = new Float32Array(BS), a = new Float32Array(BS), b = new Float32Array(BS);
+  let ended = -1;
+  for (let k = 0; k < 750; k++) {
+    imp[0] = k ? 0 : 1; st.ar(a); d.ar(imp, st.a, st.dd, b);
+    assert.deepEqual(a, b);
+    if (st.over && ended < 0) ended = k;
+  }
+  assert.ok(ended > 10 && ended < 150, `ended after ${ended} blocks`);
+  assert.ok(d.ya > 0 && d.ya < 2 ** -1022, 'the decay itself is in the denormals by now');
 });

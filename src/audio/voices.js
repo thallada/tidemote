@@ -107,6 +107,8 @@ class Voice {
   }
   out(B, S, L, R, rev, dly) { outAll(B, L, R, rev, dly, this.send, this.sp, this.curItd(), S); }
   tick(B, S) { this.render(B, S); this.age++; }
+  // a held voice whose layer is Off, each block: only its glides go on, so it comes back as the water is by then
+  rest() {}
 }
 
 // ── \cplx: Buchla complex oscillator → sine wavefolder → lowpass gate ───────
@@ -296,10 +298,20 @@ export class Breath extends Voice {
   }
 }
 
+// Below this, what is left of a decay is under half the smallest float (2^-150): in a Float32Array it is exactly 0.
+// Let run on, it reaches the denormal doubles, whose arithmetic is many times slower, and stays there: a browser's
+// audio thread does not flush them to 0.
+const GONE = 1e-60;
+
 // Decay2.ar(Impulse.ar(0), a, d)
 class Strike {
-  constructor(sr, a, d) { this.d = new Decay2(sr); this.a = a; this.dd = d; this.first = true; this.imp = new Float32Array(BS); }
-  ar(out) { this.imp.fill(0); if (this.first) { this.imp[0] = 1; this.first = false; } this.d.ar(this.imp, this.a, this.dd, out); }
+  constructor(sr, a, d) { this.d = new Decay2(sr); this.a = a; this.dd = d; this.first = true; this.over = false; this.imp = new Float32Array(BS); }
+  ar(out) {
+    if (this.over) { out.fill(0); return; }
+    this.imp.fill(0); if (this.first) { this.imp[0] = 1; this.first = false; }
+    this.d.ar(this.imp, this.a, this.dd, out);
+    this.over = this.d.ya < GONE && this.d.yb < GONE;
+  }
 }
 
 // ── \tine: kalimba ───────────────────────────────────────────────────────────
@@ -549,8 +561,10 @@ export class Air extends Voice {
     this.aA = [new KtoA(this.p.amp), new KtoA(this.p.amp)];
     this.pans = [new Pan2(this.p.pan - 0.3), new Pan2(this.p.pan + 0.3)];
   }
-  render(B, S) {
+  rest() { this.render(null, null, true); }
+  render(B, S, resting = false) {
     const P = this.p, a = this.al.kr(P.amp, 0.25), f = this.fl.kr(P.freq, 0.4), g = P.gust;
+    if (resting) return;
     const n = S.get(), t = S.get(), k = S.get(), L = S.zero(), R = S.zero();
     for (let i = 0; i < 2; i++) {
       const fi = clip(f * (1 + g * 0.45 * this.wf[i].kr(P.rate)) * (i ? 1.19 : 0.84), 40, 12000);
@@ -587,10 +601,12 @@ export class Sea extends Voice {
     this.resA = [0, 1, 2, 3, 4].map(() => new KtoA(0)); this.wavA = [new KtoA(0), new KtoA(0)];
     this.first = true; this.fs = [0, 0, 0, 0, 0];
   }
-  render(B, S) {
+  rest() { this.render(null, null, true); }
+  render(B, S, resting = false) {
     const P = this.p;
     const tl = this.tl.kr(P.tide, 6), ll = this.ll.kr(P.light, 6);
     const fs = this.fs, fd = this.fl.kr(P.fade, P.fadeTime);
+    if (resting) return;
     fs[0] = midicps(P.f1); fs[1] = midicps(P.f2); fs[2] = midicps(P.f3); fs[3] = midicps(P.f4); fs[4] = midicps(P.f5);
     const L = S.zero(), R = S.zero(), t = S.get(), n = S.get(), k = S.get();
     const resGain = 9 * P.sing * (0.5 + ll);
@@ -635,11 +651,13 @@ export class Drone extends Voice {
     this.m = new SinOsc(this.sr); this.a = new SinOsc(this.sr); this.b = new SinOsc(this.sr); this.h = new SinOsc(this.sr);
     this.lp = new LPF(this.sr); this.ampA = new KtoA(0); this.idxA = new KtoA(0); this.first = true;
   }
-  render(B, S) {
+  rest() { this.render(null, null, true); }
+  render(B, S, resting = false) {
     const P = this.p;
-    const f = f32(midicps(P.note)), ll = this.ll.kr(P.light, 8);
+    const f = f32(midicps(P.note)), ll = this.ll.kr(P.light, 8), fd = this.fl.kr(P.fade, P.fadeTime);
+    if (resting) return;
     const idx = (0.3 + 0.8 * ll) * (this.n1.kr(0.07) * 0.35 + 0.65);
-    const ag = P.amp * 0.52 * (this.n2.kr(0.05) * 0.15 + 0.85) * this.fl.kr(P.fade, P.fadeTime);
+    const ag = P.amp * 0.52 * (this.n2.kr(0.05) * 0.15 + 0.85) * fd;
     if (this.first) { this.idxA.prev = idx; this.ampA.prev = ag; this.first = false; }
     const m = S.get(), a = S.get(), b = S.get(), h = S.get(), k = S.get(), t = S.get();
     this.m.kk(f32(f * 2), m);
@@ -1116,7 +1134,8 @@ export class Undercurrent extends Voice {
     this.cO1 = new SinOsc(this.sr); this.cO2 = new SinOsc(this.sr); this.cO3 = new SinOsc(this.sr);
     this.cPulse = new SinOscK(this.kr, 0);
   }
-  render(B, S) {
+  rest() { this.render(null, null, true); }
+  render(B, S, resting = false) {
     const P = this.p, amp = (P.amp ?? 1) * this.fadeLag.kr(P.fade, P.fadeTime);
     const gH = this.lags.husks.kr(P.husks, 3.2);
     const gE = this.lags.empty.kr(P.empty, 3.5);
@@ -1127,7 +1146,7 @@ export class Undercurrent extends Voice {
     const gSh = this.lags.shade.kr(P.shade, 3.2);
     const gC = this.lags.colony.kr(P.colony, 3.2);
     const active = gH + gE + gS + gR + gV + gI + gSh + gC;
-    if (active * amp < 1e-4) return;
+    if (resting || active * amp < 1e-4) return;
 
     const fRoot = midicps(P.note);
     const fFifth = fRoot * 1.498307; // 7 semitones
@@ -1399,7 +1418,8 @@ export class Engine {
     // breaking up; persistent nodes (sea, drone, swarm) are never shed.
     this.maxVoices = Infinity; this.fading = 0; this.shedN = 0;
     // The viewer's mix of the soundtrack's layers (Settings → Audio): a voice's p.grp names its layer (the
-    // conductor tags what it schedules), and its output is scaled by the layer's gain, eased toward groupTo.
+    // conductor tags what it schedules), and its output is scaled by the layer's gain, eased toward groupTo. At 0
+    // (Off, once it has faded out) its notes end and its held voices rest until it is turned up again.
     this.groupTo = Object.fromEntries(LAYERS.map((k) => [k, 1])); this.groups = { ...this.groupTo };
   }
   // Voices are kept in the order they started, so the oldest come first. A whole song's notes (solo)
@@ -1419,6 +1439,9 @@ export class Engine {
   // start a synth; id (optional) names a persistent node that can be set later
   spawn(def, params, id) {
     const C = DEFS[def]; if (!C) return null;
+    // (a note of a layer that is Off is never begun; its seed is drawn, so the other layers' noise is the same)
+    const grp = params && params.grp;
+    if (id == null && grp && this.groups[grp] === 0 && this.groupTo[grp] === 0) { this.nextSeed(); return null; }
     const v = new C(this, params || {});
     this.voices.push(v);
     if (id != null) { this.nodes.set(id, v); v.persistent = true; } else if (this.voices.length - this.fading > this.maxVoices) this.shed();
@@ -1436,7 +1459,7 @@ export class Engine {
     const B = this.B, S = this.S;
     B.clear();
     const G = this.groups, ease = 1 - Math.exp(-1 / (this.kr * 0.08));
-    for (const k in G) G[k] += (this.groupTo[k] - G[k]) * ease;
+    for (const k in G) { G[k] += (this.groupTo[k] - G[k]) * ease; if (G[k] < GONE) G[k] = 0; }
     const vs = this.voices;
     let w = 0;
     for (let i = 0; i < vs.length; i++) {
@@ -1445,6 +1468,7 @@ export class Engine {
       S.reset();
       const g = v.p.grp ? G[v.p.grp] : 1;
       if (g === 1) v.tick(B, S);
+      else if (g === 0) { if (v.persistent) v.rest(); else v.done = true; } // its layer is Off
       else { const send = v.send; v.send = send * g; v.tick(B, S); v.send = send; }
       if (!v.done) vs[w++] = v; else if (v.shed) this.fading--;
     }
