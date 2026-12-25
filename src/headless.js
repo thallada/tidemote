@@ -34,7 +34,9 @@ export async function runHeadless(device, config, { print, width = 640, height =
     const { bodyCensus, morphMix } = await import('./bodies.js');
     let spatialPrev = null, spatialT = 0, latestSpatial = null;
     const { ENERGY_SLOTS, THERMAL_LEDGER, HEAT_BINS, HEAT_BIN } = await import('./shaders.js');
-    const eng = await E.createEngine(device, 'rgba8unorm', { K: config.k, hasTimestamps: device.features.has('timestamp-query') });
+    const step = config.step || 1;
+    // (only a snapshot may draw, sim.mjs --png: every other run compiles its steps' kernels alone)
+    const eng = await E.createEngine(device, 'rgba8unorm', { K: config.k, hasTimestamps: device.features.has('timestamp-query'), drawing: !!snapshot, ticks: Math.round(step) });
     if (!(await eng.allocate(config.n))) throw new Error(`could not allocate ${config.n} particles`);
     const W = width, H = height;
     eng.resize(W, H);
@@ -176,7 +178,7 @@ export async function runHeadless(device, config, { print, width = 640, height =
       prevG = Array.from(c.globals); prevD = Array.from(c.demography); prevE = Array.from(c.energy); prevT = lastSample = c.simTime;
     }
     // config.step: each step covers step/60 s (coarse steps), so fewer steps fill the minutes
-    const step = config.step || 1, dt = step / 60, perMinute = Math.round(3600 / step);
+    const dt = step / 60, perMinute = Math.round(3600 / step);
     const frames = Math.max(1, Math.round(config.minutes * perMinute)), t0 = Date.now();
     // config.profile: every simulated minute, time 30 steps pass by pass (in place of 30 frames)
     const profile = [];
@@ -256,7 +258,7 @@ export async function runForks(device, config, { print } = {}) {
     const { readGenome, dietGuild } = await import('./genome.js');
     const { communitySample, DIETS } = await import('./ecostats.js');
     const { ENERGY_SLOTS, P_BYTES, DIAG_SLOTS, DIAG_STRIDE, THERMAL_LEDGER, HEAT_BINS, HEAT_BIN } = await import('./shaders.js');
-    const eng = await E.createEngine(device, 'rgba8unorm', { K: config.k, hasTimestamps: false });
+    const eng = await E.createEngine(device, 'rgba8unorm', { K: config.k, hasTimestamps: false, drawing: false });
     if (!(await eng.allocate(config.n))) throw new Error(`could not allocate ${config.n} particles`);
     eng.resize(64, 36);
     eng.seed(config.n, { aspect: 16 / 9, rng });
@@ -300,7 +302,7 @@ export async function runForks(device, config, { print } = {}) {
     for (const v of config.variants) {
       const key = JSON.stringify(v.k || {});
       if (engines.has(key)) continue;
-      const e2 = await E.createEngine(device, 'rgba8unorm', { K: { ...config.k, ...(v.k || {}) }, hasTimestamps: false });
+      const e2 = await E.createEngine(device, 'rgba8unorm', { K: { ...config.k, ...(v.k || {}) }, hasTimestamps: false, drawing: false });
       if (!(await e2.allocate(config.n))) throw new Error('could not allocate a variant engine');
       e2.resize(64, 36);
       e2.count = eng.count; e2.grid = eng.grid.slice();
