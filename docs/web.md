@@ -23,9 +23,9 @@ The public copy lives at [tidemote.com](https://tidemote.com): Cloudflare Worker
 The page (about 990 KB compressed) reaches browsers with no `ETag`, so `must-revalidate` never gets a 304 for it: a
 browser downloads it whole on every visit, while the icons, `sw.js` and the text files beside it do get their 304s
 (measured 2026-12-25 with curl and Chromium). The edge still answers 304 to a request carrying the asset's own hash,
-so something at the zone removes the header. The cause is unverified: Cloudflare drops the `ETag` of a page that one
-of its features may rewrite, and Email Obfuscation, on by default, is a suspect (the dashboard has not been looked
-at). Do not add `no-transform` to `Cache-Control` for it: that turns compression off as well (3.5 MB a visit).
+so something at Cloudflare removes the header. The cause is unverified: Cloudflare drops the `ETag` of a page that one
+of its features may rewrite (Email Obfuscation, on by default, is one), but the `workers.dev` preview's page has no
+`ETag` either, so a setting of tidemote.com's zone may not be all of it (the dashboard has not been looked at). Do not add `no-transform` to `Cache-Control` for it: that turns compression off as well (3.5 MB a visit).
 
 ### The page's version
 
@@ -42,7 +42,7 @@ page as `<meta name="tidemote-version">` and writes it alone, 16 characters, to 
 
 A copy's version is read from its own meta tag, never from `version.txt`: when a deploy lands between the two
 requests, the page kept is known for what it is and the next visit asks again. The tag rather than a hash of the bytes
-received, since the zone may rewrite the page on its way.
+received, since Cloudflare may rewrite the page on its way.
 
 Time until the page's script starts, and the page's bytes, for a visitor with the worker (tidemote.com's headers and
 compression through one shaped link, medians of 5):
