@@ -1451,6 +1451,8 @@ The weakest GPU at hand (Android 12, Chrome, 393×786 CSS pixels at 2.75). Chrom
     already there and nothing is seen to tick. And any press, key, scroll or choice draws, whatever it does, as do the window's own events
     (shown, resized, focused or left). What throws while it is compared counts as a change. `tools/still-check.mjs`
     empties the canvas behind the page's back and sees it whole again.
+    It costs nothing that shows: 25.5 W paused with it and without (237k particles, 1080p, RTX 2080 Super), 44.7 drawn every
+    frame.
   - *What wakes it is not a list.* A frame's picture comes from what the frame writes, that is its options and the engine's
     own state, and from what else is written to the GPU. So the options and **every field of the engine** are compared
     with the last turn's by value (`createCompare`, some 1,500 to 2,400 values, 0.2 ms), and every write or submit made outside
