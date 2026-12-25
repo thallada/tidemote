@@ -57,6 +57,40 @@ export function communitySample(species, adhMin) {
   };
 }
 
+const PW = 10; // a particle's words
+/**
+ * The particles take(kind, info) wants, sorted by grid cell (flat arrays: a few times faster to look through than a list
+ * a cell). list: their indices, in order; slot: each of those's place in the sorted order; at, x, y: the particle at each
+ * place and where it is; start: each grid cell's first place, cell (cx, cy) at cy * gw + cx + base, then one past the
+ * last. The GPU wraps positions in f32, so one can lie on the world's far edge or a hair before its near one: a cell and
+ * a row to spare each way, which the neighbors' search (its cells taken modulo the grid) never looks in.
+ */
+function byCell({ u32: u, f32: f }, count, [gw, gh], take) {
+  const all = new Uint32Array(count), base = gw + 1;
+  let n = 0;
+  for (let i = 0; i < count; i++) if (take(u[i * PW + 4], u[i * PW + 9])) all[n++] = i;
+  const list = all.subarray(0, n), cell = new Uint32Array(n), start = new Uint32Array(gw * (gh + 2) + 3);
+  for (let m = 0; m < n; m++) {
+    cell[m] = Math.floor(f[list[m] * PW + 1]) * gw + Math.floor(f[list[m] * PW]) + base;
+    start[cell[m] + 1]++;
+  }
+  for (let c = 1; c < start.length; c++) start[c] += start[c - 1];
+  const next = start.slice(), slot = new Uint32Array(n), at = new Uint32Array(n), x = new Float64Array(n), y = new Float64Array(n);
+  for (let m = 0; m < n; m++) {
+    const i = list[m], s = (slot[m] = next[cell[m]]++);
+    at[s] = i; x[s] = f[i * PW]; y[s] = f[i * PW + 1];
+  }
+  return { n, list, slot, at, x, y, start, base };
+}
+
+// A difference d of two places on a torus w around, the short way: d - w * Math.round(d / w) without the division, the
+// same double for any two places byCell takes (|d| < 1.5 w, and d / w never rounds onto a half from beside one)
+const across = (d, w) => (d >= w / 2 ? d - w : d < -w / 2 ? d + w : d);
+
+// Whether Math.hypot(ex, ey) < l, r2 being ex * ex + ey * ey: the squares tell unless they are within rounding of each
+// other (1e-12 of l's is thousands of times what either side can be off by), and there the hypot, which is slow, decides.
+const within = (r2, l, ex, ey) => r2 < l * l * (1 - 1e-12) || (r2 <= l * l * (1 + 1e-12) && Math.hypot(ex, ey) < l);
+
 /**
  * How tightly living cells sit, by their drawn size (0.085 world units per unit of size): the share deep
  * inside at least five others (closer than half their radii summed), deep overlaps per cell, the share
@@ -64,35 +98,34 @@ export function communitySample(species, adhMin) {
  * parts: { u32, f32 } of P_BYTES-sized particles; sizeOf(kind) a species' drawn size (role aside).
  */
 export function packing(parts, count, grid, sizeOf, firstLife = 5) {
-  const [gw, gh] = grid, { u32: u, f32: f } = parts, W = 10;
-  const cells = new Map(), living = [];
-  for (let i = 0; i < count; i++) {
-    if (u[i * W + 4] < firstLife) continue;
-    living.push(i);
-    const c = Math.floor(f[i * W + 1]) * gw + Math.floor(f[i * W]);
-    (cells.get(c) || cells.set(c, []).get(c)).push(i);
+  const [gw, gh] = grid, u = parts.u32;
+  const { n: living, at, x: X, y: Y, start, base } = byCell(parts, count, grid, (kind) => kind >= firstLife);
+  // each one's drawn radius (worked out once a species and role)
+  const drawn = [], R = new Float64Array(living);
+  for (let s = 0; s < living; s++) {
+    const kind = u[at[s] * PW + 4], role = (u[at[s] * PW + 9] >>> 4) & 3;
+    R[s] = (drawn[kind * 4 + role] ??= 0.085 * sizeOf(kind) * (1 - 0.12 * role));
   }
-  const drawn = (i) => 0.085 * sizeOf(u[i * W + 4]) * (1 - 0.12 * ((u[i * W + 9] >>> 4) & 3));
-  let packed = 0, deep = 0, touching = 0;
-  for (const i of living) {
-    const x = f[i * W], y = f[i * W + 1], cx = Math.floor(x), cy = Math.floor(y), ri = drawn(i);
+  let packed = 0, deep = 0, touching = 0, maxPile = 0;
+  for (let s = 0; s < living; s++) {
+    const x = X[s], y = Y[s], cx = Math.floor(x), cy = Math.floor(y), ri = R[s];
     let d = 0, t = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      for (const j of cells.get(((cy + dy + gh) % gh) * gw + ((cx + dx + gw) % gw)) || []) {
-        if (j === i) continue;
-        let ex = f[j * W] - x, ey = f[j * W + 1] - y;
-        ex -= gw * Math.round(ex / gw); ey -= gh * Math.round(ey / gh);
-        const r = Math.hypot(ex, ey), sum = ri + drawn(j);
-        if (r < 0.5 * sum) d++;
-        if (r < 1.2 * sum) t++;
+      const c = ((cy + dy + gh) % gh) * gw + ((cx + dx + gw) % gw) + base;
+      for (let j = start[c], end = start[c + 1]; j < end; j++) {
+        if (j === s) continue;
+        const ex = across(X[j] - x, gw), ey = across(Y[j] - y, gh);
+        const r2 = ex * ex + ey * ey, sum = ri + R[j];
+        if (within(r2, 0.5 * sum, ex, ey)) d++;
+        if (within(r2, 1.2 * sum, ex, ey)) t++;
       }
     }
     if (d >= 5) packed++;
     if (t >= 2) touching++;
     deep += d;
   }
-  const n = living.length || 1;
-  let maxPile = 0; for (const l of cells.values()) maxPile = Math.max(maxPile, l.length);
+  for (let c = 1; c < start.length; c++) maxPile = Math.max(maxPile, start[c] - start[c - 1]);
+  const n = living || 1;
   return { packed: packed / n, deep: deep / n, touching: touching / n, maxPile };
 }
 
@@ -104,31 +137,35 @@ export function packing(parts, count, grid, sizeOf, firstLife = 5) {
  * over the whole world). Returns { stat, pos } (pos to pass back next time).
  */
 export function spatial(parts, count, grid, guildOf, firstLife = 5, prev = null, dtMin = 1, lightOf = null) {
-  const [gw, gh] = grid, { u32: u, f32: f } = parts, W = 10;
-  const cells = new Map(), awake = [], pos = new Map(), nOf = new Map();
-  for (let i = 0; i < count; i++) {
-    const k = u[i * W + 4];
-    if (k < firstLife || (u[i * W + 9] & 15) === 14) continue;
-    awake.push(i);
+  const [gw, gh] = grid, { u32: u, f32: f } = parts, W = PW;
+  const { n, list: awake, slot, at, x: X, y: Y, start, base } = byCell(parts, count, grid, (kind, info) => kind >= firstLife && (info & 15) !== 14);
+  // the species at each place of the grid's order, and its guild (as a number: guilds[]'s)
+  const pos = new Map(), nOf = new Map(), guilds = ['producer'], guildNo = new Map(), kindOf = new Uint32Array(n), G = new Uint32Array(n);
+  for (let s = 0; s < n; s++) {
+    const k = (kindOf[s] = u[at[s] * W + 4]);
     nOf.set(k, (nOf.get(k) || 0) + 1);
-    const c = Math.floor(f[i * W + 1]) * gw + Math.floor(f[i * W]);
-    (cells.get(c) || cells.set(c, []).get(c)).push(i);
+    if (!guildNo.has(k)) {
+      const g = guildOf(k);
+      if (!guilds.includes(g)) guilds.push(g);
+      guildNo.set(k, guilds.indexOf(g));
+    }
+    G[s] = guildNo.get(k);
   }
   const acc = {};
-  for (const i of awake) {
-    const k = u[i * W + 4], g = guildOf(k), x = f[i * W], y = f[i * W + 1], id = u[i * W + 7];
-    const a = (acc[g] ??= { n: 0, nb: 0, kin: 0, plant: 0, guild: 0, rand: 0, lit: 0, moves: [] });
+  for (let m = 0; m < n; m++) {
+    const s = slot[m], k = kindOf[s], gn = G[s], x = X[s], y = Y[s], id = u[awake[m] * W + 7];
+    const a = (acc[guilds[gn]] ??= { n: 0, nb: 0, kin: 0, plant: 0, guild: 0, rand: 0, lit: 0, moves: [] });
     if (lightOf) a.lit += lightOf(x, y);
     pos.set(id, [x, y, k]);
+    const cx = Math.floor(x), cy = Math.floor(y);
     let nb = 0, kin = 0, plant = 0, guild = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      for (const j of cells.get(((Math.floor(y) + dy + gh) % gh) * gw + ((Math.floor(x) + dx + gw) % gw)) || []) {
-        if (j === i) continue;
-        let ex = f[j * W] - x, ey = f[j * W + 1] - y;
-        ex -= gw * Math.round(ex / gw); ey -= gh * Math.round(ey / gh);
+      const c = ((cy + dy + gh) % gh) * gw + ((cx + dx + gw) % gw) + base;
+      for (let j = start[c], end = start[c + 1]; j < end; j++) {
+        if (j === s) continue;
+        const ex = across(X[j] - x, gw), ey = across(Y[j] - y, gh);
         if (ex * ex + ey * ey > 1) continue;
-        const kj = u[j * W + 4];
-        nb++; if (kj === k) kin++; const gj = guildOf(kj); if (gj === 'producer') plant++; if (gj === g) guild++;
+        nb++; if (kindOf[j] === k) kin++; if (G[j] === 0) plant++; if (G[j] === gn) guild++;
       }
     }
     a.n++;
