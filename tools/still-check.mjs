@@ -177,7 +177,7 @@ async function lost() {
 async function pictures(dir) {
   fs.mkdirSync(dir, { recursive: true });
   await page.mouse.move(2, 2); await page.evaluate(() => { document.body.classList.add('cursor-off'); });
-  await page.addStyleTag({ content: '.mv-live { visibility: hidden }' }); // (the replay's light, the page's own, blinks as frames are drawn)
+  await page.addStyleTag({ content: '.mv-live { visibility: hidden } * { animation: none !important }' }); // (the page's own: the replay's light blinks as frames are drawn, the heat gauge pulses in a hot or cold spell)
   const shot = async (name) => { const b = await page.screenshot({ path: path.join(dir, `${name}.png`) }); return PNG.sync.read(b); };
   const diff = (a, b) => { let c = 0, m = 0; for (let i = 0; i < a.data.length; i++) { const d = Math.abs(a.data[i] - b.data[i]); if (d) c++; if (d > m) m = d; } return { differ: c, most: m }; };
   // (a change of the page's own between two pictures, as a pipeline landing late, is drawn with new grain: said, and
@@ -191,7 +191,8 @@ async function pictures(dir) {
     if (then.drawn === at.drawn) break;
     console.log(`     drawn again between the pictures, ${then.drawn - at.drawn} frames so far (${then.why}): ${JSON.stringify(r)}; taken again`); at = null;
   }
-  check('pictures: at rest, the same 10 s later', !!at && !r.differ, JSON.stringify(r));
+  check('pictures: at rest, the same 10 s later to within 1 of 255', !!at && r.most <= 1, // (redrawn every beat, and a GPU rounds a few values differently)
+     JSON.stringify(r));
   const trails = await page.evaluate(() => { const s = __tidemote.eng.settings, was = s.trails; s.trails = 0; __tidemote.still.wake(); return was; });
   await rest(); await page.waitForTimeout(500); a = await shot('at-rest-short');
   const drew = await page.evaluate(async () => {
