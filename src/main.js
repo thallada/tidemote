@@ -14,6 +14,7 @@ import { setText as setLive, setHTML } from './live.js';
 import { createTips } from './tip.js';
 import { drawLiving, chartPointer } from './charts.js';
 import { genusName, speciesEpithet, roman } from './names.js';
+import { GENUS_SPLIT, gdist, nearestGenus, nameTaken, addSpecies, dropSpecies, nameSpecies, addGenus, dropGenus } from './registry.js';
 import { record, seal } from './lineage/model.js';
 import { createWorldStore, encodeWorld, decodeWorld, SAVE_VERSION, openable, WHY_NOT } from './worlds.js';
 import { facets, describe, DIET_COL, MOB_COL, FACET_NAME } from './facets.js';
@@ -1482,6 +1483,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   async function worldFile(name, { last = false } = {}) {
     // the page's record and the GPU's copy are taken together, before anything awaits
     const { lastCensus, genera, ...keepLife } = life;
+    // (an older version takes a song not yet asked after for no signal)
+    for (const sp of life.reg.values()) singsSignal(sp);
     // a genus none of whose species is still in the registry no longer needs its founder's genome
     // (register() compares a newcomer only with its parent's genus); most genera of an old world
     const listed = new Set([...life.reg.values()].map((s) => s.genus));
@@ -1700,36 +1703,17 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
 
   // ------------------------------------------------------------ census → registry, events, history
-  // How far a genome has drifted from its genus's founder: signatures, diet, light, swimming and adhesion. Not
-  // hue: colour drifts on its own and is only a look (counted, it alone tipped a fifth of the splits). Past
-  // GENUS_SPLIT a child founds a genus of its own; 0.5 with hue split a third of children off, 0.7 without about
-  // a seventh, so most of a line keeps its genus (tools/names/dump.mjs).
-  const GENUS_SPLIT = 0.7;
-  function gdist(a, b) {
-    let s = 0;
-    for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) s += (a.roles[r].surf[i] - b.roles[r].surf[i]) ** 2 + (a.roles[r].rec[i] - b.roles[r].rec[i]) ** 2;
-    let d = Math.sqrt(s / 48);
-    d += 0.5 * (Math.abs(a.dGlint - b.dGlint) + Math.abs(a.dHusk - b.dHusk) + Math.abs(a.dFlesh - b.dFlesh));
-    return d + 0.4 * Math.abs(a.photo - b.photo) + 0.15 * Math.abs(a.swim - b.swim) + 0.3 * Math.abs((a.adhesion || 0) - (b.adhesion || 0));
-  }
-  // the genus whose founder is nearest g, if within GENUS_SPLIT (a saved world keeps only living genera's founders)
-  function nearestGenus(g) {
-    let best = null, bd = GENUS_SPLIT;
-    for (const gen of life.genera.values()) {
-      if (!gen.founder) continue;
-      const d = gdist(g, gen.founder);
-      if (d < bd) { bd = d; best = gen.name; }
-    }
-    return best;
-  }
   function newGenus(g, from) {
     let name = genusName(g.serial, life.genera);
     // its tries all taken (likely only after weeks of a world): a numbered name, never another genus's record
     for (let n = 2; life.genera.has(name); n++) name = `${name.replace(/ [IVXLCDM]+$/, '')} ${roman(n)}`;
-    life.genera.set(name, { name, founder: g, from, born: g.born, announced: false });
+    addGenus(life.genera, { name, founder: g, from, born: g.born, announced: false });
     return name;
   }
-  const taken = (name) => { for (const sp of life.reg.values()) if (sp.name === name) return true; return false; };
+  // Whether a species' song is the five tones, worked out when first asked: most newcomers are gone before they would
+  // be heard, and composing every one's song only for this was a good part of a fast census.
+  // (null: not yet asked; a save from before the signal has none, and stays silent)
+  const singsSignal = (sp) => (sp.signal === null ? (sp.signal = signalAt(voiceOf(sp.genome).motif) >= 0) : sp.signal);
   function register(g) {
     let genus;
     const parent = life.reg.get(g.parent);
@@ -1743,18 +1727,18 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       // its parent died before a census saw it: it and its siblings join the genus nearest them (most are
       // within reach of one), else found one of their own
       const key = g.parent;
-      if (!life.orphan.has(key)) life.orphan.set(key, nearestGenus(g) || newGenus(g, null));
+      if (!life.orphan.has(key)) life.orphan.set(key, nearestGenus(life.genera, g) || newGenus(g, null));
       genus = life.orphan.get(key);
     }
     // a full name already on record (rare: the epithets number over a million) is numbered, as genera are
     let name = `${genus} ${speciesEpithet(g.serial)}`;
-    for (let n = 2, base = name; taken(name); n++) name = `${base} ${roman(n)}`;
+    for (let n = 2, base = name; nameTaken(life.reg, name); n++) name = `${base} ${roman(n)}`;
     const sp = {
       serial: g.serial, slot: g.slot, genome: g, genus, name,
       parent: g.parent, parentName: parent ? parent.name : null, born: g.born,
       ancestor: parent ? (parent.established ? parent.serial : parent.ancestor) : null,
       pop: 0, peak: 0, alive: true, established: false, extinct: null, founder: g.parent === 0,
-      signal: signalAt(voiceOf(g).motif) >= 0, // its song is the five tones
+      signal: null, // whether its song is the five tones, once asked (singsSignal)
       series: { t: [], v: [] }, // its population at each census, for the Lineage view
     };
     // a species carried in from another world keeps its name and its home water; the rest of it in the pipette is now
@@ -1766,7 +1750,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       unlock(['STRANGER']);
       for (const ps of pipette.species) if (ps.pending === g.slot) { ps.words = [...ps.words]; ps.words[41] = g.serial; Object.assign(ps, { serial: g.serial, stranger: false, pending: null }); }
     }
-    life.reg.set(g.serial, sp);
+    addSpecies(life.reg, sp);
     return sp;
   }
   // A world left running for days keeps making species and genera; kept forever they grew without end (at
@@ -1809,13 +1793,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     for (const [serial, sp] of life.reg) {
       if (keep.has(serial)) continue;
       if (charted.has(serial)) life.chartSp.set(serial, { name: sp.name, genome: { col: sp.genome.col }, alive: false });
-      life.reg.delete(serial);
+      dropSpecies(life.reg, serial);
     }
     Object.assign(pruned, { at: t, kept: life.reg.size, removed: before - life.reg.size, why });
     const used = new Set();
     for (const sp of life.reg.values()) used.add(sp.genus);
     for (const [parent, genus] of life.orphan) if (!used.has(genus)) life.orphan.delete(parent);
-    for (const name of life.genera.keys()) if (!used.has(name)) life.genera.delete(name);
+    for (const name of life.genera.keys()) if (!used.has(name)) dropGenus(life.genera, name);
   }
   function originWord(sp) {
     // i18n: where a species without a recorded parent came from (the log, the specimen panel)
@@ -1974,7 +1958,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         sp = register(g);
       }
       // heard only once its singer has lived a minute, as most mutants do not (about one signal in 7 hours)
-      if (sp.signal && !sp.heard && t - (sp.born || 0) >= SIGNAL_AFTER) {
+      if (!sp.heard && t - (sp.born || 0) >= SIGNAL_AFTER && singsSignal(sp)) {
         sp.heard = true;
         // i18n: the log: {name} is a species (a link) whose song is the five tones
         pushEvent(tr('log.signal', '{name} appears to be trying to communicate', { name: spLink(sp.serial, sp.name) }), g.col, 'est');
@@ -1991,7 +1975,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (g.depth > life.maxDepth) life.maxDepth = g.depth;
       if (!sp.established && sp.peak >= life.estThreshold) {
         sp.established = true;
-        if (sp.signal) life.signals = (life.signals || 0) + 1;
+        if (singsSignal(sp)) life.signals = (life.signals || 0) + 1;
         sp.establishedAt = t;
         const gen = life.genera.get(sp.genus);
         if (t > 20) {
@@ -2033,7 +2017,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
           // i18n: the log: a species that sang the five tones ({name}, a link) is gone after {dur}
           pushEvent(tr('log.silent', '{name} fell silent after {dur}', { name: spLink(sp.serial, sp.name), dur: fmtDur(t - (sp.born || 0)) }), sp.genome.col, 'ext');
         } else {
-          life.reg.delete(sp.serial);
+          dropSpecies(life.reg, sp.serial);
         }
       }
     }
@@ -2741,7 +2725,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const sp = life.reg.get(serial);
     if (!sp) return;
     sp.binomial ??= sp.name;
-    sp.name = name || sp.binomial;
+    nameSpecies(life.reg, sp, name || sp.binomial);
     sp.given = !!name;
     if (name) unlock(['NAMED']);
     specimen.invalidate(); dirty = true; feedKey = ''; renderFeed(); lab.render(true);

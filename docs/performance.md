@@ -1516,6 +1516,15 @@ census is queued and done just after a frame is submitted, its bookkeeping one f
 On the RTX 4070 Ti at ×32, frames over 22 ms fell from 12 or more per 15 s to 0-2, the p99 interval from 23-27 ms to
 19.6. Work in the page's census path scales with the speed: keep it to what the frame interval holds, or spread it.
 
+**Newcomers joining the record (2026-12-25).** Each species new to a census had its name compared with every species
+on record, each orphan its genome with every genus's founder, and every one its song composed only to look for the
+five tones. `src/registry.js` now keeps the names on record and the founders' genes in rows (it is the only way to
+add, drop or rename a species or genus, so neither goes stale, and both go with their world), and a song is composed
+once its species is established or has lived long enough to be heard; names, genera and signals are the same. In Node
+on a modelled 6-hour world (12 new species a simulated second, 5% orphans, about 7,000 on record), a census's
+bookkeeping took 1.9 ms where it took 31 at a gap of 6.4 simulated seconds, 5.0 for 113 at 20. The gain follows the
+arrival rate, which is a guess: at 2 a second it is 0.35 ms for 1.3. Not yet measured on a GPU's own world.
+
 ## Culling and per-particle work
 
 - Particles are sorted by grid cell, so a view that sees under half the world draws only the grid
