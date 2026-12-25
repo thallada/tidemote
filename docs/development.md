@@ -30,7 +30,7 @@ package in `desktop/` ([desktop.md](desktop.md), [release.md](release.md)).
 | `src/main.js` | The page: calibration, camera, organism tracing, species registry and naming, the census column, settings (display and performance), input. |
 | `src/specimen.js` | The specimen panel (a picked cell or grain, or a species opened by name). |
 | `src/lab.js` | The Field Lab: species, lineage, census, charts, log and guide. |
-| `src/tip.js`, `src/charts.js`, `src/glyphs.js`, `src/fmt.js` | Hints (glossary terms and control hints), census-history charts, species emblems, shared formatting. |
+| `src/tip.js`, `src/charts.js`, `src/bands.js`, `src/glyphs.js`, `src/fmt.js` | Hints (glossary terms and control hints), census-history charts, the census chart's bands drawn by the pixel (old worlds), species emblems, shared formatting. |
 | `src/guide.js` | Glossary (hints) and field-guide text. |
 | `src/input/`, `src/rose.js` | Keys and controllers (docs/controller.md): `actions.js` (the one table of what each key and gamepad button does, and the Controls dialog's rows), `pad.js` (the Gamepad API read each frame into presses, taps, holds and sticks), `mode.js` (keys or a controller in use, and what points), `glyphs.js` (Xbox, PlayStation, Switch and Steam Deck buttons as drawn), `focus.js` (focus moved by direction within a panel), `controls.js` (the Controls dialog's table); `rose.js` the rings a bumper holds open (the tools, the view). |
 | `src/page.html`, `src/page.css` | Markup and styles. The bundled script is inserted at `/*__SCRIPT__*/`, the styles at `/*__STYLE__*/`. |

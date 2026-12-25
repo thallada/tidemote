@@ -1516,6 +1516,23 @@ census is queued and done just after a frame is submitted, its bookkeeping one f
 On the RTX 4070 Ti at ×32, frames over 22 ms fell from 12 or more per 15 s to 0-2, the p99 interval from 23-27 ms to
 19.6. Work in the page's census path scales with the speed: keep it to what the frame interval holds, or spread it.
 
+**The census chart in old worlds (2026-12-25).** The Lab's census chart, open by default on a desktop, is drawn at every
+history sample and whenever the band pointed at changes, and drew a path for every species the world had ever charted:
+hundreds of ms at a week. Past 4 species charted for each pixel of the canvas's width (`PATHS` in `src/charts.js`: about an
+hour of a modeled 131k world at 1×, a few at 2×; below it the paths are as quick, and unchanged) the bands are drawn by the
+pixel (`src/bands.js`), each covering a pixel by its area and laid over the ones below as the paths were. JS ms a draw at
+352 × 100, medians of 9, before → after (a 4-core x86 server without a GPU; synthetic histories, 1,100 species established
+an hour, 150 at once):
+
+| device pixel ratio | 6 h | 24 h | a week |
+| --- | --- | --- | --- |
+| 1 | 27 → 10 | 112 → 18 | 276 → 34 |
+| 2 | 28 → 17 | 120 → 41 | 306 → 54 |
+
+The seams between bands are kept on purpose: leaving them out is quicker still (9 ms at a week) but a quarter brighter than
+the paths on Chrome's usual renderer. What the paths looked like depended on the renderer: Chrome's software one lost light
+to rounding in every thin band, its GPU ones speckle old worlds, and Graphite (Skia's newer one) shows hardly any seams.
+
 ## Culling and per-particle work
 
 - Particles are sorted by grid cell, so a view that sees under half the world draws only the grid

@@ -4,6 +4,7 @@
 // name it), and the one hover module below marks what is under the pointer and names it on the plate.
 import { cssCol, esc, fmt, fmtClock } from './fmt.js';
 import { tr } from './i18n.js';
+import { bandRow, charted, fillBands } from './bands.js';
 
 const GRID = 'rgba(130,205,214,0.10)';
 const BASE = 'rgba(130,205,214,0.22)';
@@ -116,10 +117,11 @@ const histX = (box, n) => (i) => box.l + (n > 1 ? (i / (n - 1)) * (box.r - box.l
 const histIndex = (box, n, px) => Math.max(0, Math.min(n - 1, Math.round(((px - box.l) / (box.r - box.l)) * (n - 1))));
 
 // ------------------------------------------------------------------ living cells by species
-// each thriving species' population at every sample, and the chart's scale
+// Up to this many species charted for each pixel the chart is wide, a band is a path of its own; past it (an hour or a few
+// of a large world) the bands are drawn by the pixel (bands.js), which costs less there and hardly grows with them
+const PATHS = 4;
+// each thriving species' population at every sample
 function stack(hist) {
-  let max = 1;
-  for (const s of hist) if (s.living > max) max = s.living;
   const by = new Map();
   hist.forEach((s, i) => {
     for (const [k, p] of s.sp) {
@@ -128,7 +130,7 @@ function stack(hist) {
       e.vals[i] = p; e.b = i;
     }
   });
-  return { max, by, order: [...by.keys()].sort((a, b) => a - b) };
+  return { by, order: [...by.keys()].sort((a, b) => a - b) };
 }
 
 /**
@@ -139,27 +141,23 @@ export function drawLiving(cv, hist, reg, eras, picked = null) {
   const f = fit(cv);
   if (!f) return;
   const { g, w, h } = f;
-  const { max, by, order } = stack(hist);
+  const rows = hist.map((s) => bandRow(s, reg));
+  const max = hist.reduce((a, s) => Math.max(a, s.living), 1);
   const ax = linearTicks(max, 2);
   const labels = ax.ticks.map((v) => shortNum(v));
   const box = plotBox(g, w, h, labels);
   const y = (v) => box.b - (v / ax.top) * (box.b - box.t);
   grid(g, box, ax.ticks.map((v, k) => ({ y: y(v), label: labels[k] })));
   // the band pointed at stands out, else the highlighted species'
-  const hot = (cv._hot && cv._hot.serial) ?? (picked != null && by.has(picked) ? picked : null);
+  const hot = (cv._hot && cv._hot.serial) ?? (picked != null && rows.some((r) => r.k.includes(picked)) ? picked : null);
   cv._ch = {
     redraw: () => drawLiving(cv, hist, reg, eras, picked),
     at(px, py) {
       if (hist.length < 2) return null;
       const i = histIndex(box, hist.length, px), v = ((box.b - py) / (box.b - box.t)) * ax.top;
       if (v < 0) return null;
-      let base = 0;
-      for (const serial of order) {
-        const p = by.get(serial).vals[i];
-        if (p > 0 && v >= base && v < base + p) return reg.get(serial) ? { key: serial, serial, pop: p, t: hist[i].t } : null;
-        base += p;
-      }
-      return null;
+      const { k, under } = rows[i], q = under.findIndex((u) => u > v) - 1; // the first band whose top is above v
+      return q >= 0 && reg.get(k[q]) ? { key: k[q], serial: k[q], pop: under[q + 1] - under[q], t: hist[i].t } : null;
     },
     plate(hit) {
       const sp = reg.get(hit.serial);
@@ -180,10 +178,24 @@ export function drawLiving(cv, hist, reg, eras, picked = null) {
     g.fill();
     for (let i = a; i <= b; i++) base[i] += vals[i];
   };
-  for (const serial of order) {
-    const sp = reg.get(serial), e = by.get(serial);
-    const a = hot == null || hot === serial ? 0.9 : 0.35;
-    band(e.vals, sp ? cssCol(sp.genome.col, a) : `rgba(255,200,140,${a * 0.9})`, Math.max(0, e.a - 1), Math.min(hist.length - 1, e.b + 1));
+  if (charted(rows) <= PATHS * cv.width) {
+    const { by, order } = stack(hist);
+    for (const serial of order) {
+      const sp = reg.get(serial), e = by.get(serial);
+      const a = hot == null || hot === serial ? 0.9 : 0.35;
+      band(e.vals, sp ? cssCol(sp.genome.col, a) : `rgba(255,200,140,${a * 0.9})`, Math.max(0, e.a - 1), Math.min(hist.length - 1, e.b + 1));
+    }
+  } else {
+    const r = cv.width / w;
+    const img = fillBands(rows, { x0: box.l * r, x1: box.r * r, y0: box.b * r, per: ((box.b - box.t) * r) / ax.top, top: box.t * r, hot });
+    const own = (cv._bands ||= document.createElement('canvas')); // (laid over the guides from a canvas of its own: putImageData would wipe them)
+    own.width = img.w; own.height = img.h;
+    own.getContext('2d').putImageData(new ImageData(img.data, img.w, img.h), 0, 0);
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(own, img.x, img.y);
+    g.restore();
+    rows.forEach(({ k, under }, i) => { base[i] = under[k.length]; });
   }
   band(hist.map((s) => Math.max(0, s.living - s.sp.reduce((a, q) => a + q[1], 0))), 'rgba(226,241,240,0.16)');
   g.strokeStyle = 'rgba(226,241,240,0.55)'; g.lineWidth = 1;
