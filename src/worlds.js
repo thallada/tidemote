@@ -15,6 +15,9 @@
 // bit-reproducible anyway, and the zeros compress. docs/desktop.md has the sizes.
 
 import { tr } from './i18n.js';
+import { compact } from './compact.js';
+
+/* global __TIDEMOTE_SAVE_WORKER__ */
 
 /**
  * The save format's version, MAJOR.MINOR.PATCH (semver), kept in each file's head and its meta.
@@ -96,6 +99,27 @@ export function pack(v) {
     return o;
   };
   return JSON.stringify(enc(v, ''));
+}
+/**
+ * Whether pack(a structured clone of v) is pack(v), its refusals too: a clone keeps all that pack does, but makes a
+ * class's instance a plain object, which pack would then take. A function cannot be cloned at all.
+ */
+export function clonable(v) {
+  const seen = new Set();
+  const ok = (x) => {
+    if (x === null || typeof x !== 'object') return typeof x !== 'function' && typeof x !== 'symbol';
+    if (seen.has(x)) return true;
+    seen.add(x);
+    if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) if (!ok(x[i])) return false; return true; }
+    if (x instanceof Map) { for (const [k, y] of x) if (!ok(k) || !ok(y)) return false; return true; }
+    if (x instanceof Set) { for (const y of x) if (!ok(y)) return false; return true; }
+    if (ArrayBuffer.isView(x)) return TYPED[x.constructor.name] === x.constructor;
+    const proto = Object.getPrototypeOf(x);
+    if (proto !== Object.prototype && proto !== null) return false;
+    for (const k in x) if (!ok(x[k])) return false;
+    return true;
+  };
+  return ok(v);
 }
 const NUMS = { undefined, NaN, Infinity, '-Infinity': -Infinity, '-0': -0 };
 export function unpack(s) {
@@ -198,6 +222,50 @@ export async function encodeWorld({ meta, cpu, gpu, page, layout = {} }) {
   return pipe(new Blob([new Uint8Array(MAGIC), len, head, ...bufs]), new CompressionStream('gzip'));
 }
 
+/** The engine's state (Engine.readState, at: engine.js STATE_AT; its buffers used up) and the page's record as a save's file bytes. */
+export const encodeState = ({ meta, cpu, gpu, page, at }) => encodeWorld({ meta, cpu, ...compact({ cpu, gpu }, at), page });
+
+// A worker that says it is ready to write a save (save-worker.js), or null where none starts
+function saveWorker() {
+  return new Promise((res) => {
+    let w = null, url = '';
+    const done = (ok) => { clearTimeout(late); URL.revokeObjectURL(url); if (!ok) w?.terminate(); res(ok ? w : null); };
+    const late = setTimeout(done, 5000, false);
+    try {
+      url = URL.createObjectURL(new Blob([__TIDEMOTE_SAVE_WORKER__], { type: 'text/javascript' }));
+      w = new Worker(url);
+      w.onmessage = () => done(true);
+      w.onerror = (e) => { e.preventDefault(); done(false); };
+    } catch { done(false); }
+  });
+}
+/**
+ * encodeState off the page's thread, in a worker of its own: on the page's, a world of 4M particles held every frame
+ * for 5 s. state: a promise of Engine.readState(), whose buffers go to the worker (not copied). The page's record goes
+ * as a structured clone, a third of the time pack takes. Where no worker starts, or the record holds what a clone would
+ * change (clonable), the page writes the file, and refuses what pack does.
+ */
+export async function encodeStateAway({ meta, state, page, at }) {
+  const starting = saveWorker();
+  try {
+    const [{ cpu, gpu }, w] = await Promise.all([state, starting]);
+    const st = { meta, cpu, gpu, page, at };
+    if (w && clonable(st.page) && clonable(cpu) && clonable(meta)) {
+      let sent = false;
+      try {
+        return await new Promise((res, rej) => {
+          w.onmessage = ({ data }) => (data.bytes ? res(data.bytes) : rej(data.error));
+          w.onerror = (e) => { e.preventDefault(); rej(new Error(e.message || REFUSED())); };
+          w.postMessage(st, Object.values(gpu));
+          sent = true;
+        });
+        // (what cannot be cloned after all throws before any buffer is given up: the page's, below)
+      } catch (e) { if (sent) throw e; }
+    }
+    return await encodeState(st);
+  } finally { starting.then((w) => w?.terminate()); }
+}
+
 /**
  * decodeWorld(encodeWorld(w)) is w (its floats as cut), its GPU buffers as ArrayBuffers. Throws on a
  * file that is not a world, or one of a version this one cannot open (WHY_NOT).
@@ -223,6 +291,8 @@ export async function decodeWorld(data) {
   return { meta: head.meta, cpu: head.cpu, gpu, page: head.page };
 }
 
+// i18n: a world that could not be saved, where the browser says no more of why
+const REFUSED = () => tr('worlds.store.refused', 'The browser could not save the world (storage may be full or blocked).');
 /**
  * The saves kept in this browser: a list of each one's meta (newest first) and its file bytes,
  * apart, so the list opens without reading the worlds.
@@ -243,7 +313,7 @@ export function createWorldStore(name = 'tidemote') {
     const out = fn(...stores.map((s) => t.objectStore(s)));
     return new Promise((res, rej) => {
       t.oncomplete = () => res(out && 'result' in out ? out.result : out);
-      t.onerror = t.onabort = () => rej(t.error || new Error(tr('worlds.store.refused', 'The browser could not save the world (storage may be full or blocked).')));
+      t.onerror = t.onabort = () => rej(t.error || new Error(REFUSED()));
     });
   }
   return {
