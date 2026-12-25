@@ -48,7 +48,7 @@ function dialogPage() {
     if (!els.has(id)) els.set(id, {
       id, hidden: id === 'card', dataset: {}, textContent: '', innerHTML: '', value: '', placeholder: '',
       addEventListener: (type, fn) => listeners.set(`${id}:${type}`, fn),
-      contains: () => false, focus() { globalThis.document.activeElement = this; }, closest: () => null,
+      removeAttribute(k) { delete this[k]; }, contains: () => false, focus() { globalThis.document.activeElement = this; }, closest: () => null,
     });
     return els.get(id);
   };
@@ -64,14 +64,35 @@ test("removing a card from another world closes its dialog without touching what
   const asked = [];
   const cards = createCards({
     life: () => ({ reg: new Map() }), world: () => 'here',
-    saved: () => null, remove: async (card) => { removed.push(card.id); },
+    saved: () => null, remove: async (card) => { removed.push(card.id); }, picture: async () => new Blob([]),
     inspectable: (x) => { asked.push(x); if (x == null) throw new TypeError('inspectable(null)'); return null; },
   });
   const genome = sp(7, 'grazer').genome;
-  cards.openSaved({ id: 'c1', name: 'Thax grazer', world: 'there', home: 0, genome, png: new Uint8Array(8) });
+  cards.openSaved({ id: 'c1', name: 'Thax grazer', world: 'there', home: 0, genome });
   assert.equal(page.el('card').hidden, false);
   await page.click('card-remove'); // a saved card's Remove: closed at once, then out of the cabinet
   assert.deepEqual(removed, ['c1']);
   assert.equal(page.el('card').hidden, true);
   assert.ok(!asked.includes(null), 'nothing asked about a card once the dialog closed');
+});
+
+test("a cabinet card shows its own picture, read as it opens", async (t) => {
+  const was = globalThis.document, url = URL.createObjectURL;
+  t.after(() => { globalThis.document = was; URL.createObjectURL = url; });
+  URL.createObjectURL = (b) => b.name;
+  const { createCards } = await import('../src/card.js');
+  const page = dialogPage(), reads = {}, img = page.el('card-img');
+  const cards = createCards({ life: () => ({ reg: new Map() }), world: () => 'here', saved: () => null, inspectable: () => null,
+    picture: (card) => new Promise((res, rej) => { reads[card.id] = { res: () => res({ name: card.id }), rej }; }) });
+  const open = (id) => cards.openSaved({ id, name: id, world: 'there', home: 0, genome: sp(7, 'grazer').genome });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  open('c1'); open('c2');
+  reads.c2.res(); await settle();
+  assert.equal(img.src, 'c2');
+  reads.c1.res(); await settle();
+  assert.equal(img.src, 'c2', 'a slower read of the card before does not take its place');
+  open('c3');
+  assert.equal(img.src, undefined, 'nor is it shown under the next name');
+  reads.c3.rej(new Error('unreadable')); await settle();
+  assert.equal(img.src, undefined);
 });

@@ -172,6 +172,16 @@ while. A card's dialog also plays its song alone (its roll lit as it sounds, `li
 WAV, and, when its species is in this world (its own here, or the one a carried card founded), Inspect opens it in the
 specimen panel. A card's PNG dropped on the page, or its link opened, puts it in the cabinet.
 
+A start lists the cabinet without reading the cards' PNGs (0.9 MB each; `createCabinetStore` in `src/cabinet.js`). The
+cards lie whole in their database (`tidemote-cabinet`) as every build has kept them, and nothing rewrites one, so an
+older build beside this one, or gone back to, finds its own cabinet. A second database (`tidemote-cabinet-index`) holds
+each card again without its PNG (its portrait and thumbnail with it, about an eighth more on the disk): the start reads
+that and the cards' keys. The index is only a copy: a card it lacks (the first start of a build that has it, a card an
+older build kept, a copy cut short) is read whole and copied then, eight at a time, and one of a card gone is dropped,
+so deleting it loses nothing. A card's PNG is read when the card is opened or taken out (Undo puts the whole card
+back); one missing is drawn again from the genome and portrait the card carries. `test/cabinetstore.test.mjs` stops,
+races and refuses the index in Chromium: run it after changing the store.
+
 **The mini-card** (`src/minicard.js`), the strip's and the cabinet's unit, is a field-guide plate, so a species is
 known by sight before its name is read: its portrait, an edge under it split by what it eats (light, grazing, carrion,
 hunting in their shares, `dietMix`, in the diet colors), its diet and motion marked on the portrait, its name in two
