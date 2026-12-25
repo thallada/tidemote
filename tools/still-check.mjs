@@ -126,7 +126,8 @@ async function wakes() {
 }
 
 // The picture left on the screen, against itself 10 s later, and against a frame drawn whole with the picture's clock held
-// where it stood (the grain and the haze the same).
+// where it stood (the grain and the haze the same). The second without long exposure: its picture is the mean of many
+// moments of the silt's twinkle, which no one moment held still can match (up to 35 of 255 on dense silt).
 async function pictures(dir) {
   fs.mkdirSync(dir, { recursive: true });
   await page.mouse.move(2, 2); await page.evaluate(() => { document.body.classList.add('cursor-off'); });
@@ -144,6 +145,8 @@ async function pictures(dir) {
     console.log(`     drawn again between the pictures, ${then.drawn - at.drawn} frames so far (${then.why}): ${JSON.stringify(r)}; taken again`); at = null;
   }
   check('pictures: at rest, the same 10 s later', !!at && !r.differ, JSON.stringify(r));
+  const trails = await page.evaluate(() => { const s = __tidemote.eng.settings, was = s.trails; s.trails = 0; __tidemote.still.wake(); return was; });
+  await rest(); await page.waitForTimeout(500); a = await shot('at-rest-short');
   const drew = await page.evaluate(async () => {
     const T = __tidemote, time = T.still.time, held = T.eng._animAt, before = __c.drawn;
     T.still.time = () => held; T.still.wake();
@@ -151,7 +154,8 @@ async function pictures(dir) {
     await __c.resting(); T.still.time = time;
     return __c.drawn - before;
   });
-  r = diff(b, await shot('drawn-whole')); check('pictures: the same as frames drawn whole, the clock held (to 1 of 255)', r.most <= 1, `${JSON.stringify(r)}, ${drew} frames drawn`);
+  r = diff(a, await shot('drawn-whole')); check('pictures: the same as frames drawn whole, the clock held, no long exposure (to 1 of 255)', r.most <= 1, `${JSON.stringify(r)}, ${drew} frames drawn`);
+  await page.evaluate((t) => { __tidemote.eng.settings.trails = t; __tidemote.still.wake(); }, trails);
 }
 
 const smi = () => new Promise((ok) => execFile('nvidia-smi', ['--query-gpu=power.draw,clocks.gr,utilization.gpu', '--format=csv,noheader,nounits'], (e, out) => ok(e ? null : out.trim().split('\n')[0].split(',').map(Number))));
