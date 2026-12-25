@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "build:site": "node build.mjs && cp dist/tidemote.html site/index.html",
+    "build:site": "node build.mjs --site",
     "sim": "node tools/sim.mjs",
     "compare": "node tools/compare.mjs",
     "test": "node --test",

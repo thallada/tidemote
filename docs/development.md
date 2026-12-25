@@ -14,7 +14,7 @@ npm run build
 
 esbuild preserves module scope, so top-level names can be reused across files.
 
-`npm run build:site` also copies the page into `site/` for tidemote.com ([web.md](web.md)), and
+`npm run build:site` also writes the page and its version into `site/` for tidemote.com ([web.md](web.md)), and
 `node build.mjs --locale L` builds it in another locale's words ([i18n.md](i18n.md)). The desktop app is its own
 package in `desktop/` ([desktop.md](desktop.md), [release.md](release.md)).
 

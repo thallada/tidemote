@@ -7,6 +7,7 @@ node_modules/
 .DS_Store
 runs/
 site/index.html
+site/version.txt
 .wrangler/
 tools/ecomodel/.venv/
 tools/ecomodel/__pycache__/

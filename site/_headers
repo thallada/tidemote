@@ -1,9 +1,13 @@
-# The page is one unversioned file: let browsers and the edge revalidate (cheap 304s via ETag)
-# so a deploy shows up at once.
+# The page is one unversioned file: browsers and the edge revalidate it, so a deploy shows up at once.
+# (Its ETag does not reach browsers, so it comes whole each time: docs/web.md. The rest get cheap 304s.)
 /*
   Cache-Control: public, max-age=0, must-revalidate
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+# The version of the page deployed beside it (sitePage in build.mjs), asked for by the service worker on every visit.
+/version.txt
+  ! Cache-Control
+  Cache-Control: no-cache
 # Asked for once by a page whose shaders changed (freshShaders in src/main.js), to work around a Chrome
 # bug: its WebGPU shader cache keeps an old version's shaders over the new ones, so every visit after an
 # update compiled them again. The clear also empties other sites' shader caches in that profile (Chrome
