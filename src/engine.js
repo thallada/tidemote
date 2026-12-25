@@ -155,7 +155,7 @@ export function cutDesc(desc, gen = 0) {
 // nothing else, and whatever asks for another throws (_stepsOnly, _needs)
 // ticks: with drawing false, the length of every step the run will take, in 1/60 s: the kernels of the other kind of step
 // (coarse or fine) are left out too (0: steps of any length)
-export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null, drawing = true, ticks = 0 } = {}) {
+export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, drawing = true, ticks = 0, serial = false, keep = null } = {}) {
   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
   const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
