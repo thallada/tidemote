@@ -172,6 +172,17 @@ while. A card's dialog also plays its song alone (its roll lit as it sounds, `li
 WAV, and, when its species is in this world (its own here, or the one a carried card founded), Inspect opens it in the
 specimen panel. A card's PNG dropped on the page, or its link opened, puts it in the cabinet.
 
+A card's PNG (0.9 MB) lies in the store as a Blob, so a start lists the cabinet without reading the pictures (200
+cards: 0.15 s and 48 MB in the page, where their bytes took 0.45 s, 0.09 s of it one long task, and 197 MB). A card is
+put down whole, its PNG as bytes, then turned (`lighten` in `createCabinetStore`): in one transaction the bytes give
+way to a Blob, which is read back and must be the same to the byte, or the bytes go back. Cards kept by builds before
+this (bytes) are turned the same way after the list is in, one at a time. Stopped anywhere a card is as it was or
+turned, and the next start goes on; a browser that refuses Blobs (Safari's private windows) keeps bytes, as before.
+The store's version stays 1 on purpose: a tab open on an older build would block a new version, and an older build
+(the desktop app rolled back; its cabinet is this same store, in Electron's userData) could not open it, where it
+reads a card with a Blob as its own. `test/cabinetstore.test.mjs` stops, races and refuses it in Chromium: run it
+after changing the store.
+
 **The mini-card** (`src/minicard.js`), the strip's and the cabinet's unit, is a field-guide plate, so a species is
 known by sight before its name is read: its portrait, an edge under it split by what it eats (light, grazing, carrion,
 hunting in their shares, `dietMix`, in the diet colors), its diet and motion marked on the portrait, its name in two
