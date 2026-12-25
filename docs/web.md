@@ -16,6 +16,15 @@ python3 -m http.server -d dist 8000   # then open http://localhost:8000/tidemote
 The page takes `DEFAULT_K` overrides from a `#k={...}` URL hash, and a card's link (`#c=`) opens that species'
 card.
 
+The typeface (Saira) comes from Google Fonts, its `@font-face` rules written at the top of `src/page.css` and its Latin
+file preloaded: the text is drawn at once in the fallback and swaps when the font lands, and a font host that is slow,
+refuses or never answers holds nothing but the lettering. Linked as Google's stylesheet (until 2026-12-25) it held the
+first paint and the script until that host answered. A first visit on a shaped 4G line, first paint: 1.18 s then, 0.78 s
+now; with a font host 3 s slow, 4.2 s and 0.78 s; with one that never answers, nothing at all and 0.79 s (Chromium,
+medians of 5). The rules name the files of one version (v23), which a linked stylesheet would follow by itself; the
+comment beside them says how to renew them. A card waits up to 4 s for the font (`FONT_WAIT`, `src/card.js`), then is
+drawn without it.
+
 ## tidemote.com
 
 The public copy lives at [tidemote.com](https://tidemote.com): Cloudflare Workers Builds runs `npm run build:site` (the page copied to `site/index.html` beside `site/_headers` and `site/_redirects`) and `npx wrangler deploy` (`wrangler.jsonc`) on every push to `main`. `site/` also holds `fresh-shaders.txt` (fetched once after a shader change for its `Clear-Site-Data` header, a workaround for Chrome's shader cache; [desktop.md](desktop.md), Shader cache), `robots.txt`, `sitemap.xml`, the favicons and touch icon (`desktop/icon`, docs/desktop.md) and the link-preview image `og.jpg` (redraw it with `node tools/og-image.mjs`); the page's search and social tags are in `src/page.html`, and a browser without WebGPU (crawlers included) gets a description of the world in place of it.

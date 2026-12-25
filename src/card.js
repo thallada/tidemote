@@ -24,6 +24,7 @@ export const CARD_SCALE = 2; // drawn (and saved) at twice that, for sharp text
 // that a mini-card shows: studio.js SHOWN) it shows across, the middle of it
 export const PORTRAIT_BOX = { x: 30, y: 118, w: 600, h: 328 };
 export const PORTRAIT_SHOWN = 0.78;
+const FONT_WAIT = 4000; // ms a card waits for its typeface
 
 // a gauge's share of its range: where v lies between lo and hi (on a log scale if log)
 const share = (v, lo, hi, log = false) => Math.max(0, Math.min(1, log ? Math.log(v / lo) / Math.log(hi / lo) : (v - lo) / (hi - lo)));
@@ -301,7 +302,8 @@ export async function strangerCard(card, link, K, portrait = null) {
 // a genome's sigil as an image, the card's font loaded
 async function sigilArt(genome) {
   const sigil = await svgImage(sigilSVG(voiceOf(genome), genome, { size: 240 }));
-  if (document.fonts?.load) await document.fonts.load('500 40px Saira').catch(() => {}); // i18n-ignore (a font)
+  // (a font host that never answers holds the card this long, then it is drawn in the fallback)
+  if (document.fonts?.load) await Promise.race([document.fonts.load('500 40px Saira').catch(() => {}), new Promise((res) => setTimeout(res, FONT_WAIT))]); // i18n-ignore (a font)
   return sigil;
 }
 // a card drawn off screen (in memory: drawn by the GPU, its first raster held the GPU, and the world's frames, for
