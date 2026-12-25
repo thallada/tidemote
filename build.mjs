@@ -1,8 +1,9 @@
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { catalogFor, SOURCE } from './tools/i18n/locale.mjs';
@@ -39,6 +40,18 @@ const debugIdOf = (text) => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
+/** What the page has the browser compile, as a hash (tools/shaderhash.mjs): when it changes, the page clears Chrome's
+ *  shader cache once (freshShaders in src/main.js). Where that cannot tell, the hash of the whole source, which changes
+ *  with every edit: a clear too many costs one slow start, a clear missed makes every start slow. */
+export function shadersHash(src = fileURLToPath(new URL('src/', import.meta.url))) {
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('tools/shaderhash.mjs', import.meta.url)), src], { encoding: 'utf8', timeout: 60000 });
+  if (run.status === 0 && /^[0-9a-f]{16}$/.test(run.stdout)) return run.stdout;
+  console.warn(`[build] what the shaders compile to is not known, so this build clears Chrome's shader cache whatever changed (tools/shaderhash.mjs): ${run.stderr?.match(/^\w*Error: .*/m)?.[0] || run.error?.message || run.stderr}`);
+  const all = createHash('sha256');
+  for (const f of readdirSync(src, { recursive: true }).filter((x) => /\.m?js$/.test(x)).sort()) all.update(readFileSync(join(src, f)));
+  return all.digest('hex').slice(0, 16);
+}
+
 /** The page and, with `sentry` (sentryConfig()), its bundle's source map: { html, js, map, debugId }, js and map
  *  null without. The error-report client (src/sentry-client.js) is bundled minified on its own, its source map
  *  carried into the page's, and left out without `sentry`. */
@@ -68,9 +81,6 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     format: 'iife',
     charset: 'utf8',
   });
-  // what the page's WGSL is made from: when it changes, the page clears Chrome's shader cache once (main.js)
-  const shaders = createHash('sha256');
-  for (const f of ['src/shaders.js', 'src/engine.js', 'src/wgslparts.js']) shaders.update(await readFile(new URL(f, import.meta.url)));
   let template = await readFile(new URL('src/page.html', import.meta.url), 'utf8');
   // the page's own words in the locale (the source's are already there, unless marked)
   if (locale !== SOURCE || marked) {
@@ -111,7 +121,7 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     plugins: [reportsPlugin],
     // (the map only where reports are on; outfile names it, nothing is written)
     ...(sentry ? { sourcemap: 'external', outfile: 'dist/sentry/tidemote.js' } : {}),
-    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
+    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shadersHash()), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
   });
   let js = result.outputFiles.find((f) => !f.path.endsWith('.map')).text, map = null, debugId = '';
   if (sentry) {
