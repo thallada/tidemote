@@ -279,6 +279,13 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
   on something the stand-in does not know, or that makes pipelines in a new place, is refused: the build then hashes
   the whole source, which clears after every edit, and `test/shaderhash.test.js` fails until `pipelines()` there tries it. The order
   shaders compile in is not in the hash: what Chrome holds then follows a new order over the next visits.
+  `test/shadercache.test.mjs` opens the built page on a stand-in for the GPU and fails if it asks for a pipeline the hash
+  does not hold.
+- Should the hash miss a change all the same, the page notices (`src/shadercache.js`): where 4 or more of the shaders a
+  start waits longest for (`KEPT`) took over 300 ms on two visits in a row, not counting a first visit or one that
+  cleared, the next clears once more. At most once in 30 days, new shaders or not, since where the cache never holds the
+  set (a slow GPU, a Chrome that ignores the clear) it does not help. Only in Chromium off phones, where that cache matters.
+  A request that fails, or is answered with a 5xx, is made again on the next visit.
 - By December 2026 the compiled set was twice what the cache holds: 118 pipelines, 380 entries, 11.8 MiB (an RTX 4070
   Ti; `tools/perf/boot.mjs --sizes 1` reads the cache entry by entry), so some compile again on every visit whatever is
   done. Which ones depends on the cache (Chromium 159's source, checked against `boot.mjs`):

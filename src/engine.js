@@ -146,7 +146,8 @@ export function cutDesc(desc, gen = 0) {
 // lean: false leaves lifeMain's lean kernels and the lean composite's ice and bubble forms out of the page's second
 // wave (the full ones run in their place): where pipelines compile one at a time (Firefox), each is seconds of the
 // GPU's queue held for a small saving a frame
-// keep: { gens, save(gens) } where Chrome's cache of compiled shaders is to be kept useful between visits (_keepShaders)
+// keep: { gens, save(gens), started(compiled) } where Chrome's cache of compiled shaders is to be kept useful between
+// visits (_keepShaders); started is told how many of the KEPT shaders a start had to compile
 // serial: pipelines compile one at a time (Firefox), so every one before Begin adds its whole time to the wait: what a
 // new world needs comes first and everything else once startLate is called, held while lateHold says (_compile)
 export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null } = {}) {
@@ -1117,7 +1118,8 @@ class Engine {
   async _make(j, desc) {
     const t = performance.now();
     const p = await (j.compute ? this.device.createComputePipelineAsync(desc) : this.device.createRenderPipelineAsync(desc));
-    if (performance.now() - t > COMPILED_MS) this._compiled = (this._compiled || 0) + 1;
+    j.ms = performance.now() - t;
+    if (j.ms > COMPILED_MS) this._compiled = (this._compiled || 0) + 1;
     return p;
   }
 
@@ -1196,6 +1198,8 @@ class Engine {
     const picked = this._pickGen(kept).then((gen) => { for (const j of kept) j.gen = gen; this._gen = this.late.gen = gen; });
     let left = queue.length, landed;
     const gate = new Promise((r) => { landed = r; });
+    // (how many of the dearest the browser's cache did not have: src/shadercache.js)
+    gate.then(() => this._keep?.started?.(kept.filter((j) => j.ms > COMPILED_MS).length));
     const next = async (idx) => {
       await picked;
       if (queue.length) return queue.shift();

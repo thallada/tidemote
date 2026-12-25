@@ -40,6 +40,7 @@ import { createPipette, setDownJob, mergeJobs, bodiesOf, PIPE_LIMIT } from './pi
 import { miniCard, setThumb, hasThumb, dropThumb } from './minicard.js';
 import { stage, bodyOf, portraitCells } from './studio.js';
 import { requestDeviceWithin } from './limits.js';
+import { clearDue, cacheCleared, startTook } from './shadercache.js';
 import { studioPortrait } from './studiorender.js';
 import { encodeImages, encodeBytes } from './encode.js';
 import { KNOBS, decide, costOf, adaptation, judge, BUSY, holdAfter, slowerFirst, fasterFirst } from './tuner.js';
@@ -318,19 +319,22 @@ const bootTimes = {};
 // the third on, loads find everything (docs/desktop.md "Shader cache"). The clear also empties other sites'
 // shader caches in that Chrome profile (Chrome ignores the origin there) and this site's HTTP cache, once
 // per shader change; saves and settings stay. The desktop app empties its cache itself (desktop/main.js); a
-// failed fetch (offline, a file:// page) is ignored.
+// failed fetch (offline, a file:// page) or a server in trouble is asked again on the next visit. Should the hash of the
+// shaders ever miss a change, starts stay slow without a clear: two in a row have it cleared too (src/shadercache.js).
 /* global __TIDEMOTE_SHADERS__ */
+// whether this visit's compiling says nothing of the cache: a first visit, or one that has it cleared (keptShaders)
+let expectSlow = true;
 async function freshShaders() {
-  const key = 'tidemote.shaders';
   try {
     if (globalThis.tidemoteDesktop || !/^https?:$/.test(location.protocol) || typeof __TIDEMOTE_SHADERS__ === 'undefined') return;
-    if (localStorage.getItem(key) === __TIDEMOTE_SHADERS__) return;
     // (a first visit has no older shaders to clear, and must not wait on clearing them)
-    if (firstVisit) { localStorage.setItem(key, __TIDEMOTE_SHADERS__); return; }
+    if (firstVisit) { cacheCleared(localStorage, __TIDEMOTE_SHADERS__); return; }
+    const why = clearDue(localStorage, __TIDEMOTE_SHADERS__);
+    if (!why) { expectSlow = false; return; }
     // (the answer comes once the browser has cleared its cache, which on a phone takes seconds (8 s on a Pixel 11 Pro):
     // the shaders' version is kept whenever it comes, so the next visit does not clear again, while boot waits 2 s at most)
     const asked = fetch('fresh-shaders.txt', { cache: 'no-store' })
-      .then(() => { try { localStorage.setItem(key, __TIDEMOTE_SHADERS__); } catch { /* storage unavailable */ } }) // asked (a server without the file: nothing to clear)
+      .then((r) => { if (r.status < 500) cacheCleared(localStorage, __TIDEMOTE_SHADERS__, why); }) // asked (a server without the file: nothing to clear)
       .catch(() => {});
     await Promise.race([asked, new Promise((r) => setTimeout(r, 2000))]);
   } catch { /* storage or network unavailable: compile as usual */ }
@@ -344,6 +348,8 @@ function keptShaders() {
   try { kept = JSON.parse(localStorage.getItem(key)); } catch { /* none, or storage unavailable */ }
   return {
     gens: Array.isArray(kept) && kept.length && kept.every(Number.isInteger) ? kept : [0],
+    // (once a visit, though the GPU be started again)
+    started: (compiled) => { if (!expectSlow) { expectSlow = true; try { startTook(localStorage, compiled); } catch { /* storage unavailable */ } } },
     save: (gens) => { try { localStorage.setItem(key, JSON.stringify([...new Set(gens)])); } catch { /* storage unavailable */ } },
   };
 }
