@@ -59,9 +59,9 @@
   "codeRepository": "https://github.com/thallada/tidemote"
 }
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@100..125,200..600&display=swap" crossorigin>
+<!-- the typeface's Latin file (page.css's @font-face), asked for before the first text is laid out: it
+     lands up to 1 s sooner on a slow line, for a first paint Chrome holds under 0.1 s for it, come or not -->
+<link rel="preload" as="font" type="font/woff2" href="https://fonts.gstatic.com/s/saira/v23/memwYa2wxmKQyNknTZM.woff2" crossorigin>
 <style>
 /*__STYLE__*/
 </style>

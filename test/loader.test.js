@@ -1,6 +1,7 @@
 // The intro's loading animation (src/loader-core.js) and async NoteCanvas pipeline init (src/gpunotes.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { reticle, createRunner } from '../src/loader-core.js';
 
 const SENTINEL = '\uE000';
@@ -81,6 +82,26 @@ test('createRunner drives reticle at reduced pace, resizes cleanly, and stops', 
   await new Promise((r) => setTimeout(r, 90));
   runner.stop();
   assert.ok(clears >= 1, `drew frames at reduced pace (${clears})`);
+});
+
+test('nothing from another host stands before the first paint: the typeface is written into the page and swaps in', () => {
+  const read = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const html = read('page.html'), css = read('page.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(html, /<link[^>]*rel="?stylesheet/i, 'a linked stylesheet holds the first paint and the script');
+  assert.doesNotMatch(html, /<script[^>]*\ssrc=/i, 'a linked script holds the page');
+  assert.doesNotMatch(css, /@import/);
+  const faces = css.match(/@font-face\s*{[^}]*}/g) || [];
+  assert.equal(faces.length, 3, 'Vietnamese, extended Latin, Latin');
+  for (const f of faces) {
+    assert.match(f, /font-family: 'Saira'/);
+    assert.match(f, /font-display: swap/);
+    // (the host whose files site/sw.js keeps for offline)
+    assert.match(f, /src: url\(https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2\) format\('woff2'\)/);
+    assert.match(f, /unicode-range: U\+/);
+  }
+  // the file asked for ahead is the Latin face's own (another address would fetch the font twice)
+  const ahead = html.match(/<link rel="preload" as="font"[^>]* href="([^"]+)" crossorigin>/)?.[1];
+  assert.ok(ahead && faces.find((f) => f.includes('U+0000-00FF')).includes(`url(${ahead})`), `preloads ${ahead}`);
 });
 
 test('NoteCanvas compiles pipelines asynchronously when supported and guards encode until ready', async () => {
