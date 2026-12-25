@@ -152,7 +152,24 @@ export function filterCards(cards, { q = '', from = 'any', world = null, test = 
     .sort((a, b) => b.savedAt - a.savedAt);
 }
 
-/** The cabinet kept in this browser (IndexedDB): list(), put(card), remove(id). */
+/** A kept PNG's bytes (a Blob, or bytes). */
+export const pngBytes = async (png) => (png instanceof Blob ? new Uint8Array(await png.arrayBuffer()) : png);
+const isBytes = (png) => png instanceof Uint8Array, isBlob = (png) => png instanceof Blob;
+// (a plain loop: every() takes ten times as long, a dropped frame on a phone)
+function same(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * The cabinet kept in this browser (IndexedDB): list(), put(card), remove(id), lighten(card).
+ *
+ * A card's PNG (0.9 MB) is put down as bytes, then turned into a Blob in its place (lighten), which list() brings as
+ * a handle, its bytes read only when the card is opened. The store's version stays 1 and nothing else changes: a new
+ * version would wait on every tab open on an older build, and an older build could not open it at all, where it
+ * reads a card whose PNG is a Blob as it does its own. Cards from before (bytes) stay good, lightened one at a time.
+ */
 export function createCabinetStore() {
   let db = null;
   const open = () => (db ??= new Promise((res, rej) => {
@@ -161,13 +178,35 @@ export function createCabinetStore() {
     r.onsuccess = () => res(r.result);
     r.onerror = () => { db = null; rej(r.error); };
   }));
-  const tx = async (mode, fn) => {
-    const t = (await open()).transaction(['cards'], mode), out = fn(t.objectStore('cards'));
+  const tx = async (mode, fn, options) => {
+    const t = (await open()).transaction(['cards'], mode, options), out = fn(t.objectStore('cards'));
     return new Promise((res, rej) => { t.oncomplete = () => res(out?.result); t.onerror = t.onabort = () => rej(t.error || new Error(tr('cabinet.error.store', 'The browser could not save the card (storage may be full or blocked).'))); });
   };
+  // A card's PNG put in another form, in one transaction (stopped anywhere, the card is as it was) on the record as
+  // it stands: one taken out meanwhile, or turned already by another tab, is left alone. Strict: on the disk before
+  // the old form goes. A browser that refuses a Blob throws from put or fails the transaction (Safari's private
+  // windows): the record stays as it was.
+  const turn = (id, from, to) => tx('readwrite', (s) => {
+    const r = s.get(id);
+    r.onsuccess = () => { if (from(r.result?.png)) try { s.put({ ...r.result, png: to(r.result.png) }); } catch { /* as it was */ } };
+  }, { durability: 'strict' });
   return {
     list: () => tx('readonly', (s) => s.getAll()),
     put: (card) => { navigator.storage?.persist?.().catch(() => {}); return tx('readwrite', (s) => s.put(card)); },
     remove: (id) => tx('readwrite', (s) => s.delete(id)),
+    /** A kept card's PNG from bytes to a Blob, in the store and in card: whether this browser keeps Blobs. The Blob is
+     * read back, and the bytes put back unless it is the same to the byte. */
+    async lighten(card) {
+      const was = card.png;
+      if (!isBytes(was)) return true;
+      await turn(card.id, isBytes, (png) => new Blob([png], { type: 'image/png' }));
+      const kept = await tx('readonly', (s) => s.get(card.id));
+      if (!kept) return true; // (taken out meanwhile)
+      if (!isBlob(kept.png)) return false;
+      const now = await pngBytes(kept.png).catch(() => null);
+      if (now && same(now, was)) { card.png = kept.png; return true; }
+      await turn(card.id, isBlob, () => was);
+      return false;
+    },
   };
 }
