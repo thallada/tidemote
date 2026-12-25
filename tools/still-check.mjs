@@ -131,6 +131,7 @@ async function wakes() {
 async function pictures(dir) {
   fs.mkdirSync(dir, { recursive: true });
   await page.mouse.move(2, 2); await page.evaluate(() => { document.body.classList.add('cursor-off'); });
+  await page.addStyleTag({ content: '.mv-live { visibility: hidden }' }); // (the replay's light, the page's own, blinks as frames are drawn)
   const shot = async (name) => { const b = await page.screenshot({ path: path.join(dir, `${name}.png`) }); return PNG.sync.read(b); };
   const diff = (a, b) => { let c = 0, m = 0; for (let i = 0; i < a.data.length; i++) { const d = Math.abs(a.data[i] - b.data[i]); if (d) c++; if (d > m) m = d; } return { differ: c, most: m }; };
   // (a change of the page's own between two pictures, as a pipeline landing late, is drawn with new grain: said, and

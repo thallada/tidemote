@@ -7314,6 +7314,10 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     };
     setTimeout(tick, 2);
   };
+  // an ease's step over a distance d left: a share k of it, or all once it is too little to see. (An ease that only ever
+  // nears its end moves by its last bits for seconds, on and off as frames' times vary: each a change that draws a still
+  // world again.)
+  const arrive = (d, k, eps) => (Math.abs(d) < eps ? d : d * k);
   // what must be drawn while the world is still (still.js), in a word, or '': what the page or the engine is waiting for a
   // frame to do, and what moves on the real clock alone, which nothing else tells of
   function asksFrames(R, portrait) {
@@ -7536,8 +7540,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         const [ox, oy] = viewOffset();
         // (a ride's first second pans in more gently, as its zoom dives)
         const k = Math.min(1, camDt / (ride.cam && ride.cam.t < 1 ? 70 + 130 * (1 - ride.cam.t) : 70));
-        cam.x += wrapD(px + ox - cam.x, eng.grid[0]) * k;
-        cam.y += wrapD(py + oy - cam.y, eng.grid[1]) * k;
+        cam.x += arrive(wrapD(px + ox - cam.x, eng.grid[0]), k, 1e-6);
+        cam.y += arrive(wrapD(py + oy - cam.y, eng.grid[1]), k, 1e-6);
       }
       if (Math.abs(cam.zoom - cam.zoomTarget) > 1e-4) {
         const a = state.follow && sel ? toScreen(sel.disp[0], sel.disp[1]) : cam.anchor || [innerWidth / 2, innerHeight / 2];
@@ -7570,8 +7574,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       let [fx, fy] = sel && !sel.lost ? toScreen(sel.disp[0], sel.disp[1]) : [];
       if (!(fx >= 0 && fx <= innerWidth && fy >= 0 && fy <= innerHeight)) [fx, fy] = [innerWidth / 2, innerHeight / 2];
       const fk = Math.min(1, fdt / 200);
-      eng.focusAt[0] += (fx / innerWidth - eng.focusAt[0]) * fk;
-      eng.focusAt[1] += (fy / innerHeight - eng.focusAt[1]) * fk;
+      eng.focusAt[0] += arrive(fx / innerWidth - eng.focusAt[0], fk, 1e-4);
+      eng.focusAt[1] += arrive(fy / innerHeight - eng.focusAt[1], fk, 1e-4);
       eng.trackId = sel && !sel.lost ? sel.id : NONE;
       eng.trackId2 = director.active ? director.trackId : NONE;
       watchNotes();
