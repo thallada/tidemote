@@ -1441,9 +1441,15 @@ The weakest GPU at hand (Android 12, Chrome, 393×786 CSS pixels at 2.75). Chrom
   opening menu, was drawn whole 60 times a second for a picture that did not change: some 25 passes a frame,
   and 38.9 W of an RTX 2080 Super (39-40 at the menu) that idles at 23; carrying the last image instead (`hold: false`)
   drew 25.6 W. Now, once nothing has changed for 1.5 s and 75 drawn frames (`STILL`: the trails, the ice as drawn, the
-  contacts let in and new shapes all settle within them), the canvas's texture is not taken and nothing is submitted:
-  the browser keeps the last image on the screen, and the frame loop runs on (input, cameras, panels, the tuner) at
-  the cost of one comparison. The first change is drawn on the same turn of the loop.
+  contacts let in and new shapes all settle within them) and 45 more with the picture's clock held, the canvas's texture is
+  not taken and nothing is submitted: the browser keeps the last image on the screen, and the frame loop runs on (input,
+  cameras, panels, the tuner) at the cost of one comparison. The first change is drawn on the same turn of the loop.
+  - *It cannot stay wrong.* At rest one frame a second is drawn whole all the same (`STILL.beat`): whatever nothing told
+    of, a browser that let go of the canvas's image, a buffer changed unseen, is mended within a second. Its clock is
+    held where the picture stands and the trails have come to hold that one moment (the 45 frames), so it is the picture
+    already there and nothing is seen to tick. And any press, key, scroll or choice draws, whatever it does, as do the window's own events
+    (shown, resized, focused or left). What throws while it is compared counts as a change. `tools/still-check.mjs`
+    empties the canvas behind the page's back and sees it whole again.
   - *What wakes it is not a list.* A frame's picture comes from what the frame writes, that is its options and the engine's
     own state, and from what else is written to the GPU. So the options and **every field of the engine** are compared
     with the last turn's by value (`createCompare`, some 1,500 to 2,400 values, 0.2 ms), and every write or submit made outside
