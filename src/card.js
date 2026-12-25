@@ -320,8 +320,9 @@ function cardCanvas(d, art) {
  *   if it has none yet), portrayed(serial) (whether it has one to hand),
  *   rename(serial, name), songClip(genome) -> Promise<Blob|null>, flash(msg),
  *   carry(serial) -> { home, touched, link } (where it lives, and the link its QR code holds),
- *   saved(serial) -> its card in the cabinet or null, save(serial), load(serial | card) (into the pipette),
- *   remove(card) (from the cabinet), inspectable(serial | card) -> the serial of its species in this world or null,
+ *   saved(serial) -> its card in the cabinet or null, picture(card) -> Promise<Blob> (that card's PNG),
+ *   save(serial), load(serial | card) (into the pipette), remove(card) (from the cabinet),
+ *   inspectable(serial | card) -> the serial of its species in this world or null,
  *   inspect(serial) (the specimen panel), play(genome, tag, serial | null) (its song alone, its notes tagged tag) }
  */
 export function createCards(api) {
@@ -397,7 +398,8 @@ export function createCards(api) {
     songKey = lightSong($('card-roll'), now, events, (e) => e.slot === tag, songKey);
   }
   // A card from the cabinet: as it was drawn when saved (its PNG), here or in another world.
-  let saved = null, savedUrl = null;
+  // (picture: the promise of that PNG, a Blob, read as the card opens)
+  let saved = null, savedUrl = null, picture = null;
   const img = $('card-img');
   function showing(isSaved) {
     cv.hidden = isSaved; img.hidden = !isSaved;
@@ -408,8 +410,10 @@ export function createCards(api) {
     cur = null; saved = card;
     showing(true);
     if (savedUrl) URL.revokeObjectURL(savedUrl);
-    savedUrl = URL.createObjectURL(new Blob([card.png], { type: 'image/png' }));
-    img.src = savedUrl;
+    savedUrl = null;
+    img.removeAttribute('src');
+    const p = picture = api.picture(card);
+    p.then((b) => { if (picture === p && saved) img.src = savedUrl = URL.createObjectURL(b); }, () => {});
     img.alt = tr('card.img.alt', 'The card of {name}', { name: card.name });
     // i18n: {home}: the name of the world (its era) a saved card came from
     note.textContent = card.world === api.world() ? '' : tr('card.note.carried', 'Carried from {home}', { home: eraName(card.home) });
@@ -477,10 +481,9 @@ export function createCards(api) {
     if (wait > 0) typed = setTimeout(preview, wait); else preview();
   });
   $('card-png').addEventListener('click', async () => {
-    if (saved) { saveFile(new Blob([saved.png], { type: 'image/png' }), fileName('png')); return; }
-    rename();
-    const b = await api.png(cv, cur);
-    if (b) saveFile(b, fileName('png')); else api.flash(tr('card.png.failed', 'Could not create PNG image'));
+    if (!saved) rename();
+    const name = fileName('png'), b = await (saved ? picture.catch(() => null) : api.png(cv, cur));
+    if (b) saveFile(b, name); else api.flash(tr('card.png.failed', 'Could not create PNG image'));
   });
   $('card-save').addEventListener('click', async () => { if (cur != null) { await api.save(cur); acts(); } });
   $('card-load').addEventListener('click', () => { api.load(saved || cur); close(); });

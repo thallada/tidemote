@@ -152,61 +152,73 @@ export function filterCards(cards, { q = '', from = 'any', world = null, test = 
     .sort((a, b) => b.savedAt - a.savedAt);
 }
 
-/** A kept PNG's bytes (a Blob, or bytes). */
-export const pngBytes = async (png) => (png instanceof Blob ? new Uint8Array(await png.arrayBuffer()) : png);
-const isBytes = (png) => png instanceof Uint8Array, isBlob = (png) => png instanceof Blob;
-// (a plain loop: every() takes ten times as long, a dropped frame on a phone)
-function same(a, b) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
-/**
- * The cabinet kept in this browser (IndexedDB): list(), put(card), remove(id), lighten(card).
- *
- * A card's PNG (0.9 MB) is put down as bytes, then turned into a Blob in its place (lighten), which list() brings as
- * a handle, its bytes read only when the card is opened. The store's version stays 1 and nothing else changes: a new
- * version would wait on every tab open on an older build, and an older build could not open it at all, where it
- * reads a card whose PNG is a Blob as it does its own. Cards from before (bytes) stay good, lightened one at a time.
- */
-export function createCabinetStore() {
+// a database of cards by id, opened when first used: { open(), tx(mode, fn) } (fn on its cards, in one transaction)
+function cardTable(name) {
   let db = null;
   const open = () => (db ??= new Promise((res, rej) => {
-    const r = indexedDB.open('tidemote-cabinet', 1);
+    const r = indexedDB.open(name, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('cards', { keyPath: 'id' });
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => { r.result.onclose = () => { db = null; }; res(r.result); };
     r.onerror = () => { db = null; rej(r.error); };
   }));
-  const tx = async (mode, fn, options) => {
-    const t = (await open()).transaction(['cards'], mode, options), out = fn(t.objectStore('cards'));
+  const tx = async (mode, fn) => {
+    const begin = async () => (await open()).transaction(['cards'], mode);
+    // (a connection the browser has dropped, as Safari does a page long in the background: opened again)
+    const t = await begin().catch(() => { db = null; return begin(); }), out = fn(t.objectStore('cards'));
     return new Promise((res, rej) => { t.oncomplete = () => res(out?.result); t.onerror = t.onabort = () => rej(t.error || new Error(tr('cabinet.error.store', 'The browser could not save the card (storage may be full or blocked).'))); });
   };
-  // A card's PNG put in another form, in one transaction (stopped anywhere, the card is as it was) on the record as
-  // it stands: one taken out meanwhile, or turned already by another tab, is left alone. Strict: on the disk before
-  // the old form goes. A browser that refuses a Blob throws from put or fails the transaction (Safari's private
-  // windows): the record stays as it was.
-  const turn = (id, from, to) => tx('readwrite', (s) => {
-    const r = s.get(id);
-    r.onsuccess = () => { if (from(r.result?.png)) try { s.put({ ...r.result, png: to(r.result.png) }); } catch { /* as it was */ } };
-  }, { durability: 'strict' });
+  return { open, tx };
+}
+const withoutPng = (card) => { const c = { ...card }; delete c.png; return c; };
+// cards read whole at a time while the index lacks them; how long its opening is waited for (ms)
+const LIST_BATCH = 8, INDEX_WAIT = 3000;
+
+/**
+ * The cabinet kept in this browser (IndexedDB): list(), put(card), get(id), remove(id).
+ *
+ * The cards lie whole in their own database, as every build has kept them: nothing here rewrites one. Beside it a second
+ * database, the index, holds each card without its PNG (0.9 MB), so list() brings the cabinet without reading a
+ * picture. The index is only ever a copy: the cards' own keys say what is in the cabinet, a card the index lacks (kept
+ * by an older build, or its copy cut short) is read whole and copied then, and one it holds of a card gone is dropped.
+ * An index that cannot be read, written or opened costs time, never a card.
+ */
+export function createCabinetStore() {
+  const cards = cardTable('tidemote-cabinet'), index = cardTable('tidemote-cabinet-index');
+  const copy = (list) => index.tx('readwrite', (s) => { for (const c of list) s.put(c); }).catch(() => {});
+  const drop = (ids) => index.tx('readwrite', (s) => { for (const id of ids) s.delete(id); }).catch(() => {});
+  // the cards of these ids, whole (where one cannot be read, which fails its transaction, one at a time, without it)
+  const whole = async (ids) => {
+    const got = [];
+    try { await cards.tx('readonly', (s) => { for (const id of ids) s.get(id).onsuccess = (e) => { if (e.target.result) got.push(e.target.result); }; }); return got; }
+    catch { return ids.length > 1 ? (await Promise.all(ids.map((id) => whole([id])))).flat() : []; }
+  };
   return {
-    list: () => tx('readonly', (s) => s.getAll()),
-    put: (card) => { navigator.storage?.persist?.().catch(() => {}); return tx('readwrite', (s) => s.put(card)); },
-    remove: (id) => tx('readwrite', (s) => s.delete(id)),
-    /** A kept card's PNG from bytes to a Blob, in the store and in card: whether this browser keeps Blobs. The Blob is
-     * read back, and the bytes put back unless it is the same to the byte. */
-    async lighten(card) {
-      const was = card.png;
-      if (!isBytes(was)) return true;
-      await turn(card.id, isBytes, (png) => new Blob([png], { type: 'image/png' }));
-      const kept = await tx('readonly', (s) => s.get(card.id));
-      if (!kept) return true; // (taken out meanwhile)
-      if (!isBlob(kept.png)) return false;
-      const now = await pngBytes(kept.png).catch(() => null);
-      if (now && same(now, was)) { card.png = kept.png; return true; }
-      await turn(card.id, isBlob, () => was);
-      return false;
+    /** Every card, without its PNG. */
+    async list() {
+      // (the index before the keys: a card put meanwhile is then lacking here, never taken for one gone)
+      const opened = await Promise.race([index.open().then(() => true, () => false), new Promise((r) => setTimeout(r, INDEX_WAIT, false))]);
+      const held = opened ? await index.tx('readonly', (s) => s.getAll()).catch(() => []) : [];
+      const ids = await cards.tx('readonly', (s) => s.getAllKeys());
+      const light = new Map(held.map((c) => [c.id, c])), lacking = ids.filter((id) => !light.has(id));
+      for (let i = 0; i < lacking.length; i += LIST_BATCH) {
+        const got = (await whole(lacking.slice(i, i + LIST_BATCH))).map(withoutPng);
+        for (const c of got) light.set(c.id, c);
+        copy(got);
+      }
+      const here = new Set(ids), gone = held.filter((c) => !here.has(c.id));
+      if (gone.length) drop(gone.map((c) => c.id));
+      return ids.map((id) => light.get(id)).filter(Boolean);
     },
+    /** A card kept, whole: resolves, once it is, to the card without its PNG. */
+    async put(card) {
+      navigator.storage?.persist?.().catch(() => {});
+      await cards.tx('readwrite', (s) => s.put(card));
+      const light = withoutPng(card);
+      copy([light]);
+      return light;
+    },
+    /** A card whole, its PNG with it (undefined if it is not there). */
+    get: (id) => cards.tx('readonly', (s) => s.get(id)),
+    async remove(id) { await cards.tx('readwrite', (s) => s.delete(id)); drop([id]); },
   };
 }
