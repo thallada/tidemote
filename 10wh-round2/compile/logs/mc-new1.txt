@@ -1,0 +1,1 @@
+r2-compile ticks 1 {"compiledS":95.7,"births":7,"mutants":3,"serials":99,"kids":3,"stillAsked":0,"dupSerials":0,"notFinite":0,"medianStep":{"radius":0.0341,"force":0.307,"lifespan":14.1,"hue":0.0691,"size":0.0446,"swim":0,"photo":0.0232,"topt":0.731,"beatf":0.0711,"tail":0},"pairs":3,"errs":[]}

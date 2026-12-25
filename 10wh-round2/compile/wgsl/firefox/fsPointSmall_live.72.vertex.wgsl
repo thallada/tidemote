@@ -1,0 +1,7 @@
+diagnostic(off, derivative_uniformity);
+struct View { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, pointGain: f32, lineGain: f32, linkR: f32, time: f32, selId: u32, matterGain: f32, focusOn: u32, roleMask: u32, stateMode: u32, mute: f32, memberKind: u32, memberN: u32, detail: u32, culled: u32, splat: f32, tightFrom: f32, level: f32, flags: u32, interiorFrom: f32, tightSpan: f32, tide: array<vec4f, 4>, tidePh: vec4f, sun: vec4f, lamp: vec4f, crumble: array<vec4f, 4>, bond: f32, jellyStamp: u32, jellyCols: u32, wraps: u32, needle: vec4f, simT: f32, shownLag: f32, anim: f32, simRec: f32, }
+@group(0) @binding(0) var<uniform> view: View;
+fn toClip(px: vec2f) -> vec4f { return vec4f(px.x / (view.res.x * 0.5), -px.y / (view.res.y * 0.5), 0.0, 1.0); }
+@group(0) @binding(20) var<storage, read> smallR: array<vec4u>;
+struct SmallPO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) col: vec3f, @location(2) @interpolate(flat) shape: u32 }
+@vertex fn vsPointSmall(@builtin(vertex_index) vi: u32, @builtin(instance_index) inst: u32) -> SmallPO { let a = bitcast<vec4f>(smallR[2u * inst]); let b = smallR[2u * inst + 1u]; let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0; var o: SmallPO; o.pos = toClip(a.xy + corner * a.z); o.uv = corner * a.w; o.col = bitcast<vec3f>(b.xyz); o.shape = b.w; return o; }

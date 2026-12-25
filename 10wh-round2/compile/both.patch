@@ -1,0 +1,254 @@
+diff --git a/src/engine.js b/src/engine.js
+index 0eff723..26b8638 100644
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -604,7 +604,7 @@ class Engine {
+     const defer = (desc, compute, set, first = false, need = first, tag = null) => {
+       if (!late || (serial && need)) { const dsc = typeof desc === 'function' ? desc(format) : desc; return compute ? cPipe(dsc) : rPipe(dsc); }
+       const job = typeof desc === 'function' ? { descOf: desc } : { desc };
+-      this._later.splice(first ? firsts++ : this._later.length, 0, { ...job, compute, set, need, tag });
++      this._later.splice(first ? firsts++ : this._later.length, 0, { ...job, compute, set, need, tag, soon: first });
+       return null;
+     };
+     const dp4a = !!globalThis.navigator?.gpu?.wgslLanguageFeatures?.has('packed_4x8_integer_dot_product');
+@@ -722,6 +722,8 @@ class Engine {
+     };
+     // bonds pull both ways, through the cells that keep a bond to each (bondsNow holds them)
+     this.cpDefs.bondBackMain = [0, 2, 12, 20];
++    // the genomes of the mutants a step bore, just after lifeMain asks for them (mutateMain)
++    this.cpDefs.mutateMain = [0, 10, 11];
+     // contact between living cells, in its own pass before lifeMain (contactMain)
+     this.cpDefs.contactMain = [0, 2, 3, 6, 10, 12, 15];
+     // a coarse step's beating trees, a tick at a time (bodyTick: one dispatch a tick, the
+@@ -793,9 +795,12 @@ class Engine {
+     const rp = (...a) => rPipe(rpDesc(...a));
+     // sprites of a pixel or so, splatted into a buffer and added into the scene (splatMain, fsSplat)
+     this.cpSplat = cPipe({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'splatMain' }, label: 'splatMain' });
+-    this.cpList = cPipe({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'listMain' }, label: 'listMain' });
+-    this.cpPointPrepArgs = cPipe({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'pointPrepArgs' }, label: 'pointPrepArgs' });
+-    this.cpPointPrep = cPipe({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'pointPrep', constants: { NECKS: 1 } }, label: 'pointPrep' });
++    // The page starts without what sorts and draws resolved cells one by one (listMain, pointPrep, recBig, recTiny, the
++    // bonds' strips): seen whole a world is sprites, which vsPointFar and splatMain draw, and until these land, first of
++    // the rest (soon), so are cells seen closer. (serial: compiled first all the same, as each holds up a running world)
++    this.cpList = defer({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'listMain' }, label: 'listMain' }, true, (p) => { this.cpList = p; }, true, serial);
++    this.cpPointPrepArgs = defer({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'pointPrepArgs' }, label: 'pointPrepArgs' }, true, (p) => { this.cpPointPrepArgs = p; }, true, serial);
++    this.cpPointPrep = defer({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'pointPrep', constants: { NECKS: 1 } }, label: 'pointPrep' }, true, (p) => { this.cpPointPrep = p; }, true, serial);
+     // (cells that draw no neck, apart for their pipelines' sake: until it lands all are prepared by the full one, View's few)
+     this.cpPointPrepBare = defer({ layout: 'auto', compute: { module: this.drawModule, entryPoint: 'pointPrep', constants: { NECKS: 0 } }, label: 'pointPrepBare' }, true, (p) => { this.cpPointPrepBare = p; });
+     // stone: the highest cobble at each pixel wins the depth test and writes its color and surface (vsStone)
+@@ -927,8 +932,8 @@ class Engine {
+       // cells without their insides, where those are left out (fx.interiors)
+       pointLean: defer(rpLiveDesc(this.drawModule, 'vsPoint', 'fsPointLive', 'triangle-strip', trail, true, { INTERIOR: 0 }), false, (p) => { this.main.pointLean = p; }, false, false, 'lean cells'),
+       // Main view's compute-prepped cell pipelines, split losslessly by radius, FX, and interior architecture
+-      recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, BITE_FX: 1, ARCH_MODE: 3 }, 'fsPointRec+big'), false, (p) => { this.main.recBig = p; }, true),
+-      recTiny: rPipe(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 3 }, 'fsPointRec+tiny')),
++      recBig: defer(rpRecDesc(0, { INTERIOR: 1, NECKS: 1, DETAIL_TIER: 3, SPECIAL_FX: 1, BITE_FX: 1, ARCH_MODE: 3 }, 'fsPointRec+big'), false, (p) => { this.main.recBig = p; }, true, serial),
++      recTiny: defer(rpRecDesc(1, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 0, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 3 }, 'fsPointRec+tiny'), false, (p) => { this.main.recTiny = p; }, true, serial),
+       recGranS: defer(rpRecDesc(2, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 0 }, 'fsPointRec+granS'), false, (p) => { this.main.recGranS = p; }),
+       recLobeS: defer(rpRecDesc(3, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 1 }, 'fsPointRec+lobeS'), false, (p) => { this.main.recLobeS = p; }),
+       recFlowS: defer(rpRecDesc(4, { INTERIOR: 0, NECKS: 0, DETAIL_TIER: 2, SPECIAL_FX: 0, BITE_FX: 0, ARCH_MODE: 2 }, 'fsPointRec+flowS'), false, (p) => { this.main.recFlowS = p; }),
+@@ -939,7 +944,7 @@ class Engine {
+       recBiteLobe: defer(rpRecDesc(9, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 1, ARCH_MODE: 1 }, 'fsPointRec+biteLobe'), false, (p) => { this.main.recBiteLobe = p; }),
+       recBiteFlow: defer(rpRecDesc(10, { INTERIOR: 1, NECKS: 0, DETAIL_TIER: 3, SPECIAL_FX: 0, BITE_FX: 1, ARCH_MODE: 2 }, 'fsPointRec+biteFlow'), false, (p) => { this.main.recBiteFlow = p; }),
+       line: rpLive(this.drawModule, 'vsLine', 'fsLine', 'line-list', trail, false),
+-      bridge: defer(rpLiveDesc(this.drawModule, 'vsBridge', 'fsBridge', 'triangle-strip', trail, false), false, (p) => { this.main.bridge = p; }, true),
++      bridge: defer(rpLiveDesc(this.drawModule, 'vsBridge', 'fsBridge', 'triangle-strip', trail, false), false, (p) => { this.main.bridge = p; }, true, serial),
+       reproj: rpLive(this.postModule, 'vsFull', 'fsReproj', 'triangle-list', undefined, false),
+       // (and carried by the change in the water's bend since, so the trails stay burnt in where they showed: fsReprojFilm)
+       reprojFilm: rpLive(this.postModule, 'vsFull', 'fsReprojFilm', 'triangle-list', undefined, false),
+@@ -1183,7 +1188,7 @@ class Engine {
+     this.late = { done: 0, total: need.length + rest.length, needDone: 0, need: need.length, held: false, keeping: !!this._keep };
+     for (const j of [...need, ...rest]) j.w = cost(j);
+     // (the rest longest first too, where several compile at once)
+-    if (!this._serial) rest.sort(by);
++    if (!this._serial) rest.sort((a, b) => (b.soon && b.tag !== 'loupe' ? 1 : 0) - (a.soon && a.tag !== 'loupe' ? 1 : 0) || by(a, b));
+     const width = compileWidth();
+     // longest first; with few at once the first wave ahead of what else is needed, so its world is measured sooner
+     const queue = width > 3 ? [...first, ...need].sort(by) : [...first.sort(by), ...need.sort(by)];
+@@ -1260,6 +1265,9 @@ class Engine {
+       const views = [b.view, b.viewL, b.viewS];
+       for (const name of ['point', 'pointLean']) if (this.main[name] && !this.sceneBG[0][name]) this.sceneBG.forEach((s, k) => { s[name] = mk.pointBG(views[k], k, this.main[name]); });
+       if (this.main.calcify && !this.sceneBG[0].calcify) this.sceneBG.forEach((s, k) => { s.calcify = mk.calcifyBG(views[k], k, this.main.calcify); });
++      if (this.cpPointPrepArgs && !this.prepArgsBG) this.prepArgsBG = mk.prepArgsBG();
++      if (this.cpPointPrep && !this.prepFullBG) this.prepFullBG = mk.prepBG(this.cpPointPrep);
++      if (this.cpList && !this.listBG && b.splat) this.listBG = this._listBGOf();
+       if (this.cpPointPrepBare && !this.prepBareBG) this.prepBareBG = mk.prepBG(this.cpPointPrepBare);
+       if (this.recBG) {
+         for (const [k, pl] of [
+@@ -1443,19 +1451,19 @@ class Engine {
+     const recBG = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+       { binding: 0, resource: { buffer: b.view } }, { binding: 1, resource: { buffer: b.parts } }, { binding: 2, resource: { buffer: b.genomes } },
+       { binding: 16, resource: { buffer: b.quads } }, { binding: 39, resource: { buffer: b.pointRec } }, ...this._shapeEntries()] });
+-    this.prepArgsBG = d.createBindGroup({ layout: this.cpPointPrepArgs.getBindGroupLayout(0), entries: [
++    const prepArgsBG = () => d.createBindGroup({ layout: this.cpPointPrepArgs.getBindGroupLayout(0), entries: [
+       { binding: 16, resource: { buffer: b.quads } }, { binding: 40, resource: { buffer: b.prepArgs } }] });
++    this.prepArgsBG = this.prepFullBG = null;
+     const shapeAtlasOnly = this._shapeEntries().filter((e) => e.binding < 29);
+     const prepBG = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+       { binding: 0, resource: { buffer: b.view } }, { binding: 1, resource: { buffer: b.parts } }, { binding: 2, resource: { buffer: b.genomes } },
+       { binding: 3, resource: { buffer: b.intent } }, { binding: 5, resource: { buffer: b.focus } }, { binding: 6, resource: { buffer: b.bondsIn } },
+       { binding: 8, resource: { buffer: b.touch } }, { binding: 9, resource: { buffer: b.sway } }, { binding: 11, resource: { buffer: b.thermal } },
+       { binding: 15, resource: { buffer: b.quads } }, { binding: 38, resource: { buffer: b.pointRec } }, ...shapeAtlasOnly] });
+-    this.prepFullBG = prepBG(this.cpPointPrep);
+     this.prepBareBG = null;
+     this.farBG = d.createBindGroup({ layout: this.main.pointFar.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [16, b.quads]]
+       .map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+-    this.recBG = { big: null, tiny: recBG(this.main.recTiny), granS: null, lobeS: null, flowS: null, granL: null, lobeL: null, flowL: null, biteGran: null, biteLobe: null, biteFlow: null };
++    this.recBG = { big: null, tiny: null, granS: null, lobeS: null, flowS: null, granL: null, lobeL: null, flowL: null, biteGran: null, biteLobe: null, biteFlow: null };
+     // each view's scene pass (the main view's, the loupe's, the close-up's: this.main's pipelines, at view k)
+     this.sceneBG = [b.view, b.viewL, b.viewS].map((view, k) => ({ point: null, calcify: null, pointLean: null, line: lineBG(this.main.line, view, k), bridge: null, flagellum: flagBG(view), eventFx: eventBG(view) }));
+     const bufs = (pipe, list, more = []) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [...list.map(([binding, buffer]) => ({ binding, resource: { buffer } })), ...more] });
+@@ -1464,7 +1472,7 @@ class Engine {
+     const studioBridgeBG = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+       [0, b.viewS], [1, b.studioParts], [2, b.studioGenomes], [3, b.studioIntent], [4, b.studioLiving], [5, b.studioFocus],
+       [9, b.studioSway], [11, b.thermal], [12, this.cull[2].segs]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+-    this._mk = { pointBG, prepBG, recBG, calcifyBG, lineBG, bufs, studioBridgeBG };
++    this._mk = { pointBG, prepBG, prepArgsBG, recBG, calcifyBG, lineBG, bufs, studioBridgeBG };
+     this.tubeBG = this.studioBG = this.studioBridgeBG = null;
+     this._rebindLate();
+     const verr = await d.popErrorScope();
+@@ -1736,10 +1744,14 @@ class Engine {
+     this.splatBG = d.createBindGroup({ layout: this.cpSplat.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [13, b.splat], [15, b.quads]]
+       .map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+     this.splatDrawBG = d.createBindGroup({ layout: this.main.splat.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: b.view } }, { binding: 14, resource: { buffer: b.splat } }] });
+-    this.listBG = d.createBindGroup({ layout: this.cpList.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [15, b.quads], [18, b.smallArgs], [19, b.small]]
+-      .map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
++    this.listBG = this.cpList ? this._listBGOf() : null; // (else as it lands: _rebindLate)
+     this.smallBG = d.createBindGroup({ layout: this.main.small.getBindGroupLayout(0), entries: [[0, b.view], [20, b.small]].map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
+   }
++  _listBGOf() {
++    const d = this.device, b = this.b;
++    return d.createBindGroup({ layout: this.cpList.getBindGroupLayout(0), entries: [[0, b.view], [1, b.parts], [2, b.genomes], [3, b.intent], [5, b.focus], [9, b.sway], [11, b.thermal], [12, this.cull[0].segs], [15, b.quads], [18, b.smallArgs], [19, b.small]]
++      .map(([binding, buffer]) => ({ binding, resource: { buffer } })) });
++  }
+ 
+   _ensureLoupeTex(L) {
+     if (this.loupeTex && this.loupeSize === L) return;
+@@ -2387,6 +2399,7 @@ class Engine {
+       if (part === 1) { if (!prof) pass.end(); return; }
+     } else if (!prof) pass = enc.beginComputePass({ timestampWrites });
+     run(this._kernel('lifeMain'), null);
++    run('mutateMain', Math.ceil(MAXK / 256)); // (the mutants born just now)
+     if (this.ticks > 1) {
+       // the substeps (timed as one pass): the first over every living cell, listing those lifeMain handed over
+       if (prof) { const q = prof.names.push('bodyTick') * 2 - 2; pass = enc.beginComputePass({ timestampWrites: { querySet: prof.qs, beginningOfPassWriteIndex: q, endOfPassWriteIndex: q + 1 } }); }
+@@ -3839,7 +3852,7 @@ class Engine {
+     // (the pipelines split off by size and build only make drawing cheaper: until the last of them lands, the one that
+     // leaves nothing out draws their cells too, pointPrep under View's few)
+     const rbg = this.recBG, recAll = !!rbg && !!this.prepBareBG && Object.values(rbg).every(Boolean);
+-    const listed = !plain && !splat && this.settings.nodes && !!rbg?.big && !!rbg.tiny;
++    const listed = !plain && !splat && this.settings.nodes && !!rbg?.big && !!rbg.tiny && !!this.listBG && !!this.prepArgsBG && !!this.prepFullBG;
+     // The stone cache: lit at once when the view or a setting leaves it stale; lit again where it is every so often
+     // while the world runs, over three frames (the top bands, the rest and the edges, then the light), which the view
+     // reads only once lit: at once, an M1 spent about 1.8 ms more on that frame twice a second (now 1.2, then less).
+diff --git a/src/shaders.js b/src/shaders.js
+index 12f61f4..a642a71 100644
+--- a/src/shaders.js
++++ b/src/shaders.js
+@@ -2485,6 +2485,24 @@ fn mutateInto(slot: u32, parentKind: u32, s: ptr<function, u32>) {
+   finalize(slot);
+ }
+ 
++// A mutant is asked for where it is born (lifeMain) and written by a pass of its own right after (mutateMain): written
++// there, in both of its births, it was two fifths of what every build of lifeMain gave a compiler, which inlines each
++// call of rnd, for a thing few cells do. The new slot holds the ask until then: the parent's kind and the draws' seed.
++const MUTANT_ASKED = -1e9; // (a genome's born is a clock, never negative)
++fn askMutant(slot: u32, parentKind: u32, s: ptr<function, u32>) {
++  let g = &genomes[slot];
++  g.parent = parentKind;
++  g.serial = *s;
++  g.born = MUTANT_ASKED;
++  *s = pcg(*s ^ 0x9e3779b9u);
++}
++@compute @workgroup_size(256)
++fn mutateMain(@builtin(global_invocation_id) gid: vec3u) {
++  if (gid.x >= MAXK || genomes[gid.x].born != MUTANT_ASKED) { return; }
++  var s = genomes[gid.x].serial;
++  mutateInto(gid.x, genomes[gid.x].parent, &s);
++}
++
+ // A spark of life founds a species suited to the water it sparked in (t).
+ fn randomInto(slot: u32, s: ptr<function, u32>, t: f32) {
+   var g: Genome;
+@@ -4049,7 +4067,7 @@ ${cellWGSL(K, false, 'act')}
+         if (rnd(&s) < g.mutRate * ${f(K.mutScale)}) {
+           let slot = allocSlot(&s);
+           if (slot != NONE) {
+-            mutateInto(slot, p.kind, &s);
++            askMutant(slot, p.kind, &s);
+             ck = slot;
+             atomicAdd(&ledger[3], 1u);
+           }
+@@ -4110,7 +4128,7 @@ ${cellWGSL(K, false, 'act')}
+           if (rnd(&s) < g.mutRate * ${f(K.mutScale)}) {
+             let slot = allocSlot(&s);
+             if (slot != NONE) {
+-              mutateInto(slot, p.kind, &s);
++              askMutant(slot, p.kind, &s);
+               ck = slot;
+               atomicAdd(&ledger[3], 1u);
+             }
+@@ -7192,10 +7210,17 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
+     if ((p.kind != STONE || stoneGhost(p)) && p.kind != FRAMBOID) {
+       let dRaw = wrapd(p.pos - view.cam) * view.ppu;
+       if (all(abs(dRaw) <= view.res * 0.5 + vec2f(max(view.ppu * 4.5, 160.0)))) {
+-        if (p.kind >= FIRST_LIFE && view.detail != 0u) {
++        let alive = p.kind >= FIRST_LIFE;
++        var st: Sway;
++        var hasSt = false;
++        if (alive) {
++          st = swayAt(p.id);
++          hasSt = swayFresh(st, p.id);
++        }
++        let sized = alive && view.detail != 0u;
++        var asSprite = true;
++        if (sized) {
+           // Fast living-cell sizing: single sway probe, skipping thermal/color/pulse unless drawn as a small sprite.
+-          let st = swayAt(p.id);
+-          let hasSt = swayFresh(st, p.id);
+           let g = &genomes[p.kind];
+           var size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
+           let close = detailLOD(view.pointSize * size);
+@@ -7215,17 +7240,8 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
+           if (view.memberN > 0u && p.kind == view.memberKind && isMember(p.id)) { size *= 1.0 + 0.15 * grow; }
+           if (p.id == view.selId) { size = mix(size, max(size, 1.2) * 1.5, grow); }
+           let px = max(view.pointSize * size, 0.9);
+-          if (px <= SPRITE_UNTIL) {
+-            let d = wrapd(drawnPosWith(p, st, hasSt) - view.cam) * view.ppu;
+-            if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
+-              let sp = spriteOfWith(p, i, st, hasSt);
+-              if (sp.px > 0.0) {
+-                ra = vec4f(d, sp.px * 0.85, 0.85);
+-                rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | 256u);
+-                small = atomicAdd(&smallN, 1u);
+-              }
+-            }
+-          } else {
++          asSprite = px <= SPRITE_UNTIL;
++          if (!asSprite) {
+             let neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
+             if (few || born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
+               big = atomicAdd(&quadN, 1u);
+@@ -7233,14 +7249,18 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
+               bare = atomicAdd(&bareN, 1u);
+             }
+           }
+-        } else {
+-          let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
++        }
++        // (one call of spriteOfWith for both: a compiler inlines each, and it is most of this kernel)
++        if (asSprite) {
++          // (the dead's record only where drawnPosWith reads it: a probe for every grain of silt is a read too many)
++          if ((p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) || (p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T)) { st = swayAt(p.id); }
++          let d = wrapd(drawnPosWith(p, st, hasSt) - view.cam) * view.ppu;
+           // (as vsPoint culls an unresolved sprite)
+           if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
+-            let sp = spriteOf(p, i);
++            let sp = spriteOfWith(p, i, st, hasSt);
+             if (sp.px <= 0.0) {
+               // (not drawn: a grain crumbling that the stone cache still shows whole)
+-            } else if (sp.px <= SPRITE_UNTIL || view.detail == 0u) {
++            } else if (sized || sp.px <= SPRITE_UNTIL || view.detail == 0u) {
+               let footprint = select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+               ra = vec4f(d, sp.px * footprint, footprint);
+               rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE));

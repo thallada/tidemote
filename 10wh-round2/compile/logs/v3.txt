@@ -1,0 +1,11 @@
+coarse base                                   1601 ms (1433-1633)  insts  20419  dxil 128668
+coarse new                                    1107 ms (1002-1429)  insts  12685  dxil 88428
+fine base                                     1234 ms (1109-1537)  insts  14927  dxil 98080
+fine new                                       935 ms (837-1431)  insts  11060  dxil 77840
+coarse lean base                              1326 ms (1184-1862)  insts  17315  dxil 109004
+coarse lean new                                883 ms (827-895)  insts   9581  dxil 68796
+fine lean base                                1014 ms (927-1846)  insts  11840  dxil 78592
+fine lean new                                  771 ms (730-936)  insts   7973  dxil 58300
+mutateMain                                     155 ms (149-207)  insts   3928  dxil 25088
+listMain base                                  496 ms (431-531)  insts   7092  dxil 51108
+listMain new                                   272 ms (228-414)  insts   4060  dxil 32836

@@ -1,0 +1,109 @@
+const MAXK = 1024u;
+const FIRST_LIFE = 5u;
+const SILT = 0u;
+const HUSK = 2u;
+const STONE = 3u;
+const FRAMBOID = 4u;
+const NONE = 0xffffffffu;
+const MAX_CELLS = 524288u;
+const META_SLOT = 16u;
+const META_ENERGY = 2128u;
+const TAU = 6.28318530718;
+struct Particle { pos: vec2f, vel: vec2f, kind: u32, energy: f32, age: f32, id: u32, col: u32, info: u32 }
+struct Genome { sig: array<vec4u, 3>, dev: vec4u, radius: f32, beta: f32, force: f32, drag: f32, metab: f32, lifespan: f32, reproE: f32, share: f32, dGlint: f32, dHusk: f32, dFlesh: f32, mutRate: f32, hue: f32, sat: f32, lum: f32, size: f32, shape: f32, pulse: f32, roleHue: f32, advect: f32, swim: f32, align: f32, photo: f32, col: u32, parent: u32, serial: u32, born: f32, depth: u32, adhesion: f32, calcify: f32, topt: f32, tol: f32, beat: vec4f, tail: vec4f, }
+fn sheathOf(g: Genome) -> bool { return g.photo > 0.55 && g.tail.w >= 0.5; }
+fn pierceOf(g: Genome) -> bool { return g.photo <= 0.4 && g.tail.w >= 0.5; }
+fn rot2(v: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(c * v.x - s * v.y, s * v.x + c * v.y); }
+fn tideAt(p: vec2f, world: vec2f, t: f32, w: array<vec4f, 4>, ph: vec4f) -> f32 { let u = p / world * TAU; var s = 0.0; var n = 0.0; for (var k = 0u; k < 4u; k++) { s += w[k].w * sin(w[k].x * u.x + w[k].y * u.y + w[k].z * t + ph[k]); n += w[k].w; } return smoothstep(0.35, 1.9, s * 2.7 / max(n, 1e-3)); }
+struct Frond { c: vec2f, ax: vec2f, L: f32, W: f32 }
+fn duckHash(x: f32) -> f32 { var p = fract(x * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+fn frondOf(lf: vec4f, lb: vec4f, k: i32) -> Frond { let ax = vec2f(cos(lb.x), sin(lb.x)); var f = Frond(lf.xy, ax, lf.z, lf.z * lb.z); if (k == 0) { return f; } let node = lf.xy - ax * 0.7 * lf.z; let fk = f32(k); let side = select(1.0, -1.0, k == 2); let back = side * (0.5 + 0.6 * duckHash(lb.y + fk * 3.1) + select(0.0, 0.5, k == 3)); let dax = rot2(-ax, back); let L = lf.z * select(mix(0.45, 0.85, duckHash(lb.y + fk * 5.7)), mix(0.25, 0.4, duckHash(lb.y + 9.3)), k == 3); f.ax = dax; f.L = L; f.W = L * lb.z * mix(0.9, 1.05, duckHash(lb.y + fk * 7.9)); f.c = node + dax * 0.72 * L; return f; }
+fn frondAt(p: vec2f, f: Frond, world: vec2f) -> vec3f { var d = p - f.c; d -= world * round(d / world); let x = dot(d, f.ax) / f.L; let y = (f.ax.x * d.y - f.ax.y * d.x) / f.L; let r = length(vec2f(x, y * f.L / (f.W * (1.0 + 0.12 * clamp(x, -1.0, 1.0))))); return vec3f(x, y, (r - 1.0) * f.W); }
+fn duckShade(p: vec2f, lf: vec4f, lb: vec4f, world: vec2f) -> f32 { if (lf.w <= 0.0) { return 0.0; } var sh = 0.0; for (var k = 0; k <= i32(lb.w); k++) { let a = frondAt(p, frondOf(lf, lb, k), world); sh = max(sh, 1.0 - smoothstep(-1.2, 1.2, a.z)); } return lf.w * sh; }
+fn hsl2rgb(h: f32, s: f32, l: f32) -> vec3f { let k = (vec3f(0.0, 8.0, 4.0) + vec3f(h * 12.0)) % vec3f(12.0); let a = s * min(l, 1.0 - l); return vec3f(l) - a * clamp(min(k - vec3f(3.0), vec3f(9.0) - k), vec3f(-1.0), vec3f(1.0)); }
+fn roleColor(g: Genome, r: u32) -> vec3f { return hsl2rgb(fract(g.hue + f32(r) * g.roleHue + 1.0), g.sat, g.lum * (1.0 - 0.08 * f32(r))); }
+override IDLE_HAND = false;
+override IDLE_DRY = false;
+override IDLE_RAIN = false;
+struct Sim { world: vec2f, grid: vec2u, count: u32, frame: u32, dt: f32, time: f32, season: f32, abio: f32, seed: u32, maxSpeed: f32, seedKinds: u32, pSilt: f32, wph0: f32, pHusk: f32, ambient: f32, wph1: f32, wph2: f32, wph3: f32, waves: array<vec4f, 4>, tide: array<vec4f, 4>, tidePh: vec4f, rock: vec4f, tick: u32, ticks: u32, tbg: f32, maxScan: u32, pond: vec4f, weather: vec4f, duck: vec4f, duckB: vec4f, drops: array<vec4f, 4>, hand: Hand, watch: vec4f, watchEv: vec4u, edgePh: vec4f, wraps: vec4u, }
+struct Hand { lamp: vec4f, stage: vec4f, rod: vec4f, cut: vec4f, more: vec4f, ids: vec4u, suck: vec4f, needle: vec4f, wake: vec4f, eddies: array<vec4f, 20>, }
+@group(0) @binding(0) var<uniform> sim: Sim;
+@group(0) @binding(1) var<storage, read_write> parts: array<Particle>;
+@group(0) @binding(2) var<storage, read_write> sortedFull: array<Particle>;
+@group(0) @binding(9) var<storage, read_write> intent: array<vec4u>;
+@group(0) @binding(10) var<storage, read_write> genomes: array<Genome>;
+@group(0) @binding(11) var<storage, read_write> ledger: array<atomic<u32>>;
+const SPL_WORDS = 22529u;
+const SPL_CAUSE = 1025u;
+const SPL_NC = 8u;
+fn splBase() -> u32 { return arrayLength(&ledger) - SPL_WORDS - HAND_WORDS - NOTE_WORDS - HEAT_ACC_WORDS; }
+const HAND_WORDS = 38732u;
+const NOTE_WORDS = 16388u;
+const NOTE_MAX = 2048u;
+const NOTE_W = 8u;
+const EV_BITE = 3u;
+const EV_SPARK = 13u;
+const EV_ROT = 14u;
+fn noteAt() -> u32 { return arrayLength(&ledger) - NOTE_WORDS - HEAT_ACC_WORDS; }
+fn watched(pos: vec2f) -> bool { var d = pos - sim.watch.xy; d -= sim.world * floor(d / sim.world); return sim.watch.z > 0.0 && d.x < sim.watch.z && d.y < sim.watch.w; }
+fn note(ev: u32, kind: u32, id: u32, pos: vec2f, ak: u32, aid: u32, apos: vec2f) { if (!watched(pos) || (sim.watchEv.x & (1u << (ev & 31u))) == 0u) { return; } if ((ev & 31u) == EV_BITE && pcg(id ^ (sim.tick * 2654435761u)) > sim.watchEv.y) { return; } let b = noteAt(); let o = b + 4u + (atomicAdd(&ledger[b], 1u) % NOTE_MAX) * NOTE_W; atomicStore(&ledger[o], ev | ((kind & 1023u) << 5u) | ((ak & 1023u) << 15u)); atomicStore(&ledger[o + 1u], id); atomicStore(&ledger[o + 2u], aid); atomicStore(&ledger[o + 3u], bitcast<u32>(pos.x)); atomicStore(&ledger[o + 4u], bitcast<u32>(pos.y)); atomicStore(&ledger[o + 5u], sim.tick); atomicStore(&ledger[o + 6u], bitcast<u32>(apos.x)); atomicStore(&ledger[o + 7u], bitcast<u32>(apos.y)); }
+fn noteSelf(ev: u32, kind: u32, id: u32, pos: vec2f) { note(ev, kind, id, pos, 0u, NONE, pos); }
+const HEAT_ACC_WORDS = 2u * MAX_CELLS + 4u + 64u;
+fn heatAccAt() -> u32 { return arrayLength(&ledger) - HEAT_ACC_WORDS; }
+@group(0) @binding(13) var<storage, read_write> frameCtr: array<atomic<u32>, 12>;
+@group(0) @binding(22) var<storage, read> stoneCells: array<u32>;
+@group(0) @binding(16) var<storage, read_write> stoneList: array<u32>;
+@group(0) @binding(18) var<storage, read> thermal: array<f32>;
+const HEAT_ON = true;
+const POND = true;
+const TREF = 16.0;
+const HEAT_FIX = 1048576.0;
+const FRAMBOID_COL = 4285772748u;
+fn pcg(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+fn rnd(s: ptr<function, u32>) -> f32 { *s = pcg(*s); return f32(*s >> 8u) / 16777216.0; }
+fn gauss(s: ptr<function, u32>) -> f32 { return (rnd(s) + rnd(s) + rnd(s) - 1.5) * 2.0; }
+fn r4(s: ptr<function, u32>) -> vec4f { return vec4f(rnd(s), rnd(s), rnd(s), rnd(s)) * 2.0 - 1.0; }
+fn cellOf(p: vec2f) -> u32 { let g = vec2i(sim.grid); let c = clamp(vec2i(floor(p)), vec2i(0), g - vec2i(1)); return u32(c.y) * sim.grid.x + u32(c.x); }
+fn handD(p: vec2f, c: vec2f) -> vec2f { var d = p - c; d -= sim.world * round(d / sim.world); return d; }
+fn disc(d: vec2f, r: f32) -> f32 { return 1.0 - smoothstep(0.94 * r, r, length(d)); }
+const NEEDLE_W = 0.45;
+const NEEDLE_TAPER = 3.0;
+fn needleW(s: f32) -> f32 { return NEEDLE_W * pow(clamp(s / NEEDLE_TAPER, 0.0, 1.0), 0.6); }
+fn lampLight(p: vec2f, l: f32) -> f32 { let lp = sim.hand.lamp; if (IDLE_HAND || lp.w == 0.0) { return l; } let b = lp.w * disc(handD(p, lp.xy), lp.z); return select(l * (1.0 + b), l + b, b > 0.0); }
+fn wakeFlow(p: vec2f) -> vec2f { let R = sim.hand.wake.x; if (IDLE_HAND || R <= 0.0) { return vec2f(0.0); } var v = vec2f(0.0); for (var k = 0u; k < 20u; k++) { let e = sim.hand.eddies[k]; let d = handD(p, e.xy); v += e.zw * (R * R / (dot(d, d) + R * R)); } return v; }
+fn handPush(p: vec2f) -> vec2f { if (IDLE_HAND) { return vec2f(0.0); } return needlePush(p) + rodPush(p); }
+fn needlePush(p: vec2f) -> vec2f { let nd = sim.hand.needle; let L = length(nd.zw); if (L <= 0.0) { return vec2f(0.0); } let ax = nd.zw / L; let pp = vec2f(-ax.y, ax.x); let a = handD(p, nd.xy); let s = dot(a, ax); if (s > L) { return vec2f(0.0); } let lat = dot(a, pp); if (sim.hand.more.y > 0.0) { let m = handD(nd.xy, sim.hand.cut.xy); let was = lat + dot(m, pp); if (was * lat < 0.0) { let sc = s + dot(m, ax) - was / (was - lat) * dot(m, ax); if (sc >= 0.0 && sc <= L && s >= 0.0) { return pp * (sign(was) * (needleW(s) + 0.06) - lat); } } } let q = a - ax * clamp(s, 0.0, L); let l = length(q); let w = needleW(clamp(s, 0.0, L)) + 0.06; if (l >= w) { return vec2f(0.0); } let side = select(pp * sign(lat + 1e-9), q / max(l, 1e-9), l > 1e-5); return side * (w - l); }
+fn rodPush(p: vec2f) -> vec2f { let R = sim.hand.more.x; if (R <= 0.0) { return vec2f(0.0); } let a = handD(p, sim.hand.rod.xy); let m = handD(sim.hand.rod.xy, sim.hand.rod.zw); let w = R + 0.04; let ml = dot(m, m); if (ml > 1e-10) { let b = a + m; let t = dot(b, m) / ml; let side = b - m * t; let sl = length(side); if (t > 0.0 && t < 1.0 && sl < R) { let u = select(vec2f(-m.y, m.x) * inverseSqrt(ml) * sign(fract(dot(p, vec2f(12.9898, 78.233))) - 0.5 + 1e-6), side / sl, sl > 1e-5); return u * (w - sl); } } let l = length(a); if (l >= w) { return vec2f(0.0); } return select(vec2f(w, 0.0), a / max(l, 1e-9) * (w - l), l > 1e-5); }
+fn openFlow(p: vec2f) -> vec2f { var v = vec2f(0.0); var wph = array<f32, 4>(sim.wph0, sim.wph1, sim.wph2, sim.wph3); for (var k = 0u; k < 4u; k++) { let w = sim.waves[k]; let ph = w.x * p.x + w.y * p.y + w.z * sim.time + wph[k]; v += vec2f(w.y, -w.x) * (cos(ph) * w.w / max(length(w.xy), 1e-4)); } return v * sim.weather.x + select(dropFlow(p), vec2f(0.0), IDLE_RAIN) + wakeFlow(p); }
+fn dropFlow(p: vec2f) -> vec2f { var v = vec2f(0.0); for (var k = 0u; k < 4u; k++) { let dr = sim.drops[k]; let age = sim.time - dr.z; if (dr.w > 0.0 && age > 0.0 && age < 5.0) { var d = p - dr.xy; d -= sim.world * round(d / sim.world); let r = length(d); let x = (r - age * 7.0) / 2.5; let fade = 1.0 - smoothstep(0.3, 0.45, r / min(sim.world.x, sim.world.y)); v += d / max(r, 1e-3) * (dr.w * exp(-x * x) * (1.0 - age / 5.0) * fade); } } return v; }
+fn edgeSway(p: vec2f, n: vec2f, flow: vec2f) -> f32 { let t = sim.time; let push = clamp(dot(flow, n) * 0.5, -0.9, 0.9); let ph = sim.edgePh; let wob = sin(dot(p, swayK(vec2f(0.83, 0.56) * 0.9)) + (t * 0.7 + ph.x)) * sin(dot(p, swayK(vec2f(-0.42, 0.91) * 0.6)) - (t * 0.45 + ph.y)) + 0.5 * sin(dot(p, swayK(vec2f(0.29, -0.96) * 2.1)) + (t * 1.3 + ph.z)); return push + 0.12 * wob; }
+fn swayK(k: vec2f) -> vec2f { let q = 6.2831853 / sim.world; return round(k / q) * q; }
+fn flowWith(open: vec2f, pd: vec3f) -> vec2f { var v = open; if (pondOn()) { let gl = length(pd.yz); let dist = pd.x / max(gl, 1e-4); let n = pd.yz / max(gl, 1e-4); let calm = smoothstep(0.0, 1.0, dist); v -= n * (max(dot(v, n), 0.0) * (1.0 - calm)); v *= select(0.0, mix(0.3, 1.0, calm), dist > 0.0); } return v; }
+fn iceOn() -> bool { return HEAT_ON && bitcast<u32>(thermal[4u * MAX_CELLS]) != 0u; }
+fn pondOn() -> bool { return (!IDLE_DRY && POND && sim.pond.x < 1.0) || iceOn(); }
+fn blockCell(block: u32, x: i32, y: i32) -> f32 { return thermal[block * MAX_CELLS + wrapCell(x, y)]; }
+fn smoothField(block: u32, i: vec2i, t: vec2f) -> vec3f { var v: array<f32, 16>; for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) { v[y * 4 + x] = blockCell(block, i.x - 1 + x, i.y - 1 + y); } } let val = mix(mix(v[5], v[6], t.x), mix(v[9], v[10], t.x), t.y); let gx = mix(mix(v[6] - v[4], v[7] - v[5], t.x), mix(v[10] - v[8], v[11] - v[9], t.x), t.y) * 0.5; let gy = mix(mix(v[9] - v[1], v[10] - v[2], t.x), mix(v[13] - v[5], v[14] - v[6], t.x), t.y) * 0.5; return vec3f(val, gx, gy); }
+fn pondWith(p: vec2f, open: vec2f) -> vec3f { var e = vec3f(1.0, 0.0, 0.0); if (!pondOn()) { return e; } let u = p - 0.5; let i = vec2i(floor(u)); let t = u - floor(u); if (!IDLE_DRY && sim.pond.x < 1.0) { let r = smoothField(1u, i, t); e = vec3f(sim.pond.x - r.x, r.yz); let gl = length(r.yz); if (gl > 1e-5) { e.x += edgeSway(p, r.yz / gl, open) * gl; } } if (iceOn()) { let o = smoothField(3u, i, t); let ice = vec3f(0.5 - o.x, o.yz); if (shoreDist(ice) < shoreDist(e)) { e = ice; } } return e; }
+fn inIce(p: vec2f) -> bool { if (!iceOn()) { return false; } let u = p - 0.5; let i = vec2i(floor(u)); let t = u - floor(u); return mix(mix(blockCell(3u, i.x, i.y), blockCell(3u, i.x + 1, i.y), t.x), mix(blockCell(3u, i.x, i.y + 1), blockCell(3u, i.x + 1, i.y + 1), t.x), t.y) > 0.97; }
+fn shoreDist(pd: vec3f) -> f32 { return pd.x / max(length(pd.yz), 1e-4); }
+fn wrapPos(p: vec2f) -> vec2f { return p - sim.world * floor(p / sim.world); }
+fn heatCell(x: i32, y: i32) -> f32 { let gw = i32(sim.grid.x); let gh = i32(sim.grid.y); return thermal[u32(((y % gh) + gh) % gh) * sim.grid.x + u32(((x % gw) + gw) % gw)]; }
+fn wrapCell(x: i32, y: i32) -> u32 { let gw = i32(sim.grid.x); let gh = i32(sim.grid.y); return u32(((y % gh) + gh) % gh) * sim.grid.x + u32(((x % gw) + gw) % gw); }
+const REEF_FIX = 64.0;
+fn reefCell(x: i32, y: i32) -> f32 { return f32(stoneCells[wrapCell(x, y)] & 0xffffu) / REEF_FIX; }
+fn heatSample(p: vec2f) -> vec3f { if (!HEAT_ON) { return vec3f(TREF, 0.0, 0.0); } let u = p - 0.5; let i = vec2i(floor(u)); let t = u - floor(u); let a = heatCell(i.x, i.y); let b = heatCell(i.x + 1, i.y); let c = heatCell(i.x, i.y + 1); let d = heatCell(i.x + 1, i.y + 1); return vec3f(mix(mix(a, b, t.x), mix(c, d, t.x), t.y), mix(b - a, d - c, t.y), mix(c - a, d - b, t.x)); }
+fn depositHeat(p: vec2f, e: f32) { if (HEAT_ON && e > 0.0) { atomicAdd(&ledger[heatAccAt() + cellOf(p)], u32(e * HEAT_FIX + 0.5)); } }
+fn claimed(a: u32, v: u32) -> bool { return atomicCompareExchangeWeak(&ledger[a], 0u, v).exchanged; }
+fn deriveMetab(g: Genome) -> f32 { return (0.012 + 0.0032 * g.force + 0.012 * g.radius + 0.00012 * g.lifespan + 0.003 * (1.0 - g.advect) + 0.004 * g.size + 0.018 * g.swim * (1.0 - g.photo) + 0.006 * g.align + 0.004 * g.adhesion + 0.012 * g.calcify + 0.012 * abs(g.tail.z) + select(0.0, 0.008, sheathOf(g)) + select(0.0, 0.008, pierceOf(g)) + 0.0 * g.beat.x * g.beat.y * f32((g.dev.x >= 0x80000000u || g.tail.x > 0.0) && g.adhesion > 0.15)) * 0.75; }
+fn finalize(slot: u32) { let g = &genomes[slot]; let s = max((*g).dGlint + (*g).dHusk + (*g).dFlesh, 1e-3); (*g).dGlint = (*g).dGlint / s; (*g).dHusk = (*g).dHusk / s; (*g).dFlesh = (*g).dFlesh / s; (*g).metab = deriveMetab(*g); (*g).col = pack4x8unorm(vec4f(roleColor(*g, 0u), 1.0)); }
+fn claimSlot(k: u32) -> bool { if (!claimed(META_SLOT + k, 1u)) { return false; } let o = splBase() + SPL_CAUSE + k * SPL_NC; for (var c = 0u; c < SPL_NC; c++) { atomicStore(&ledger[o + c], 0u); } return true; }
+fn allocSlot(s: ptr<function, u32>) -> u32 { for (var t = 0u; t < 12u; t++) { *s = pcg(*s); let k = FIRST_LIFE + (*s % (MAXK - FIRST_LIFE)); if (claimSlot(k)) { return k; } } return NONE; }
+fn randomInto(slot: u32, s: ptr<function, u32>, t: f32) { var g: Genome; for (var r = 0u; r < 3u; r++) { g.sig[r] = vec4u(pack4x8snorm(r4(s)), pack4x8snorm(r4(s)), pack4x8snorm(r4(s)), pack4x8snorm(r4(s))); g.dev[r] = pack4x8unorm(vec4f(rnd(s), rnd(s), rnd(s), rnd(s))); } g.dev.w = pack4x8unorm(vec4f(0.0, rnd(s), rnd(s), rnd(s))); g.radius = mix(0.5, 0.95, rnd(s)); g.beta = mix(0.2, 0.4, rnd(s)); g.force = mix(2.0, 10.0, rnd(s)); g.drag = mix(0.03, 0.15, rnd(s)); g.lifespan = mix(50.0, 220.0, rnd(s)); g.reproE = mix(0.9, 2.2, rnd(s)); g.share = mix(0.35, 0.55, rnd(s)); g.dGlint = rnd(s); g.dHusk = rnd(s) * 0.6; let fl = rnd(s); g.dFlesh = fl * fl; g.mutRate = mix(0.005, 0.025, rnd(s)); g.hue = rnd(s); g.sat = mix(0.6, 1.0, rnd(s)); g.lum = mix(0.5, 0.72, rnd(s)); g.size = mix(0.6, 1.6, rnd(s)); g.shape = floor(rnd(s) * 12.0); let pu = rnd(s); g.pulse = pu * pu; g.roleHue = (rnd(s) - 0.5) * 0.3; g.advect = mix(0.1, 0.9, rnd(s)); let sw = rnd(s); g.swim = sw * sw * 1.6; g.align = rnd(s) * 0.8; let ph = rnd(s); g.photo = select(0.0, ph, ph > 0.5); let ad = rnd(s); g.adhesion = select(0.0, ad, ad > 0.5); let ca = rnd(s); g.calcify = select(0.0, ca, ca > 0.7); g.topt = clamp(t + gauss(s) * 3.0, 0.0, 45.0); g.tol = mix(3.0, 10.0, rnd(s)); g.beat = vec4f(select(0.0, mix(0.15, 0.5, rnd(s)), rnd(s) < 0.25), mix(0.5, 2.5, rnd(s)), mix(0.3, 1.2, rnd(s)), f32(rnd(s) < 0.25)); g.tail = vec4f(select(0.0, mix(0.3, 1.0, rnd(s)), rnd(s) < 0.2), rnd(s), select(0.0, mix(-0.6, 1.0, rnd(s)), rnd(s) < 0.3), 0.0); let jl = rnd(s); g.tail.w = select(0.0, mix(0.5, 1.0, rnd(s)), jl < 0.3); g.parent = 0u; g.serial = atomicAdd(&ledger[1], 1u) + 1u; g.born = sim.time; g.depth = 0u; genomes[slot] = g; finalize(slot); }
+fn newId() -> u32 { var id = atomicAdd(&ledger[0], 1u); if (id == NONE) { id = atomicAdd(&ledger[0], 1u); } return id; }
+fn rockGrad(c: vec2f, f: vec2f, cells: vec2f, seed: u32, salt: u32) -> f32 { let m = vec2u(c - cells * floor(c / cells)); let h = f32(pcg(seed ^ pcg(m.x * 7919u + m.y * 104729u + salt)) >> 8u) / 16777216.0; return dot(vec2f(h, fract(h * 37.17)) * 2.0 - 1.0, f) * 1.3; }
+fn rockNoise(p: vec2f, size: f32, seed: u32, salt: u32) -> f32 { let cells = max(vec2f(1.0), round(sim.world / size)); let q = p / sim.world * cells; let c = floor(q); let f = q - c; let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); let n = mix(mix(rockGrad(c, f, cells, seed, salt), rockGrad(c + vec2f(1.0, 0.0), f - vec2f(1.0, 0.0), cells, seed, salt), w.x), mix(rockGrad(c + vec2f(0.0, 1.0), f - vec2f(0.0, 1.0), cells, seed, salt), rockGrad(c + vec2f(1.0, 1.0), f - vec2f(1.0, 1.0), cells, seed, salt), w.x), w.y); return clamp(0.5 + 0.9 * n, 0.0, 1.0); }
+fn reefGround(p: vec2f) -> f32 { let L = 14.0; let seed = u32(sim.rock.z); let w = p + (vec2f(rockNoise(p, 0.7 * L, seed, 21u), rockNoise(p, 0.7 * L, seed, 22u)) - 0.5) * 1.2 * L; return 2.0 * smoothstep(0.25, 0.75, 0.7 * rockNoise(w, L, seed, 23u) + 0.3 * rockNoise(w, 0.35 * L, seed, 24u)) - 1.0; }
+var<workgroup> sh: array<u32, 256>;
+var<workgroup> stoneN: atomic<u32>;
+var<workgroup> stoneBase: u32;
+@compute @workgroup_size(256) fn matterMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) l: u32) { let i = gid.x; if (l == 0u) { atomicStore(&stoneN, 0u); } workgroupBarrier(); var slot = NONE; if (i < sim.count && (sortedFull[i].kind == STONE || sortedFull[i].kind == FRAMBOID)) { slot = atomicAdd(&stoneN, 1u); } workgroupBarrier(); if (l == 0u) { stoneBase = atomicAdd(&frameCtr[9], atomicLoad(&stoneN)); } let base = workgroupUniformLoad(&stoneBase); if (slot != NONE) { stoneList[base + slot] = i; } if (i >= sim.count) { return; } var p = sortedFull[i]; if (p.kind >= FIRST_LIFE) { return; } if (p.kind == STONE || p.kind == FRAMBOID) { var wear = 1.0; let framboid = p.kind == FRAMBOID; if (framboid) { if (((sim.frame + p.id) & 7u) == 0u) { depositHeat(p.pos, 1.5 * sim.dt * 8.0); } wear = pow(2.0, (heatSample(p.pos).x - TREF) / 10.0); } else if ((p.info & 15u) != 0u) { let u = p.pos - 0.5; let i0 = vec2i(floor(u)); let t = u - floor(u); let here = mix(mix(reefCell(i0.x, i0.y), reefCell(i0.x + 1, i0.y), t.x), mix(reefCell(i0.x, i0.y + 1), reefCell(i0.x + 1, i0.y + 1), t.x), t.y); wear = mix(3.0, 0.3, smoothstep(2.0, 8.0, here)); if (((sim.frame + (i >> 6u)) & 7u) == 0u) { let holds = 14.0 * mix(0.15, 1.0, smoothstep(0.4, 1.0, reefGround(p.pos))); wear += 8.0 * 4.0 * max(0.0, here - holds); } } p.energy -= sim.dt * wear; p.age += sim.dt; p.vel = vec2f(0.0); if (p.energy <= 0.0) { let reefGrain = !framboid && (p.info & 15u) != 0u; p.kind = SILT; p.energy = 0.0; p.age = 0.0; p.info = (p.info & 0xffffffc0u) | select(7u, 13u, framboid) | select(0u, 16u, reefGrain); } parts[i] = p; return; } var s = pcg((p.id * 1664525u) ^ pcg(sim.frame * 2654435761u + sim.seed)); let heatHere = heatSample(p.pos); let T = heatHere.x; let warm = (T - TREF) / 10.0; let hot = T - sim.tbg; let keep = exp(-sim.dt / 0.5); let kick = vec2f(rnd(&s) - 0.5, rnd(&s) - 0.5) * (0.5 * sqrt((1.0 - keep * keep) * sim.dt / (2.0 * 0.5)) * select(1.0, sqrt(max(T, 0.0) + 10.0) / 5.0990195135927845, HEAT_ON)); let open = openFlow(p.pos); let pd = pondWith(p.pos, open); let flow = flowWith(open, pd); let w = p.vel - flow; let jit = w * (keep * min(1.0, 0.05 / max(length(w), 1e-6))) + kick; var vel = flow + jit; let dryHere = pd.x < 0.0; if (pondOn()) { let sd = shoreDist(pd); let pull = sim.pond.w; if (dryHere) { vel = vec2f(0.0); } else if (pull > 0.0 && sd < 1.2) { vel += pd.yz / max(length(pd.yz), 1e-4) * (1.2 * pull * (1.0 - sd / 1.2)); } } let frozen = inIce(p.pos); if (frozen) { vel = vec2f(0.0); } let moved = p.pos + vel * sim.dt; let pos = select(wrapPos(moved + handPush(moved)), p.pos, frozen); p.age += sim.dt; if (p.kind == SILT) { var spark = false; if (sim.abio > 0.0 && !dryHere) { let r = rnd(&s); if (r < sim.abio * 8.08) { let tide = lampLight(pos, (tideAt(pos, sim.world, sim.time, sim.tide, sim.tidePh) * sim.season + 0.2 * sim.ambient) * sim.pond.z * (1.0 - duckShade(pos, sim.duck, sim.duckB, sim.world))); spark = r < sim.abio * 2.0 * clamp(tide, 0.0, 1.0) * (1.0 + 3.0 * smoothstep(4.0, 20.0, hot)); } } if (spark) { let k = allocSlot(&s); if (k != NONE) { randomInto(k, &s, T); p.kind = k; p.energy = 0.9; p.age = 0.0; p.id = newId(); p.col = genomes[k].col; p.info = 8u; noteSelf(EV_SPARK, k, p.id, pos); intent[i] = vec4u(0u, 0u, NONE, NONE); vel = vec2f(0.0); atomicAdd(&ledger[4], 1u); } } } else if (p.kind == HUSK) { let rot = min(0.011 * pow(2.5, warm) * select(1.0, 0.15, dryHere) * sim.dt, max(p.energy, 0.0)); p.energy -= rot; if (((sim.frame + p.id) & 7u) == 0u) { depositHeat(p.pos, rot * 8.0 * 0.3); } if (p.energy < 0.08) { noteSelf(EV_ROT, HUSK, p.id, pos); p.kind = SILT; p.energy = 0.0; p.age = 0.0; p.info = (p.info & 0xffffffc0u) | 4u; let pile = f32(atomicLoad(&ledger[heatAccAt() + MAX_CELLS + cellOf(p.pos)])); if (HEAT_ON && rnd(&s) < 0.1 * smoothstep(3.0, 8.0, pile) * (1.0 - smoothstep(0.0, 6.0, hot))) { p.kind = FRAMBOID; p.energy = 300.0 * (0.5 + rnd(&s)); p.col = FRAMBOID_COL; p.info = (p.info & 0xffffffc0u) | 12u; vel = vec2f(0.0); atomicAdd(&ledger[META_ENERGY + 58u], 1u); } } } p.pos = pos; p.vel = vel; parts[i] = p; }

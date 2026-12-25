@@ -1,0 +1,4194 @@
+[
+ {
+  "i": 0,
+  "kind": "c",
+  "label": "casProbe",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "casProbe.0.compute.wgsl",
+    "entry": "main",
+    "constants": {},
+    "chars": 193
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "main"
+   },
+   "label": "casProbe"
+  }
+ },
+ {
+  "i": 1,
+  "kind": "c",
+  "label": "lifeMainCoarse",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "lifeMainCoarse.1.compute.wgsl",
+    "entry": "lifeMain",
+    "constants": {
+     "COARSE": 1
+    },
+    "chars": 57424
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "lifeMain",
+    "constants": {
+     "COARSE": 1
+    }
+   },
+   "label": "lifeMainCoarse"
+  }
+ },
+ {
+  "i": 2,
+  "kind": "c",
+  "label": "pointPrep",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "pointPrep.2.compute.wgsl",
+    "entry": "pointPrep",
+    "constants": {
+     "NECKS": 1
+    },
+    "chars": 52870
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "pointPrep",
+    "constants": {
+     "NECKS": 1
+    }
+   },
+   "label": "pointPrep"
+  }
+ },
+ {
+  "i": 3,
+  "kind": "r",
+  "label": "fsComposite",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsComposite.3.vertex.wgsl",
+    "entry": "vsComp",
+    "constants": {},
+    "chars": 325
+   },
+   "fragment": {
+    "file": "fsComposite.3.fragment.wgsl",
+    "entry": "fsComposite",
+    "constants": {
+     "MICRO_SUSPENSION": 0
+    },
+    "chars": 56394
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsComp"
+   },
+   "fragment": {
+    "entryPoint": "fsComposite",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ],
+    "constants": {
+     "MICRO_SUSPENSION": 0
+    }
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsComposite"
+  }
+ },
+ {
+  "i": 4,
+  "kind": "c",
+  "label": "senseMainCoarse",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "senseMainCoarse.4.compute.wgsl",
+    "entry": "senseMain",
+    "constants": {
+     "COARSE": 1
+    },
+    "chars": 27536
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "senseMain",
+    "constants": {
+     "COARSE": 1
+    }
+   },
+   "label": "senseMainCoarse"
+  }
+ },
+ {
+  "i": 5,
+  "kind": "r",
+  "label": "fsBridge+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsBridge_live.5.vertex.wgsl",
+    "entry": "vsBridge",
+    "constants": {},
+    "chars": 39854
+   },
+   "fragment": {
+    "file": "fsBridge_live.5.fragment.wgsl",
+    "entry": "fsBridge",
+    "constants": {},
+    "chars": 11470
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsBridge",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsBridge",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 0
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsBridge+live"
+  }
+ },
+ {
+  "i": 6,
+  "kind": "r",
+  "label": "fsPointRec+big",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_big.6.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 0
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_big.6.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 1,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 1,
+     "BITE_FX": 1,
+     "ARCH_MODE": 3
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 0
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 1,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 1,
+     "BITE_FX": 1,
+     "ARCH_MODE": 3
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+big"
+  }
+ },
+ {
+  "i": 7,
+  "kind": "c",
+  "label": "listMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "listMain.7.compute.wgsl",
+    "entry": "listMain",
+    "constants": {},
+    "chars": 28824
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "listMain"
+   },
+   "label": "listMain"
+  }
+ },
+ {
+  "i": 8,
+  "kind": "r",
+  "label": "fsIce",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsIce.8.vertex.wgsl",
+    "entry": "vsComp",
+    "constants": {},
+    "chars": 325
+   },
+   "fragment": {
+    "file": "fsIce.8.fragment.wgsl",
+    "entry": "fsIce",
+    "constants": {},
+    "chars": 36553
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsComp"
+   },
+   "fragment": {
+    "entryPoint": "fsIce",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsIce"
+  }
+ },
+ {
+  "i": 9,
+  "kind": "r",
+  "label": "fsPointRec+tiny",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_tiny.9.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 1
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_tiny.9.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 0,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 3
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 1
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 0,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 3
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+tiny"
+  }
+ },
+ {
+  "i": 10,
+  "kind": "c",
+  "label": "bodyTick",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "bodyTick.10.compute.wgsl",
+    "entry": "bodyTick",
+    "constants": {
+     "SUBSTEP": 1
+    },
+    "chars": 16231
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "bodyTick",
+    "constants": {
+     "SUBSTEP": 1
+    }
+   },
+   "label": "bodyTick"
+  }
+ },
+ {
+  "i": 11,
+  "kind": "r",
+  "label": "fsField",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsField.11.vertex.wgsl",
+    "entry": "vsComp",
+    "constants": {},
+    "chars": 325
+   },
+   "fragment": {
+    "file": "fsField.11.fragment.wgsl",
+    "entry": "fsField",
+    "constants": {},
+    "chars": 22311
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "label": "fsField",
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "vertex": {
+    "entryPoint": "vsComp"
+   },
+   "fragment": {
+    "entryPoint": "fsField",
+    "targets": [
+     {
+      "format": "rgba16float"
+     },
+     {
+      "format": "rgba16float"
+     },
+     {
+      "format": "rgba16float"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "i": 12,
+  "kind": "c",
+  "label": "matterMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "matterMain.12.compute.wgsl",
+    "entry": "matterMain",
+    "constants": {},
+    "chars": 21830
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "matterMain"
+   },
+   "label": "matterMain"
+  }
+ },
+ {
+  "i": 13,
+  "kind": "r",
+  "label": "fsStone",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsStone.13.vertex.wgsl",
+    "entry": "vsStone",
+    "constants": {},
+    "chars": 6816
+   },
+   "fragment": {
+    "file": "fsStone.13.fragment.wgsl",
+    "entry": "fsStone",
+    "constants": {},
+    "chars": 19131
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "label": "fsStone",
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "depthStencil": {
+    "format": "depth32float",
+    "depthWriteEnabled": true,
+    "depthCompare": "greater"
+   },
+   "vertex": {
+    "entryPoint": "vsStone"
+   },
+   "fragment": {
+    "entryPoint": "fsStone",
+    "targets": [
+     {
+      "format": "rgba16float"
+     },
+     {
+      "format": "rgba16float"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "i": 14,
+  "kind": "r",
+  "label": "fsStone edge",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsStone_edge.14.vertex.wgsl",
+    "entry": "vsStone",
+    "constants": {},
+    "chars": 6816
+   },
+   "fragment": {
+    "file": "fsStone_edge.14.fragment.wgsl",
+    "entry": "fsStone",
+    "constants": {
+     "STONE_EDGE": 1
+    },
+    "chars": 19131
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "label": "fsStone edge",
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "depthStencil": {
+    "format": "depth32float",
+    "depthWriteEnabled": false,
+    "depthCompare": "greater"
+   },
+   "vertex": {
+    "entryPoint": "vsStone"
+   },
+   "fragment": {
+    "entryPoint": "fsStone",
+    "constants": {
+     "STONE_EDGE": 1
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "src-alpha",
+        "dstFactor": "one-minus-src-alpha",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "max"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "src-alpha",
+        "dstFactor": "one-minus-src-alpha",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "zero",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "i": 15,
+  "kind": "r",
+  "label": "fsFlagellum+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsFlagellum_live.15.vertex.wgsl",
+    "entry": "vsFlagellum",
+    "constants": {},
+    "chars": 6877
+   },
+   "fragment": {
+    "file": "fsFlagellum_live.15.fragment.wgsl",
+    "entry": "fsFlagellum",
+    "constants": {},
+    "chars": 490
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFlagellum",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsFlagellum",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsFlagellum+live"
+  }
+ },
+ {
+  "i": 16,
+  "kind": "r",
+  "label": "fsEvent+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsEvent_live.16.vertex.wgsl",
+    "entry": "vsEvent",
+    "constants": {},
+    "chars": 2499
+   },
+   "fragment": {
+    "file": "fsEvent_live.16.fragment.wgsl",
+    "entry": "fsEvent",
+    "constants": {},
+    "chars": 4828
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsEvent",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsEvent",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsEvent+live"
+  }
+ },
+ {
+  "i": 17,
+  "kind": "c",
+  "label": "lerpApply",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "lerpApply.17.compute.wgsl",
+    "entry": "lerpApply",
+    "constants": {},
+    "chars": 1325
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "lerpApply"
+   },
+   "label": "lerpApply"
+  }
+ },
+ {
+  "i": 18,
+  "kind": "c",
+  "label": "lerpRestore",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "lerpRestore.18.compute.wgsl",
+    "entry": "lerpRestore",
+    "constants": {},
+    "chars": 600
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "lerpRestore"
+   },
+   "label": "lerpRestore"
+  }
+ },
+ {
+  "i": 19,
+  "kind": "c",
+  "label": "cullRows",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "cullRows.19.compute.wgsl",
+    "entry": "cullRows",
+    "constants": {},
+    "chars": 1566
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "cullRows"
+   },
+   "label": "cullRows"
+  }
+ },
+ {
+  "i": 20,
+  "kind": "c",
+  "label": "inbondReset",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "inbondReset.20.compute.wgsl",
+    "entry": "inbondReset",
+    "constants": {},
+    "chars": 1292
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "inbondReset"
+   },
+   "label": "inbondReset"
+  }
+ },
+ {
+  "i": 21,
+  "kind": "c",
+  "label": "inbondGather",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "inbondGather.21.compute.wgsl",
+    "entry": "inbondGather",
+    "constants": {},
+    "chars": 1663
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "inbondGather"
+   },
+   "label": "inbondGather"
+  }
+ },
+ {
+  "i": 22,
+  "kind": "c",
+  "label": "contactGather",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "contactGather.22.compute.wgsl",
+    "entry": "contactGather",
+    "constants": {},
+    "chars": 24639
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "contactGather"
+   },
+   "label": "contactGather"
+  }
+ },
+ {
+  "i": 23,
+  "kind": "c",
+  "label": "touchCarry",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "touchCarry.23.compute.wgsl",
+    "entry": "touchCarry",
+    "constants": {},
+    "chars": 3086
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "touchCarry"
+   },
+   "label": "touchCarry"
+  }
+ },
+ {
+  "i": 24,
+  "kind": "c",
+  "label": "flagellaStep",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "flagellaStep.24.compute.wgsl",
+    "entry": "flagellaStep",
+    "constants": {},
+    "chars": 11730
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "flagellaStep"
+   },
+   "label": "flagellaStep"
+  }
+ },
+ {
+  "i": 25,
+  "kind": "c",
+  "label": "eventSync",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "eventSync.25.compute.wgsl",
+    "entry": "eventSync",
+    "constants": {},
+    "chars": 9936
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "eventSync"
+   },
+   "label": "eventSync"
+  }
+ },
+ {
+  "i": 26,
+  "kind": "c",
+  "label": "seedMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "seedMain.26.compute.wgsl",
+    "entry": "seedMain",
+    "constants": {},
+    "chars": 6256
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "seedMain"
+   },
+   "label": "seedMain"
+  }
+ },
+ {
+  "i": 27,
+  "kind": "c",
+  "label": "resolveCount",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "resolveCount.27.compute.wgsl",
+    "entry": "resolveCount",
+    "constants": {},
+    "chars": 14225
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "resolveCount"
+   },
+   "label": "resolveCount"
+  }
+ },
+ {
+  "i": 28,
+  "kind": "c",
+  "label": "scanBlocks",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "scanBlocks.28.compute.wgsl",
+    "entry": "scanBlocks",
+    "constants": {},
+    "chars": 785
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "scanBlocks"
+   },
+   "label": "scanBlocks"
+  }
+ },
+ {
+  "i": 29,
+  "kind": "c",
+  "label": "scanSums",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "scanSums.29.compute.wgsl",
+    "entry": "scanSums",
+    "constants": {},
+    "chars": 753
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "scanSums"
+   },
+   "label": "scanSums"
+  }
+ },
+ {
+  "i": 30,
+  "kind": "c",
+  "label": "scanAdd",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "scanAdd.30.compute.wgsl",
+    "entry": "scanAdd",
+    "constants": {},
+    "chars": 316
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "scanAdd"
+   },
+   "label": "scanAdd"
+  }
+ },
+ {
+  "i": 31,
+  "kind": "c",
+  "label": "scatterMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "scatterMain.31.compute.wgsl",
+    "entry": "scatterMain",
+    "constants": {},
+    "chars": 5340
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "scatterMain"
+   },
+   "label": "scatterMain"
+  }
+ },
+ {
+  "i": 32,
+  "kind": "c",
+  "label": "censusMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "censusMain.32.compute.wgsl",
+    "entry": "censusMain",
+    "constants": {},
+    "chars": 1177
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "censusMain"
+   },
+   "label": "censusMain"
+  }
+ },
+ {
+  "i": 33,
+  "kind": "c",
+  "label": "heatMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "heatMain.33.compute.wgsl",
+    "entry": "heatMain",
+    "constants": {},
+    "chars": 11864
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "heatMain"
+   },
+   "label": "heatMain"
+  }
+ },
+ {
+  "i": 34,
+  "kind": "c",
+  "label": "bondBackMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "bondBackMain.34.compute.wgsl",
+    "entry": "bondBackMain",
+    "constants": {},
+    "chars": 1675
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "bondBackMain"
+   },
+   "label": "bondBackMain"
+  }
+ },
+ {
+  "i": 35,
+  "kind": "c",
+  "label": "mutateMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "mutateMain.35.compute.wgsl",
+    "entry": "mutateMain",
+    "constants": {},
+    "chars": 7674
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "mutateMain"
+   },
+   "label": "mutateMain"
+  }
+ },
+ {
+  "i": 36,
+  "kind": "c",
+  "label": "contactMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "contactMain.36.compute.wgsl",
+    "entry": "contactMain",
+    "constants": {},
+    "chars": 11207
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "contactMain"
+   },
+   "label": "contactMain"
+  }
+ },
+ {
+  "i": 37,
+  "kind": "c",
+  "label": "bodyArgs",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "bodyArgs.37.compute.wgsl",
+    "entry": "bodyArgs",
+    "constants": {},
+    "chars": 295
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "bodyArgs"
+   },
+   "label": "bodyArgs"
+  }
+ },
+ {
+  "i": 38,
+  "kind": "c",
+  "label": "injectSlots",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "injectSlots.38.compute.wgsl",
+    "entry": "injectSlots",
+    "constants": {},
+    "chars": 3250
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "injectSlots"
+   },
+   "label": "injectSlots"
+  }
+ },
+ {
+  "i": 39,
+  "kind": "c",
+  "label": "injectCells",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "injectCells.39.compute.wgsl",
+    "entry": "injectCells",
+    "constants": {},
+    "chars": 3617
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "injectCells"
+   },
+   "label": "injectCells"
+  }
+ },
+ {
+  "i": 40,
+  "kind": "c",
+  "label": "injectBonds",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "injectBonds.40.compute.wgsl",
+    "entry": "injectBonds",
+    "constants": {},
+    "chars": 1320
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "injectBonds"
+   },
+   "label": "injectBonds"
+  }
+ },
+ {
+  "i": 41,
+  "kind": "c",
+  "label": "pickMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "pickMain.41.compute.wgsl",
+    "entry": "pickMain",
+    "constants": {},
+    "chars": 1404
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "pickMain"
+   },
+   "label": "pickMain"
+  }
+ },
+ {
+  "i": 42,
+  "kind": "c",
+  "label": "trackNear",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "trackNear.42.compute.wgsl",
+    "entry": "trackNear",
+    "constants": {},
+    "chars": 1077
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "trackNear"
+   },
+   "label": "trackNear"
+  }
+ },
+ {
+  "i": 43,
+  "kind": "c",
+  "label": "trackArgs",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "trackArgs.43.compute.wgsl",
+    "entry": "trackArgs",
+    "constants": {},
+    "chars": 737
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "trackArgs"
+   },
+   "label": "trackArgs"
+  }
+ },
+ {
+  "i": 44,
+  "kind": "c",
+  "label": "listenMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "listenMain.44.compute.wgsl",
+    "entry": "listenMain",
+    "constants": {},
+    "chars": 7467
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "listenMain"
+   },
+   "label": "listenMain"
+  }
+ },
+ {
+  "i": 45,
+  "kind": "c",
+  "label": "watchMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "watchMain.45.compute.wgsl",
+    "entry": "watchMain",
+    "constants": {},
+    "chars": 785
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "watchMain"
+   },
+   "label": "watchMain"
+  }
+ },
+ {
+  "i": 46,
+  "kind": "c",
+  "label": "watchNear",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "watchNear.46.compute.wgsl",
+    "entry": "watchNear",
+    "constants": {},
+    "chars": 1039
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "watchNear"
+   },
+   "label": "watchNear"
+  }
+ },
+ {
+  "i": 47,
+  "kind": "c",
+  "label": "watchArgs",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "watchArgs.47.compute.wgsl",
+    "entry": "watchArgs",
+    "constants": {},
+    "chars": 551
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "watchArgs"
+   },
+   "label": "watchArgs"
+  }
+ },
+ {
+  "i": 48,
+  "kind": "c",
+  "label": "surveyMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "surveyMain.48.compute.wgsl",
+    "entry": "surveyMain",
+    "constants": {},
+    "chars": 2569
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "surveyMain"
+   },
+   "label": "surveyMain"
+  }
+ },
+ {
+  "i": 49,
+  "kind": "c",
+  "label": "noteMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "noteMain.49.compute.wgsl",
+    "entry": "noteMain",
+    "constants": {},
+    "chars": 4710
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "noteMain"
+   },
+   "label": "noteMain"
+  }
+ },
+ {
+  "i": 50,
+  "kind": "c",
+  "label": "seaShiftMap",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "seaShiftMap.50.compute.wgsl",
+    "entry": "seaShiftMap",
+    "constants": {},
+    "chars": 15827
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "seaShiftMap"
+   },
+   "label": "seaShiftMap"
+  }
+ },
+ {
+  "i": 51,
+  "kind": "c",
+  "label": "seaFieldMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "seaFieldMain.51.compute.wgsl",
+    "entry": "seaFieldMain",
+    "constants": {},
+    "chars": 9130
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "seaFieldMain"
+   },
+   "label": "seaFieldMain"
+  }
+ },
+ {
+  "i": 52,
+  "kind": "c",
+  "label": "opticsMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "opticsMain.52.compute.wgsl",
+    "entry": "opticsMain",
+    "constants": {},
+    "chars": 6532
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "opticsMain"
+   },
+   "label": "opticsMain"
+  }
+ },
+ {
+  "i": 53,
+  "kind": "c",
+  "label": "iceShowMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "iceShowMain.53.compute.wgsl",
+    "entry": "iceShowMain",
+    "constants": {},
+    "chars": 795
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "iceShowMain"
+   },
+   "label": "iceShowMain"
+  }
+ },
+ {
+  "i": 54,
+  "kind": "c",
+  "label": "iceArgsMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "iceArgsMain.54.compute.wgsl",
+    "entry": "iceArgsMain",
+    "constants": {},
+    "chars": 474
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "iceArgsMain"
+   },
+   "label": "iceArgsMain"
+  }
+ },
+ {
+  "i": 55,
+  "kind": "c",
+  "label": "iceAxesMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "iceAxesMain.55.compute.wgsl",
+    "entry": "iceAxesMain",
+    "constants": {},
+    "chars": 2399
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "iceAxesMain"
+   },
+   "label": "iceAxesMain"
+  }
+ },
+ {
+  "i": 56,
+  "kind": "c",
+  "label": "seaInit",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "seaInit.56.compute.wgsl",
+    "entry": "seaInit",
+    "constants": {},
+    "chars": 1001
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "seaInit"
+   },
+   "label": "seaInit"
+  }
+ },
+ {
+  "i": 57,
+  "kind": "c",
+  "label": "seaSpectrum",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "seaSpectrum.57.compute.wgsl",
+    "entry": "seaSpectrum",
+    "constants": {},
+    "chars": 2629
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "seaSpectrum"
+   },
+   "label": "seaSpectrum"
+  }
+ },
+ {
+  "i": 58,
+  "kind": "c",
+  "label": "fftRows",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "fftRows.58.compute.wgsl",
+    "entry": "fftRows",
+    "constants": {},
+    "chars": 1399
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "fftRows"
+   },
+   "label": "fftRows"
+  }
+ },
+ {
+  "i": 59,
+  "kind": "c",
+  "label": "fftCols",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "fftCols.59.compute.wgsl",
+    "entry": "fftCols",
+    "constants": {},
+    "chars": 1425
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "fftCols"
+   },
+   "label": "fftCols"
+  }
+ },
+ {
+  "i": 60,
+  "kind": "c",
+  "label": "seaMip",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "seaMip.60.compute.wgsl",
+    "entry": "seaMip",
+    "constants": {},
+    "chars": 765
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "seaMip"
+   },
+   "label": "seaMip"
+  }
+ },
+ {
+  "i": 61,
+  "kind": "c",
+  "label": "splatMain",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "splatMain.61.compute.wgsl",
+    "entry": "splatMain",
+    "constants": {},
+    "chars": 23143
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "splatMain"
+   },
+   "label": "splatMain"
+  }
+ },
+ {
+  "i": 62,
+  "kind": "c",
+  "label": "pointPrepArgs",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "pointPrepArgs.62.compute.wgsl",
+    "entry": "pointPrepArgs",
+    "constants": {},
+    "chars": 457
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "pointPrepArgs"
+   },
+   "label": "pointPrepArgs"
+  }
+ },
+ {
+  "i": 63,
+  "kind": "r",
+  "label": "fsDown",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsDown.63.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsDown.63.fragment.wgsl",
+    "entry": "fsDown",
+    "constants": {},
+    "chars": 617
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsDown",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsDown"
+  }
+ },
+ {
+  "i": 64,
+  "kind": "r",
+  "label": "fsStoneCache",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsStoneCache.64.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsStoneCache.64.fragment.wgsl",
+    "entry": "fsStoneCache",
+    "constants": {},
+    "chars": 8097
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsStoneCache",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsStoneCache"
+  }
+ },
+ {
+  "i": 65,
+  "kind": "r",
+  "label": "fsStoneLit",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsStoneLit.65.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsStoneLit.65.fragment.wgsl",
+    "entry": "fsStoneLit",
+    "constants": {},
+    "chars": 1703
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "label": "fsStoneLit",
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsStoneLit",
+    "targets": [
+     {
+      "format": "rgba16float"
+     },
+     {
+      "format": "rgba16float"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "i": 66,
+  "kind": "r",
+  "label": "fsStoneLitScene",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsStoneLitScene.66.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsStoneLitScene.66.fragment.wgsl",
+    "entry": "fsStoneLitScene",
+    "constants": {},
+    "chars": 1263
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsStoneLitScene",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsStoneLitScene"
+  }
+ },
+ {
+  "i": 67,
+  "kind": "r",
+  "label": "fsStoneLitMicro",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsStoneLitMicro.67.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsStoneLitMicro.67.fragment.wgsl",
+    "entry": "fsStoneLitMicro",
+    "constants": {},
+    "chars": 8639
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsStoneLitMicro",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsStoneLitMicro"
+  }
+ },
+ {
+  "i": 68,
+  "kind": "r",
+  "label": "fsUp",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsUp.68.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsUp.68.fragment.wgsl",
+    "entry": "fsUp",
+    "constants": {},
+    "chars": 810
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsUp",
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsUp"
+  }
+ },
+ {
+  "i": 69,
+  "kind": "r",
+  "label": "fsMurk",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsMurk.69.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsMurk.69.fragment.wgsl",
+    "entry": "fsMurk",
+    "constants": {},
+    "chars": 5207
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsMurk",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsMurk"
+  }
+ },
+ {
+  "i": 70,
+  "kind": "c",
+  "label": "compPick",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "compPick.70.compute.wgsl",
+    "entry": "compPick",
+    "constants": {},
+    "chars": 6280
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "compPick"
+   },
+   "label": "compPick"
+  }
+ },
+ {
+  "i": 71,
+  "kind": "r",
+  "label": "fsPointSmall+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsPointSmall_live.71.vertex.wgsl",
+    "entry": "vsPointFar",
+    "constants": {},
+    "chars": 26021
+   },
+   "fragment": {
+    "file": "fsPointSmall_live.71.fragment.wgsl",
+    "entry": "fsPointSmall",
+    "constants": {},
+    "chars": 906
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointFar",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsPointSmall",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointSmall+live"
+  }
+ },
+ {
+  "i": 72,
+  "kind": "r",
+  "label": "fsSplat+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsSplat_live.72.vertex.wgsl",
+    "entry": "vsFade",
+    "constants": {},
+    "chars": 213
+   },
+   "fragment": {
+    "file": "fsSplat_live.72.fragment.wgsl",
+    "entry": "fsSplat",
+    "constants": {},
+    "chars": 1159
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFade",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsSplat",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsSplat+live"
+  }
+ },
+ {
+  "i": 73,
+  "kind": "r",
+  "label": "fsPointSmall+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsPointSmall_live.73.vertex.wgsl",
+    "entry": "vsPointSmall",
+    "constants": {},
+    "chars": 1351
+   },
+   "fragment": {
+    "file": "fsPointSmall_live.73.fragment.wgsl",
+    "entry": "fsPointSmall",
+    "constants": {},
+    "chars": 906
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointSmall",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsPointSmall",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointSmall+live"
+  }
+ },
+ {
+  "i": 74,
+  "kind": "r",
+  "label": "fsLine+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsLine_live.74.vertex.wgsl",
+    "entry": "vsLine",
+    "constants": {},
+    "chars": 10166
+   },
+   "fragment": {
+    "file": "fsLine_live.74.fragment.wgsl",
+    "entry": "fsLine",
+    "constants": {},
+    "chars": 187
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsLine",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsLine",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 0
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "line-list"
+   },
+   "label": "fsLine+live"
+  }
+ },
+ {
+  "i": 75,
+  "kind": "r",
+  "label": "fsReproj+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsReproj_live.75.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsReproj_live.75.fragment.wgsl",
+    "entry": "fsReproj",
+    "constants": {},
+    "chars": 1602
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsReproj",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float"
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 0
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsReproj+live"
+  }
+ },
+ {
+  "i": 76,
+  "kind": "r",
+  "label": "fsReprojFilm+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsReprojFilm_live.76.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsReprojFilm_live.76.fragment.wgsl",
+    "entry": "fsReprojFilm",
+    "constants": {},
+    "chars": 7577
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsReprojFilm",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float"
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 0
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsReprojFilm+live"
+  }
+ },
+ {
+  "i": 77,
+  "kind": "r",
+  "label": "fsJellyRim+live",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsJellyRim_live.77.vertex.wgsl",
+    "entry": "vsJellyTile",
+    "constants": {},
+    "chars": 1461
+   },
+   "fragment": {
+    "file": "fsJellyRim_live.77.fragment.wgsl",
+    "entry": "fsJellyRim",
+    "constants": {},
+    "chars": 7239
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsJellyTile",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsJellyRim",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsJellyRim+live"
+  }
+ },
+ {
+  "i": 78,
+  "kind": "r",
+  "label": "fsJellyField",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsJellyField.78.vertex.wgsl",
+    "entry": "vsJellyField",
+    "constants": {
+     "JELLY_FX": 0
+    },
+    "chars": 15217
+   },
+   "fragment": {
+    "file": "fsJellyField.78.fragment.wgsl",
+    "entry": "fsJellyField",
+    "constants": {
+     "JELLY_FX": 0
+    },
+    "chars": 2833
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsJellyField",
+    "constants": {
+     "JELLY_FX": 0
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsJellyField",
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     }
+    ],
+    "constants": {
+     "JELLY_FX": 0
+    }
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsJellyField"
+  }
+ },
+ {
+  "i": 79,
+  "kind": "r",
+  "label": "fsJellyField",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsJellyField.79.vertex.wgsl",
+    "entry": "vsJellyField",
+    "constants": {
+     "JELLY_FX": 1
+    },
+    "chars": 15217
+   },
+   "fragment": {
+    "file": "fsJellyField.79.fragment.wgsl",
+    "entry": "fsJellyField",
+    "constants": {
+     "JELLY_FX": 1
+    },
+    "chars": 2833
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsJellyField",
+    "constants": {
+     "JELLY_FX": 1
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsJellyField",
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     }
+    ],
+    "constants": {
+     "JELLY_FX": 1
+    }
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsJellyField"
+  }
+ },
+ {
+  "i": 80,
+  "kind": "c",
+  "label": "shapeDirty",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "shapeDirty.80.compute.wgsl",
+    "entry": "shapeDirty",
+    "constants": {},
+    "chars": 4802
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "shapeDirty"
+   },
+   "label": "shapeDirty"
+  }
+ },
+ {
+  "i": 81,
+  "kind": "c",
+  "label": "shapeBake",
+  "phase": "begin",
+  "stages": {
+   "compute": {
+    "file": "shapeBake.81.compute.wgsl",
+    "entry": "shapeBake",
+    "constants": {},
+    "chars": 8841
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "shapeBake"
+   },
+   "label": "shapeBake"
+  }
+ },
+ {
+  "i": 82,
+  "kind": "r",
+  "label": "fsReproj",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsReproj.82.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsReproj.82.fragment.wgsl",
+    "entry": "fsReproj",
+    "constants": {},
+    "chars": 1602
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsReproj",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsReproj"
+  }
+ },
+ {
+  "i": 83,
+  "kind": "r",
+  "label": "fsGlass",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsGlass.83.vertex.wgsl",
+    "entry": "vsGlass",
+    "constants": {},
+    "chars": 174
+   },
+   "fragment": {
+    "file": "fsGlass.83.fragment.wgsl",
+    "entry": "fsGlass",
+    "constants": {},
+    "chars": 781
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "label": "fsGlass",
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "vertex": {
+    "entryPoint": "vsGlass"
+   },
+   "fragment": {
+    "entryPoint": "fsGlass",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "i": 84,
+  "kind": "r",
+  "label": "fsGlass",
+  "phase": "begin",
+  "stages": {
+   "vertex": {
+    "file": "fsGlass.84.vertex.wgsl",
+    "entry": "vsGlass",
+    "constants": {},
+    "chars": 174
+   },
+   "fragment": {
+    "file": "fsGlass.84.fragment.wgsl",
+    "entry": "fsGlass",
+    "constants": {},
+    "chars": 781
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "label": "fsGlass",
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "vertex": {
+    "entryPoint": "vsGlass"
+   },
+   "fragment": {
+    "entryPoint": "fsGlass",
+    "targets": [
+     {
+      "format": "bgra8unorm",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one-minus-constant",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "zero",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "i": 85,
+  "kind": "r",
+  "label": "fsLoupe",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsLoupe.85.vertex.wgsl",
+    "entry": "vsLoupe",
+    "constants": {},
+    "chars": 674
+   },
+   "fragment": {
+    "file": "fsLoupe.85.fragment.wgsl",
+    "entry": "fsLoupe",
+    "constants": {},
+    "chars": 89144
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsLoupe"
+   },
+   "fragment": {
+    "entryPoint": "fsLoupe",
+    "targets": [
+     {
+      "format": "bgra8unorm",
+      "blend": {
+       "color": {
+        "srcFactor": "src-alpha",
+        "dstFactor": "one-minus-src-alpha",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one-minus-src-alpha",
+        "operation": "add"
+       }
+      }
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsLoupe"
+  }
+ },
+ {
+  "i": 86,
+  "kind": "r",
+  "label": "fsPointLive+live",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointLive_live.86.vertex.wgsl",
+    "entry": "vsPoint",
+    "constants": {},
+    "chars": 53857
+   },
+   "fragment": {
+    "file": "fsPointLive_live.86.fragment.wgsl",
+    "entry": "fsPointLive",
+    "constants": {},
+    "chars": 75056
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPoint",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsPointLive",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointLive+live"
+  }
+ },
+ {
+  "i": 87,
+  "kind": "c",
+  "label": "senseMain",
+  "phase": "after",
+  "stages": {
+   "compute": {
+    "file": "senseMain.87.compute.wgsl",
+    "entry": "senseMain",
+    "constants": {},
+    "chars": 27536
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "senseMain"
+   },
+   "label": "senseMain"
+  }
+ },
+ {
+  "i": 88,
+  "kind": "c",
+  "label": "lifeMain",
+  "phase": "after",
+  "stages": {
+   "compute": {
+    "file": "lifeMain.88.compute.wgsl",
+    "entry": "lifeMain",
+    "constants": {},
+    "chars": 57424
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "lifeMain"
+   },
+   "label": "lifeMain"
+  }
+ },
+ {
+  "i": 89,
+  "kind": "c",
+  "label": "rangeMain",
+  "phase": "after",
+  "stages": {
+   "compute": {
+    "file": "rangeMain.89.compute.wgsl",
+    "entry": "rangeMain",
+    "constants": {},
+    "chars": 1945
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "rangeMain"
+   },
+   "label": "rangeMain"
+  }
+ },
+ {
+  "i": 90,
+  "kind": "c",
+  "label": "pointPrepBare",
+  "phase": "after",
+  "stages": {
+   "compute": {
+    "file": "pointPrepBare.90.compute.wgsl",
+    "entry": "pointPrep",
+    "constants": {
+     "NECKS": 0
+    },
+    "chars": 52870
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "pointPrep",
+    "constants": {
+     "NECKS": 0
+    }
+   },
+   "label": "pointPrepBare"
+  }
+ },
+ {
+  "i": 91,
+  "kind": "r",
+  "label": "fsMudCache",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsMudCache.91.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsMudCache.91.fragment.wgsl",
+    "entry": "fsMudCache",
+    "constants": {},
+    "chars": 13882
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsMudCache",
+    "targets": [
+     {
+      "format": "rgba16float"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsMudCache"
+  }
+ },
+ {
+  "i": 92,
+  "kind": "r",
+  "label": "fsComposite",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsComposite.92.vertex.wgsl",
+    "entry": "vsComp",
+    "constants": {},
+    "chars": 325
+   },
+   "fragment": {
+    "file": "fsComposite.92.fragment.wgsl",
+    "entry": "fsComposite",
+    "constants": {},
+    "chars": 56394
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsComp"
+   },
+   "fragment": {
+    "entryPoint": "fsComposite",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsComposite"
+  }
+ },
+ {
+  "i": 93,
+  "kind": "r",
+  "label": "fsComposite",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsComposite.93.vertex.wgsl",
+    "entry": "vsComp",
+    "constants": {},
+    "chars": 325
+   },
+   "fragment": {
+    "file": "fsComposite.93.fragment.wgsl",
+    "entry": "fsComposite",
+    "constants": {
+     "LEAN": 1
+    },
+    "chars": 56394
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsComp"
+   },
+   "fragment": {
+    "entryPoint": "fsComposite",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ],
+    "constants": {
+     "LEAN": 1
+    }
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsComposite"
+  }
+ },
+ {
+  "i": 94,
+  "kind": "r",
+  "label": "fsComposite",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsComposite.94.vertex.wgsl",
+    "entry": "vsComp",
+    "constants": {},
+    "chars": 325
+   },
+   "fragment": {
+    "file": "fsComposite.94.fragment.wgsl",
+    "entry": "fsComposite",
+    "constants": {
+     "LEAN": 1,
+     "MICRO_SUSPENSION": 0
+    },
+    "chars": 56394
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsComp"
+   },
+   "fragment": {
+    "entryPoint": "fsComposite",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ],
+    "constants": {
+     "LEAN": 1,
+     "MICRO_SUSPENSION": 0
+    }
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsComposite"
+  }
+ },
+ {
+  "i": 95,
+  "kind": "r",
+  "label": "fsPlain",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPlain.95.vertex.wgsl",
+    "entry": "vsFull",
+    "constants": {},
+    "chars": 313
+   },
+   "fragment": {
+    "file": "fsPlain.95.fragment.wgsl",
+    "entry": "fsPlain",
+    "constants": {},
+    "chars": 25798
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsFull"
+   },
+   "fragment": {
+    "entryPoint": "fsPlain",
+    "targets": [
+     {
+      "format": "bgra8unorm"
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-list"
+   },
+   "label": "fsPlain"
+  }
+ },
+ {
+  "i": 96,
+  "kind": "r",
+  "label": "fsPointRec+granS",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_granS.96.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 2
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_granS.96.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 2,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 0
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 2
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 2,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 0
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+granS"
+  }
+ },
+ {
+  "i": 97,
+  "kind": "r",
+  "label": "fsPointRec+lobeS",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_lobeS.97.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 3
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_lobeS.97.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 2,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 1
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 3
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 2,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 1
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+lobeS"
+  }
+ },
+ {
+  "i": 98,
+  "kind": "r",
+  "label": "fsPointRec+flowS",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_flowS.98.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 4
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_flowS.98.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 2,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 2
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 4
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 0,
+     "NECKS": 0,
+     "DETAIL_TIER": 2,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 2
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+flowS"
+  }
+ },
+ {
+  "i": 99,
+  "kind": "r",
+  "label": "fsPointRec+granL",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_granL.99.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 5
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_granL.99.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 0
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 5
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 0
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+granL"
+  }
+ },
+ {
+  "i": 100,
+  "kind": "r",
+  "label": "fsPointRec+lobeL",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_lobeL.100.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 6
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_lobeL.100.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 1
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 6
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 1
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+lobeL"
+  }
+ },
+ {
+  "i": 101,
+  "kind": "r",
+  "label": "fsPointRec+flowL",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_flowL.101.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 7
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_flowL.101.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 2
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 7
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 0,
+     "ARCH_MODE": 2
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+flowL"
+  }
+ },
+ {
+  "i": 102,
+  "kind": "r",
+  "label": "fsPointRec+biteGran",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_biteGran.102.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 8
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_biteGran.102.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 1,
+     "ARCH_MODE": 0
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 8
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 1,
+     "ARCH_MODE": 0
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+biteGran"
+  }
+ },
+ {
+  "i": 103,
+  "kind": "r",
+  "label": "fsPointRec+biteLobe",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_biteLobe.103.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 9
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_biteLobe.103.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 1,
+     "ARCH_MODE": 1
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 9
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 1,
+     "ARCH_MODE": 1
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+biteLobe"
+  }
+ },
+ {
+  "i": 104,
+  "kind": "r",
+  "label": "fsPointRec+biteFlow",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsPointRec_biteFlow.104.vertex.wgsl",
+    "entry": "vsPointRec",
+    "constants": {
+     "REC_LIST": 10
+    },
+    "chars": 1883
+   },
+   "fragment": {
+    "file": "fsPointRec_biteFlow.104.fragment.wgsl",
+    "entry": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 1,
+     "ARCH_MODE": 2
+    },
+    "chars": 76230
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsPointRec",
+    "constants": {
+     "REC_LIST": 10
+    }
+   },
+   "fragment": {
+    "entryPoint": "fsPointRec",
+    "constants": {
+     "INTERIOR": 1,
+     "NECKS": 0,
+     "DETAIL_TIER": 3,
+     "SPECIAL_FX": 0,
+     "BITE_FX": 1,
+     "ARCH_MODE": 2
+    },
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsPointRec+biteFlow"
+  }
+ },
+ {
+  "i": 105,
+  "kind": "r",
+  "label": "fsCalcify+live",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsCalcify_live.105.vertex.wgsl",
+    "entry": "vsCalcify",
+    "constants": {},
+    "chars": 16549
+   },
+   "fragment": {
+    "file": "fsCalcify_live.105.fragment.wgsl",
+    "entry": "fsCalcify",
+    "constants": {},
+    "chars": 38207
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsCalcify",
+    "constants": {}
+   },
+   "fragment": {
+    "entryPoint": "fsCalcify",
+    "constants": {},
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "constant",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     },
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      },
+      "writeMask": 15
+     }
+    ]
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsCalcify+live"
+  }
+ },
+ {
+  "i": 106,
+  "kind": "c",
+  "label": "microSpecks",
+  "phase": "after",
+  "stages": {
+   "compute": {
+    "file": "microSpecks.106.compute.wgsl",
+    "entry": "microSpecks",
+    "constants": {},
+    "chars": 5607
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "compute": {
+    "entryPoint": "microSpecks"
+   },
+   "label": "microSpecks"
+  }
+ },
+ {
+  "i": 107,
+  "kind": "r",
+  "label": "fsSpeck",
+  "phase": "after",
+  "stages": {
+   "vertex": {
+    "file": "fsSpeck.107.vertex.wgsl",
+    "entry": "vsSpeck",
+    "constants": {},
+    "chars": 1039
+   },
+   "fragment": {
+    "file": "fsSpeck.107.fragment.wgsl",
+    "entry": "fsSpeck",
+    "constants": {},
+    "chars": 6388
+   }
+  },
+  "desc": {
+   "layout": "auto",
+   "vertex": {
+    "entryPoint": "vsSpeck"
+   },
+   "fragment": {
+    "entryPoint": "fsSpeck",
+    "targets": [
+     {
+      "format": "rgba16float",
+      "blend": {
+       "color": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       },
+       "alpha": {
+        "srcFactor": "one",
+        "dstFactor": "one",
+        "operation": "add"
+       }
+      }
+     }
+    ],
+    "constants": {}
+   },
+   "primitive": {
+    "topology": "triangle-strip"
+   },
+   "label": "fsSpeck"
+  }
+ }
+]

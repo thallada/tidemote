@@ -1,0 +1,186 @@
+{
+ "worlds": [
+  {
+   "name": "base1",
+   "file": "w1m",
+   "n": 1048576,
+   "mature": 120,
+   "page": "base"
+  },
+  {
+   "name": "rows1",
+   "file": "w1m",
+   "n": 1048576,
+   "mature": 120,
+   "page": "rows"
+  },
+  {
+   "name": "rows2",
+   "file": "w1m",
+   "n": 1048576,
+   "mature": 120,
+   "page": "rows"
+  },
+  {
+   "name": "base2",
+   "file": "w1m",
+   "n": 1048576,
+   "mature": 120,
+   "page": "base"
+  }
+ ],
+ "scenarios": [
+  {
+   "world": "base1",
+   "name": "warm",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 1,
+   "dispatch": false
+  },
+  {
+   "world": "base1",
+   "name": "half-speed-400",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 0.5
+  },
+  {
+   "world": "base1",
+   "name": "x1-150",
+   "zoom": 150,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 1
+  },
+  {
+   "world": "rows1",
+   "name": "warm",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 1,
+   "dispatch": false
+  },
+  {
+   "world": "rows1",
+   "name": "half-speed-400",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 0.5
+  },
+  {
+   "world": "rows1",
+   "name": "x1-150",
+   "zoom": 150,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 1
+  },
+  {
+   "world": "rows2",
+   "name": "warm",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 1,
+   "dispatch": false
+  },
+  {
+   "world": "rows2",
+   "name": "half-speed-400",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 0.5
+  },
+  {
+   "world": "rows2",
+   "name": "x1-150",
+   "zoom": 150,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 1
+  },
+  {
+   "world": "base2",
+   "name": "warm",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 1,
+   "dispatch": false
+  },
+  {
+   "world": "base2",
+   "name": "half-speed-400",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 0.5
+  },
+  {
+   "world": "base2",
+   "name": "x1-150",
+   "zoom": 150,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 1
+  },
+  {
+   "world": "base2",
+   "name": "listening-400",
+   "zoom": 400,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": 0.5,
+   "sound": true,
+   "select": true
+  },
+  {
+   "world": "base2",
+   "name": "max-40",
+   "zoom": 40,
+   "scale": 1,
+   "adapt": "off",
+   "settle": 3,
+   "seconds": 5,
+   "dispatch": false,
+   "speed": "max"
+  }
+ ]
+}

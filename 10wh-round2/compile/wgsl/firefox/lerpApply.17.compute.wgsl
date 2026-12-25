@@ -1,0 +1,7 @@
+struct Particle { pos: vec2f, vel: vec2f, kind: u32, energy: f32, age: f32, id: u32, col: u32, info: u32 }
+struct LerpU { n: u32, alpha: f32, w: f32, h: f32, nBack: u32, dt: f32, p1: u32, p2: u32, views: array<vec4f, 2> }
+@group(0) @binding(0) var<uniform> u: LerpU;
+@group(0) @binding(1) var<storage, read_write> parts: array<Particle>;
+@group(0) @binding(2) var<storage, read> start: array<Particle>;
+@group(0) @binding(3) var<storage, read_write> endPos: array<vec2f>;
+@compute @workgroup_size(256) fn lerpApply(@builtin(global_invocation_id) gid: vec3u) { let i = gid.x; if (i >= u.n) { return; } let end = parts[i].pos; let world = vec2f(u.w, u.h); var seen = false; for (var k = 0u; k < 2u; k++) { var o = end - u.views[k].xy; o -= world * round(o / world); seen = seen || all(abs(o) <= u.views[k].zw); } if (!seen) { endPos[i] = vec2f(-1.0); return; } endPos[i] = end; let p = parts[i]; let q = start[i]; if (q.id != p.id) { return; } var disp = p.pos - q.pos; disp -= world * round(disp / world); let d2 = dot(disp, disp); if (d2 > 0.25) { return; } let a = u.alpha; var dv = (q.vel - p.vel) * u.dt; let dvLen = length(dv); let maxArc = 0.65 * sqrt(d2); if (dvLen > maxArc && dvLen > 1e-6) { dv *= maxArc / dvLen; } let x = q.pos + disp * a + dv * (0.5 * a * (1.0 - a)); parts[i].pos = x - world * floor(x / world); }

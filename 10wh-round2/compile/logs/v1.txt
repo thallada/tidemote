@@ -1,0 +1,13 @@
+lifeMainCoarse                                1592 ms (1424-1694)  insts  20419  dxil 128668
+lifeMainCoarse, no mutateInto                 1059 ms (993-1179)  insts  12651  dxil 88124
+lifeMainCoarse, no note                       1448 ms (1395-1644)  insts  19699  dxil 123456
+lifeMainCoarse lean                           1408 ms (1266-1584)  insts  17315  dxil 109004
+lifeMainCoarse lean, no mutateInto             857 ms (824-1039)  insts   9547  dxil 68496
+lifeMain (fine)                               1241 ms (1085-1573)  insts  14927  dxil 98080
+lifeMain (fine), no mutateInto                 953 ms (895-1177)  insts  11043  dxil 77672
+fsComposite clear                              709 ms (680-1026)  insts  13603  dxil 97148
+fsComposite clear lean                         313 ms (289-489)  insts   2072  dxil 21756
+pointPrep necks                               1187 ms (1117-1396)  insts  10854  dxil 79164
+pointPrep bare                                 905 ms (883-1244)  insts   7404  dxil 57252
+lifeMainCoarse -O1                            1507 ms (1398-2165)  insts  20414  dxil 128892
+lifeMainCoarse -Od                            1116 ms (1036-1583)  insts  46033  dxil 256008

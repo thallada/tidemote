@@ -1,0 +1,7 @@
+struct Cull { first: vec2u, count: vec2u, grid: vec2u, pad: vec2u }
+@group(0) @binding(0) var<uniform> cull: Cull;
+@group(0) @binding(1) var<storage, read> cellStart: array<u32>;
+@group(0) @binding(2) var<storage, read_write> segs: array<vec2u>;
+@group(0) @binding(3) var<storage, read_write> args: array<u32, 15>;
+var<workgroup> sums: array<u32, 256>;
+@compute @workgroup_size(256) fn cullRows(@builtin(local_invocation_index) l: u32) { let wraps = cull.first.x + cull.count.x > cull.grid.x; let per = select(1u, 2u, wraps); let n = min(cull.count.y * per, 2047u); var at: array<u32, 8>; var len: array<u32, 8>; var sum = 0u; for (var k = 0u; k < 8u; k++) { let s = l * 8u + k; var a = 0u; var b = 0u; if (s < n) { let row = ((cull.first.y + s / per) % cull.grid.y) * cull.grid.x; var x0 = cull.first.x; var x1 = min(cull.first.x + cull.count.x, cull.grid.x); if (wraps && s % per == 1u) { x0 = 0u; x1 = cull.first.x + cull.count.x - cull.grid.x; } a = cellStart[row + x0]; b = cellStart[row + x1]; } at[k] = a; len[k] = b - a; sum += b - a; } sums[l] = sum; workgroupBarrier(); for (var o = 1u; o < 256u; o = o << 1u) { var t = 0u; if (l >= o) { t = sums[l - o]; } workgroupBarrier(); sums[l] = sums[l] + t; workgroupBarrier(); } var before = sums[l] - sum; for (var k = 0u; k < 8u; k++) { let s = l * 8u + k; if (s < n) { segs[1u + s] = vec2u(at[k], before); } before += len[k]; } if (l == 255u) { let total = sums[255]; segs[0] = vec2u(n, total); args = array<u32, 15>(4u, total, 0u, 0u, 4u, total, 0u, 0u, 30u, total, 0u, 0u, (total + 255u) / 256u, 1u, 1u); } }

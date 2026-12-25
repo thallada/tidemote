@@ -1,0 +1,6 @@
+google swiftshader  Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 
+a lifeMainCoarse#1           27520 ms (27520, 22573) DXC alone on the hunt's box 1850
+b lifeMainCoarse#1           29420 ms (29420, 20233) DXC alone on the hunt's box 1036
+a sum of medians 27520 ms
+b sum of medians 29420 ms
+(its throwaway browser profile: /tmp/tm-compile-6kSWIg)

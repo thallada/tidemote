@@ -1,0 +1,6 @@
+struct MicroU { lists: array<vec4i, 6>, phases: array<vec4f, 6>, start: array<vec4u, 2>, total: u32, nLists: u32, ppu: f32, cap: u32, res: vec2f, cam: vec2f, }
+struct Speck { center: vec2f, ax: vec2f, ay: vec2f, extent: f32, gain: f32, h: vec4f, spacing: f32, depth: f32, p0: f32, p1: f32 }
+@group(0) @binding(1) var<uniform> mu: MicroU;
+@group(0) @binding(4) var<storage, read> specksR: array<Speck>;
+struct SV { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) h: vec4f, @location(2) @interpolate(flat) misc: vec3f, }
+@vertex fn vsSpeck(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SV { var o: SV; o.pos = vec4f(2.0, 2.0, 0.0, 1.0); if (ii >= mu.cap) { return o; } let s = specksR[ii]; let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0; let px = s.center + s.ax * corner.x + s.ay * corner.y; o.pos = vec4f(px.x / mu.res.x * 2.0 - 1.0, 1.0 - px.y / mu.res.y * 2.0, 0.0, 1.0); o.q = corner * s.extent; o.h = s.h; o.misc = vec3f(s.spacing, s.depth, s.gain); return o; }

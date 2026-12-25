@@ -1,0 +1,4 @@
+  ERROR timed out
+a sum of medians 0 ms
+b sum of medians 0 ms
+(its throwaway browser profile: /tmp/tm-compile-IKaaBR)

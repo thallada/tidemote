@@ -1,0 +1,10 @@
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+    at /tmp/10wh/r2-compile/latecheck.mjs:11:58 {
+  log: []
+}
+
+Node.js v22.24.0

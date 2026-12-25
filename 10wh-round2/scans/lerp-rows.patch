@@ -1,0 +1,238 @@
+diff --git a/src/engine.js b/src/engine.js
+index 0eff723..db05dcf 100644
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -1,5 +1,5 @@
+ import {
+-  simWGSL, senseWords, SIM_CLOCK, EDGE_SWAY_W, CULL_WGSL, CULL_SEGS, PICK_WGSL, LISTEN_WGSL, SURVEY_WGSL, SURVEY_WORDS, SURVEY_MAX_TILES, INBOND_WGSL, LISTEN_CAP, LISTEN_HEAD, LISTEN_REC, WATCH_WGSL, WATCH_MAX, DRAW_WGSL, LERP_WGSL, POST_WGSL, GLASS_WGSL, SEA_WGSL, ICE_SHOW_WGSL, ICE_SHOWN, ICE_SHOWN_ANY, ICE_WORDS, SHIFT_W, SHIFT_H, MICRO_WGSL, MICRO_SPECKS, FLAGELLA_WGSL, FLAG_SLOTS, FLAG_BYTES, FLAG_MAX_DRAW, EVENT_WGSL, EVFX_MAX, EVFX_BYTES, DEFAULT_K,
++  simWGSL, senseWords, SIM_CLOCK, EDGE_SWAY_W, CULL_WGSL, CULL_SEGS, PICK_WGSL, LISTEN_WGSL, SURVEY_WGSL, SURVEY_WORDS, SURVEY_MAX_TILES, INBOND_WGSL, LISTEN_CAP, LISTEN_HEAD, LISTEN_REC, WATCH_WGSL, WATCH_MAX, DRAW_WGSL, LERP_WGSL, LERP_SEGS, POST_WGSL, GLASS_WGSL, SEA_WGSL, ICE_SHOW_WGSL, ICE_SHOWN, ICE_SHOWN_ANY, ICE_WORDS, SHIFT_W, SHIFT_H, MICRO_WGSL, MICRO_SPECKS, FLAGELLA_WGSL, FLAG_SLOTS, FLAG_BYTES, FLAG_MAX_DRAW, EVENT_WGSL, EVFX_MAX, EVFX_BYTES, DEFAULT_K,
+   MAXK, FIRST_LIFE, MAX_CELLS, THERMAL_WORDS, TILES, HEAT_WG, META_SLOT, META_POP, META_DEATH, META_ENERGY, META_DIAG, META_CLAIM, SPL_WORDS, SPL_RANGE, SPL_RANGE_SAMPLES, HAND_WORDS, NOTE_WORDS, NOTE_WGSL, NOTE_HEAD, NOTE_REC, PIPE_MAX, PIPE_TAKE, PIPE_TAKE_W, PIPE_SP, PIPE_IDS, H_TAKEN, H_CUTS, H_RIDE, RIDE_MAX, H_IN, H_SP, H_CELLS, H_IDS, H_LINKS, H_OUT, P_BYTES, PICK_WORDS, G_BYTES, LITE_BYTES, LOUPE_FIELD, JELLY_FROM, FOCUS_MAX, BOND_SP_AT, MIND_BYTES, SWAY_BYTES, QUAD_HEAD, POINT_REC_MAX, POINT_REC_BYTES, TUBE_N, TUBE_K, STUDIO_N,
+ } from './shaders.js';
+ import {
+@@ -629,6 +629,10 @@ class Engine {
+     const lerpModule = shader({ code: LERP_WGSL, label: 'lerp' });
+     this.cpLerp = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpApply' }, label: 'lerpApply' });
+     this.cpLerpBack = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpRestore' }, label: 'lerpRestore' });
++    this.cpLerpRows = cPipe({ layout: 'auto', compute: { module: lerpModule, entryPoint: 'lerpRows' }, label: 'lerpRows' });
++    b.lerpCells = d.createBuffer({ size: LERP_SEGS * 8, usage: U.STORAGE | U.COPY_DST });
++    b.lerpSegs = d.createBuffer({ size: (LERP_SEGS + 1) * 8, usage: U.STORAGE });
++    b.lerpArgs = d.createBuffer({ size: 12, usage: U.STORAGE | U.INDIRECT });
+     this.lerp = null;
+     // a step's second half owed (frame's split): the next frame, or anything that reads the world, runs it first
+     this.halfOwed = false;
+@@ -2625,14 +2629,50 @@ class Engine {
+   // the true positions back in place of those drawn in between steps, for what reads the world itself
+   _lerpBack() {
+     if (!this._lerpN) return;
+-    const d = this.device, lu = new Uint32Array(8);  // (lerpRestore reads only the count: the views are left as they were)
+-    lu[4] = this._lerpN;
+-    d.queue.writeBuffer(this.b.lerpU, 0, lu);
+-    const enc = d.createCommandEncoder(), pass = enc.beginComputePass();
+-    pass.setPipeline(this.cpLerpBack); pass.setBindGroup(0, this._lerpBG.back); pass.dispatchWorkgroups(Math.ceil(this._lerpN / 256)); pass.end();
++    const d = this.device, enc = d.createCommandEncoder();
++    this._lerpRestore(enc);
+     d.queue.submit([enc.finish()]);
++  }
++  // (over the same particles the last lerpApply ran over: its ranges and their count stay on the GPU)
++  _lerpRestore(enc) {
++    const pass = enc.beginComputePass();
++    pass.setPipeline(this.cpLerpBack); pass.setBindGroup(0, this._lerpBG.back); pass.dispatchWorkgroupsIndirect(this.b.lerpArgs, 0); pass.end();
+     this._lerpN = 0;
+   }
++  // The grid cells the views lerpApply moves cover (each its center and half-extent), written to b.lerpCells as one range
++  // of cells a row, or more where a view wraps or two lie side by side, none overlapping (a particle moved twice would be
++  // drawn wrong). Two cells of margin, as _cullView's: a particle lies in its cell from before the last step. Returns how
++  // many, or 0 for every particle.
++  _lerpCells(views, sorted) {
++    const [gw, gh] = this.grid, m = 2, rows = new Map();
++    if (!sorted) return 0;
++    let cells = 0;
++    for (const [cx, cy, hw, hh] of views) {
++      if (hw < 0) continue;
++      const nx = Math.min(gw, Math.ceil(2 * hw) + 2 * m + 1), ny = Math.min(gh, Math.ceil(2 * hh) + 2 * m + 1);
++      cells += nx * ny;
++      if (cells >= 0.5 * gw * gh) return 0;
++      const x0 = (((Math.floor(cx - hw) - m) % gw) + gw) % gw, y0 = Math.floor(cy - hh) - m;
++      for (let k = 0; k < ny; k++) {
++        const y = (((y0 + k) % gh) + gh) % gh, r = rows.get(y) ?? [];
++        r.push([x0, Math.min(gw, x0 + nx)]);
++        if (x0 + nx > gw) r.push([0, x0 + nx - gw]);
++        rows.set(y, r);
++      }
++    }
++    const out = [];
++    for (const [y, r] of rows) {
++      r.sort((a, b) => a[0] - b[0]);
++      let end = -1;
++      for (const [a, b] of r) {
++        if (a <= end) { if (b > end) out[out.length - 1] = y * gw + (end = b); }
++        else out.push(y * gw + a, y * gw + (end = b));
++      }
++    }
++    if (out.length > 2 * LERP_SEGS) return 0;
++    this.device.queue.writeBuffer(this.b.lerpCells, 0, new Uint32Array(out));
++    return out.length / 2;
++  }
+ 
+   async readParticles() {
+     this._finishHalf();
+@@ -2972,28 +3012,24 @@ class Engine {
+     // (not where a step's motion is a fraction of a pixel: a whole large world in view moved part way along cost a 4M world
+     // 1.7 ms a frame for no difference seen, LERP_PX)
+     const lerpN = this.lerp != null && this._lerpOk && target && (hold == null || hold) && N > 0 && cam.ppu * (this.dt || 1 / 60) >= LERP_PX ? N : 0;
++    let lerpU = null;
+     if (this._lerpN || lerpN) {
+       if (this._lerpBG?.parts !== b.parts) {
+-        const bg = (pipe) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
+-          { binding: 0, resource: { buffer: b.lerpU } }, { binding: 1, resource: { buffer: b.parts } },
+-          ...(pipe === this.cpLerp ? [{ binding: 2, resource: { buffer: b.sortedFull } }] : []), { binding: 3, resource: { buffer: b.lerpEnd } }] });
+-        this._lerpBG = { parts: b.parts, apply: bg(this.cpLerp), back: bg(this.cpLerpBack) };
++        const all = [b.lerpU, b.parts, b.sortedFull, b.lerpEnd, b.lerpSegs, b.cellStart, b.lerpCells, b.lerpSegs, b.lerpArgs];
++        const bg = (pipe, at) => d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: at.map((binding) => ({ binding, resource: { buffer: all[binding] } })) });
++        this._lerpBG = { parts: b.parts, rows: bg(this.cpLerpRows, [0, 5, 6, 7, 8]), apply: bg(this.cpLerp, [0, 1, 2, 3, 4]), back: bg(this.cpLerpBack, [1, 3, 4]) };
+       }
+       const lu = new ArrayBuffer(64), lv = new Uint32Array(lu), lf = new Float32Array(lu);
+-      // (lv[4]: the count put back, before anything runs and, on a frame that begins a half, after its drawing; lf[5]: step dt for Hermite tangents)
+-      lv[0] = lerpN; lf[1] = Math.min(1, Math.max(0, this.lerp ?? 1)); lf[2] = this.grid[0]; lf[3] = this.grid[1]; lv[4] = this._lerpN || lerpN; lf[5] = this.dt || (1 / 60);
++      // (lf[5]: step dt for Hermite tangents)
++      lv[0] = lerpN; lf[1] = Math.min(1, Math.max(0, this.lerp ?? 1)); lf[2] = this.grid[0]; lf[3] = this.grid[1]; lf[5] = this.dt || (1 / 60);
+       // the views moved in between steps (lerpApply): the main view (its size as last drawn; all of the world until then)
+       // and the close-up, LERP_MARGIN units more each way; the rest stays at its step's end
+       const lc = this.lastCam, m = LERP_MARGIN;
+       lf.set(lc ? [cam.x, cam.y, lc.w / (2 * cam.ppu) + m, lc.h / (2 * cam.ppu) + m] : [0, 0, 1e9, 1e9], 8);
+       lf.set(specimen?.target && !specimen.studio ? [specimen.cx, specimen.cy, specimen.w / (2 * specimen.ppu) + m, specimen.h / (2 * specimen.ppu) + m] : [0, 0, -1, -1], 12);
+-      d.queue.writeBuffer(b.lerpU, 0, lu);
+-    }
+-    if (this._lerpN) {
+-      const pass = enc.beginComputePass();
+-      pass.setPipeline(this.cpLerpBack); pass.setBindGroup(0, this._lerpBG.back); pass.dispatchWorkgroups(Math.ceil(this._lerpN / 256)); pass.end();
+-      this._lerpN = 0;
++      lerpU = lu;
+     }
++    if (this._lerpN) this._lerpRestore(enc);
+     const censusJobs = [];
+     // (the steps' passes before the drawing: the last ends with timestamp 2, or 1 when nothing follows)
+     const stepTs = (last) => {
+@@ -3022,8 +3058,13 @@ class Engine {
+     // drawn in between steps: moved now, so what is picked, tracked and watched below is
+     // where it is drawn, sampled at the moment drawn (shownTime)
+     if (lerpN) {
++      // (its fifth word the ranges of grid cells the views cover: none, every particle, where they see much of the world or
++      // it is not in its cells' order, a cell set down and no step since)
++      new Uint32Array(lerpU)[4] = this._lerpCells([new Float32Array(lerpU, 32, 4), new Float32Array(lerpU, 48, 4)], this.sorted);
++      d.queue.writeBuffer(b.lerpU, 0, lerpU);
+       const pass = enc.beginComputePass();
+-      pass.setPipeline(this.cpLerp); pass.setBindGroup(0, this._lerpBG.apply); pass.dispatchWorkgroups(Math.ceil(lerpN / 256)); pass.end();
++      pass.setPipeline(this.cpLerpRows); pass.setBindGroup(0, this._lerpBG.rows); pass.dispatchWorkgroups(1);
++      pass.setPipeline(this.cpLerp); pass.setBindGroup(0, this._lerpBG.apply); pass.dispatchWorkgroupsIndirect(b.lerpArgs, 0); pass.end();
+       this._lerpN = lerpN;
+     }
+     const shownTime = this.simTime - (lerpN ? (1 - Math.min(1, Math.max(0, this.lerp))) * this.dt : 0);
+@@ -3150,11 +3191,7 @@ class Engine {
+     // this frame's step begun, its first half after everything above has read the world as the last step left it (the
+     // true positions back first), its uniforms through the ring (the drawing above read the last step's); timestamp 3
+     if (half) {
+-      if (this._lerpN) {
+-        const pass = enc.beginComputePass();
+-        pass.setPipeline(this.cpLerpBack); pass.setBindGroup(0, this._lerpBG.back); pass.dispatchWorkgroups(Math.ceil(this._lerpN / 256)); pass.end();
+-        this._lerpN = 0;
+-      }
++      if (this._lerpN) this._lerpRestore(enc);
+       const begin = tsBegin(), endTs = slot ? { querySet: tm.qs, endOfPassWriteIndex: 3 } : undefined;
+       this._step(enc, simDt, endTs ? { ...(begin || {}), ...endTs } : undefined, 0, null, 1);
+       d.queue.writeBuffer(b.simRing, 0, this.ringData, 0, SIM_STRIDE);
+diff --git a/src/shaders.js b/src/shaders.js
+index 12f61f4..a0498a9 100644
+--- a/src/shaders.js
++++ b/src/shaders.js
+@@ -5946,20 +5946,76 @@ fn contactGather(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_ind
+ // sortedFull[i] and its end in parts[i] (lifeMain writes one from the other, slot for slot), so a frame between steps
+ // can draw the world part way along using flow-compensated quadratic/Hermite velocity tangents: lerpApply keeps each
+ // end in endPos and moves parts to P(alpha); lerpRestore puts the ends back before anything steps or reads the world.
++// (the most ranges of grid cells lerpRows takes, a multiple of 256)
++export const LERP_SEGS = 2048;
+ export const LERP_WGSL = /* wgsl */ `
+ struct Particle { pos: vec2f, vel: vec2f, kind: u32, energy: f32, age: f32, id: u32, col: u32, info: u32 };
+ // (views: the main view's and the close-up's, each its center and half-extent in world units with a margin; a particle
+ // outside both is left at its step's end, its endPos marked unmoved (x below 0), so lerpRestore leaves it be: a world of
+ // 4M moved whole, to show a few thousand of it, cost 1.6 ms a frame on an RTX 4070 Ti)
+-struct LerpU { n: u32, alpha: f32, w: f32, h: f32, nBack: u32, dt: f32, p1: u32, p2: u32, views: array<vec4f, 2> };
++// (rows: the ranges of grid cells those views cover, a cell range a grid row, listed in lerpCells by Engine._lerpCells; 0:
++// every particle, one range. lerpRows makes them ranges of particles, sorted by grid cell, for both passes: apply and
++// restore run over the particles near the views alone, a deep view of a 4M world a few thousand of them)
++struct LerpU { n: u32, alpha: f32, w: f32, h: f32, rows: u32, dt: f32, p1: u32, p2: u32, views: array<vec4f, 2> };
+ @group(0) @binding(0) var<uniform> u: LerpU;
+ @group(0) @binding(1) var<storage, read_write> parts: array<Particle>;
+ @group(0) @binding(2) var<storage, read> start: array<Particle>;
+ @group(0) @binding(3) var<storage, read_write> endPos: array<vec2f>;
++// [0]: (ranges, particles), then (first index, particles before) per range, as cullRows' (CULL_WGSL); kept from a frame's
++// lerpRows to its lerpRestore, a frame later
++@group(0) @binding(4) var<storage, read> segs: array<vec2u>;
++fn lerpIndex(ii: u32) -> u32 {
++  var lo = 1u;
++  var hi = segs[0].x + 1u;
++  while (hi - lo > 1u) {
++    let mid = (lo + hi) / 2u;
++    if (segs[mid].y <= ii) { lo = mid; } else { hi = mid; }
++  }
++  return segs[lo].x + ii - segs[lo].y;
++}
++@group(0) @binding(5) var<storage, read> cellStart: array<u32>;
++@group(0) @binding(6) var<storage, read> lerpCells: array<vec2u>;
++@group(0) @binding(7) var<storage, read_write> segsW: array<vec2u>;
++@group(0) @binding(8) var<storage, read_write> argsW: array<u32, 3>;
++var<workgroup> sums: array<u32, 256>;
++@compute @workgroup_size(256)
++fn lerpRows(@builtin(local_invocation_index) l: u32) {
++  let every = u.rows == 0u;
++  let n = select(u.rows, 1u, every);
++  var at: array<u32, ${LERP_SEGS / 256}>;
++  var len: array<u32, ${LERP_SEGS / 256}>;
++  var sum = 0u;
++  for (var k = 0u; k < ${LERP_SEGS / 256}u; k++) {
++    let s = l * ${LERP_SEGS / 256}u + k;
++    var a = 0u; var b = 0u;
++    if (every) { b = select(0u, u.n, s == 0u); }
++    else if (s < n) { a = cellStart[lerpCells[s].x]; b = cellStart[lerpCells[s].y]; }
++    at[k] = a; len[k] = b - a; sum += b - a;
++  }
++  sums[l] = sum;
++  workgroupBarrier();
++  for (var o = 1u; o < 256u; o = o << 1u) {
++    var t = 0u;
++    if (l >= o) { t = sums[l - o]; }
++    workgroupBarrier();
++    sums[l] = sums[l] + t;
++    workgroupBarrier();
++  }
++  var before = sums[l] - sum;
++  for (var k = 0u; k < ${LERP_SEGS / 256}u; k++) {
++    let s = l * ${LERP_SEGS / 256}u + k;
++    if (s < n) { segsW[1u + s] = vec2u(at[k], before); }
++    before += len[k];
++  }
++  if (l == 255u) {
++    segsW[0] = vec2u(n, sums[255]);
++    argsW = array<u32, 3>((sums[255] + 255u) / 256u, 1u, 1u);
++  }
++}
+ @compute @workgroup_size(256)
+ fn lerpApply(@builtin(global_invocation_id) gid: vec3u) {
+-  let i = gid.x;
+-  if (i >= u.n) { return; }
++  if (gid.x >= segs[0].y) { return; }
++  let i = lerpIndex(gid.x);
+   let end = parts[i].pos;
+   let world = vec2f(u.w, u.h);
+   var seen = false;
+@@ -5990,8 +6046,8 @@ fn lerpApply(@builtin(global_invocation_id) gid: vec3u) {
+ }
+ @compute @workgroup_size(256)
+ fn lerpRestore(@builtin(global_invocation_id) gid: vec3u) {
+-  let i = gid.x;
+-  if (i >= u.nBack) { return; }
++  if (gid.x >= segs[0].y) { return; }
++  let i = lerpIndex(gid.x);
+   let e = endPos[i];
+   if (e.x >= 0.0) { parts[i].pos = e; }
+ }

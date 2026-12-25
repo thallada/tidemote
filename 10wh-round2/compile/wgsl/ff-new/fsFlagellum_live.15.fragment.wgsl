@@ -1,0 +1,3 @@
+struct FlagVO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) col: vec3f, @location(2) shade: f32, }
+struct FlagPO { @location(0) all: vec4f, @location(1) live: vec4f }
+@fragment fn fsFlagellum(i: FlagVO) -> FlagPO { let core = exp(-i.uv.y * i.uv.y * 4.0); let env = smoothstep(0.0, 0.08, i.uv.x) * (1.0 - smoothstep(0.84, 1.0, i.uv.x)); let a = core * env * i.shade * 0.62; let rgb = i.col * a; let out = vec4f(rgb, 0.0); return FlagPO(out, out); }

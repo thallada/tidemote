@@ -1,0 +1,12 @@
+const TAU = 6.28318530718;
+const SIM_WRAP = 4096.0;
+const EV_KILL = 1u;
+const EVFX_MAX = 256u;
+struct EventU { world: vec2f, simT: f32, realT: f32, noteBase: u32, reset: u32, p0: u32, p1: u32, }
+struct EventFx { ev: u32, startT: f32, dur: f32, tSize: f32, maxSize: f32, seed: f32, tCol: u32, pad: u32, pos: vec2f, apos: vec2f, }
+struct EvView { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, pointGain: f32, lineGain: f32, linkR: f32, time: f32, selId: u32, matterGain: f32, focusOn: u32, roleMask: u32, stateMode: u32, mute: f32, memberKind: u32, memberN: u32, detail: u32, culled: u32, splat: f32, tightFrom: f32, level: f32, flags: u32, interiorFrom: f32, tightSpan: f32, }
+@group(0) @binding(0) var<uniform> eu: EventU;
+@group(0) @binding(6) var<uniform> view: EvView;
+@group(0) @binding(7) var<storage, read> evPoolR: array<EventFx>;
+struct EvVO { @builtin(position) pos: vec4f, @location(0) local: vec2f, @location(1) @interpolate(flat) info: vec4f, @location(2) @interpolate(flat) tCol: vec3f, @location(3) @interpolate(flat) evFlags: u32, }
+@vertex fn vsEvent(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> EvVO { var o: EvVO; o.pos = vec4f(2.0, 2.0, 0.0, 1.0); if (ii >= EVFX_MAX || view.detail == 0u) { return o; } let e = evPoolR[ii]; if (e.ev == 0u) { return o; } var age = eu.simT - e.startT; if (age < -0.5 * SIM_WRAP) { age += SIM_WRAP; } age = max(age, 0.0); let u = age / max(e.dur, 0.05); if (u <= 0.0 || u >= 1.0) { return o; } let pxScale = e.maxSize * view.ppu; if (pxScale < 8.0) { return o; } let validPair = (e.ev & (1u << 17u)) != 0u; var dTA = e.apos - e.pos; dTA -= view.world * round(dTA / view.world); let dist = select(0.0, length(dTA), validPair); let axis = select(vec2f(cos(e.seed * TAU), sin(e.seed * TAU)), dTA / max(dist, 1e-5), validPair && dist > 1e-5); let perp = vec2f(-axis.y, axis.x); let ev = e.ev & 31u; let pad = e.tSize * select(1.15, 1.85, ev == EV_KILL); var dCam = e.pos - view.cam; dCam -= view.world * round(dCam / view.world); let midPx = dCam * view.ppu; if (any(abs(midPx) > view.res * 0.5 + vec2f(pad * view.ppu * 1.5))) { return o; } let corner = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0; let loc = corner * pad; let scr = midPx + (axis * loc.x + perp * loc.y) * view.ppu; o.pos = vec4f(scr.x / (view.res.x * 0.5), -scr.y / (view.res.y * 0.5), 0.0, 1.0); o.local = loc; o.info = vec4f(u, e.tSize, e.seed, pxScale); o.tCol = unpack4x8unorm(e.tCol).rgb * view.pointGain; o.evFlags = e.ev; return o; }

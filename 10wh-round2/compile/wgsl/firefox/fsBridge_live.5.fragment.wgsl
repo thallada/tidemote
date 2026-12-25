@@ -1,0 +1,58 @@
+diagnostic(off, derivative_uniformity);
+fn sqr(x: f32) -> f32 { return x * x; }
+const TO_LIGHT = vec2f(-0.633, -0.774);
+const TAU = 6.28318530718;
+fn pcgHash(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+fn renderHash(id: u32) -> f32 { return f32(pcgHash(id)) / 4294967296.0; }
+struct View { cam: vec2f, world: vec2f, res: vec2f, ppu: f32, pointSize: f32, pointGain: f32, lineGain: f32, linkR: f32, time: f32, selId: u32, matterGain: f32, focusOn: u32, roleMask: u32, stateMode: u32, mute: f32, memberKind: u32, memberN: u32, detail: u32, culled: u32, splat: f32, tightFrom: f32, level: f32, flags: u32, interiorFrom: f32, tightSpan: f32, tide: array<vec4f, 4>, tidePh: vec4f, sun: vec4f, lamp: vec4f, crumble: array<vec4f, 4>, bond: f32, jellyStamp: u32, jellyCols: u32, wraps: u32, needle: vec4f, simT: f32, shownLag: f32, anim: f32, simRec: f32, }
+@group(0) @binding(0) var<uniform> view: View;
+fn bondLOD(radius: f32) -> f32 { return smoothstep(6.0, 30.0, radius) * f32(view.detail); }
+fn cellGrain(v: vec2f, id: u32) -> f32 { let c = vec2i(floor(v)); let t = fract(v); let w = t * t * (vec2f(3.0) - 2.0 * t); let x = bitcast<u32>(c.x) * 1597334677u; let y = bitcast<u32>(c.y) * 3812015801u; let a = mix(renderHash(x ^ y ^ id), renderHash((x + 1597334677u) ^ y ^ id), w.x); let b = mix(renderHash(x ^ (y + 3812015801u) ^ id), renderHash((x + 1597334677u) ^ (y + 3812015801u) ^ id), w.x); return mix(a, b, w.y) * 2.0 - 1.0; }
+const BOND_THREAD = 2u;
+const BOND_PAD = 3u;
+const BOND_HYPHA = 4u;
+const BOND_STALK = 5u;
+const BOND_NET = 6u;
+struct BO { @builtin(position) pos: vec4f, @location(0) col: vec3f, @location(1) side: f32, @location(2) cover: f32, @location(3) across: vec2f, @location(4) along: vec2f, @location(5) @interpolate(flat) kind: u32, @location(6) aux: vec4f, @location(7) @interpolate(flat) flow: vec3f, }
+const BRIDGE_TINT = 0.6;
+const BRIDGE_FLARE = 0.2;
+const BRIDGE_PINCH = 0.022;
+const BRIDGE_REACH = 0.2;
+const BRIDGE_SPREAD = 1.6;
+const BRIDGE_WAVE = 0.03;
+const BRIDGE_MEMBRANE = 0.7;
+fn bridgeTint(col: vec3f) -> vec3f { return mix(vec3f(dot(col, vec3f(0.2126, 0.7152, 0.0722))), col, BRIDGE_TINT); }
+fn bridgeNeck(z: f32) -> vec2f { let k = floor(z * 0.5); return vec2f(z - 2.0 * k, k / 1023.0); }
+fn bridgeHalfWidth(ends: f32, neck: f32, lenPx: f32) -> f32 { return select(1.0, max(1.0, BRIDGE_FLARE * BRIDGE_SPREAD * ends + 1.0) + BRIDGE_WAVE * lenPx, neck > 0.0); }
+const PAD_LIGHT = 0.3;
+const PAD_STRAND = 0.08;
+const PAD_PART = 3.0;
+const HYPHA_WIDTH = 0.09;
+const HYPHA_LIGHT = 0.07;
+const CUP_R = 0.8;
+const CUP_LIGHT = 0.06;
+fn cupHalf(sm: f32, sB: f32, rD: f32) -> f32 { let x = clamp((sm - sB) / rD, 0.0, 1.0); return CUP_R * rD * pow(x * (2.0 - x), 0.75); }
+fn cupSlope(sm: f32, sB: f32, rD: f32) -> f32 { let x = clamp((sm - sB) / rD, 0.0, 1.0); return CUP_R * 1.5 * (1.0 - x) * pow(max(x * (2.0 - x), 1e-4), -0.25); }
+fn strandCapsule(x: f32, len: f32, across: f32, r: f32) -> vec2f { let rr = min(r, 0.5 * max(len, 0.0)); return vec2f(length(vec2f(across, x - clamp(x, rr, len - rr))), rr); }
+const STRAND_SWELL = 1.35;
+fn strandShape(x: f32, len: f32, across: f32, r: f32) -> vec2f { let u = clamp(x / max(len, 1e-3), 0.0, 1.0); let k = x / max(r, 0.5); let rw = r * mix(1.12, 0.82, u) * (1.0 + 0.09 * sin(0.7 * k + 0.4) + 0.05 * sin(1.9 * k + 2.1)); let c = strandCapsule(x, len, across, rw); let soft = max(0.5, 0.3 * c.y); return vec2f(1.0 - smoothstep(c.y - soft, c.y + 0.5, c.x), c.x / max(c.y, 1e-3)); }
+const NET_FOOT = 0.16;
+const NET_FALL = 0.13;
+const NET_GRAIN = 0.0011;
+const NET_INSET = 0.15;
+fn netFoot(d: f32, ends: f32) -> f32 { return NET_FOOT * ends * exp(-max(d - NET_INSET * ends, 0.0) / (NET_FALL * ends + 0.5)); }
+fn netEmerge(d: f32, ends: f32) -> f32 { return smoothstep(0.0, NET_INSET * ends + 0.5, d); }
+fn netWave(t: f32, h: f32) -> f32 { return sin(3.14159265 * t) * (0.65 * sin(TAU * t * (1.0 + 1.5 * h) + h * 30.0 + view.anim * 0.3) + 0.35 * sin(TAU * t * (2.3 + h) + h * 11.0 - view.anim * 0.21)); }
+@fragment fn fsBridge(i: BO) -> @location(0) vec4f { var bc: vec4f; switch (i.kind) { case BOND_THREAD: { bc = bondFragThread(i); } case BOND_PAD: { bc = bondFragPad(i); } case BOND_HYPHA: { bc = bondFragHypha(i); } case BOND_STALK: { bc = bondFragStalk(i); } case BOND_NET: { bc = bondFragNet(i); } default: { bc = bondFragBridge(i); } } let vis = max(max(bc.r, bc.g), bc.b); if (vis > 0.002 && view.interiorFrom < 1e8 && i.kind != BOND_PAD) { let alongT = clamp(i.along.x, 0.0, 1.0); let endF = smoothstep(0.0, 0.08, alongT) * smoothstep(1.0, 0.92, alongT); let fl = i.flow.x; let absF = abs(fl); let dirF = select(-1.0, 1.0, fl >= 0.0); let spd = 0.45 + 2.5 * absF; let wA = i.along.y; let ph1 = wA * 23.0 - dirF * spd * view.anim + i.flow.z * TAU; let ph2 = wA * 37.3 - dirF * (spd * 1.18) * view.anim + i.flow.z * 19.3; let ph3 = wA * 61.7 - dirF * (spd * 0.87) * view.anim + i.flow.z * 41.1; let s1 = sin(ph1); let c1 = cos(ph1); let s2 = sin(ph2); let c2 = cos(ph2); let s3 = sin(ph3); let ma0 = max(c1 - 0.14, 0.0) * (1.0 / 0.86) * max(s2 + 0.08, 0.0) * (1.0 / 1.08) * (0.35 + 0.65 * max(s3 + 0.20, 0.0) * (1.0 / 1.20)); let mb0 = max(-s1 - 0.16, 0.0) * (1.0 / 0.84) * max(c2 - 0.06, 0.0) * (1.0 / 0.94) * (0.30 + 0.70 * max(-s3 + 0.24, 0.0) * (1.0 / 1.24)); let flowAct = (0.24 + 0.76 * min(absF * 1.45, 1.0)) * (0.35 + 0.65 * i.flow.y) * endF; bc = vec4f(bc.rgb * (0.90 + 0.10 * (0.5 + 0.5 * c1) + flowAct * (1.15 * ma0 * sqrt(ma0) * vec3f(1.00, 0.95, 0.84) + 0.85 * mb0 * mb0 * vec3f(0.84, 0.96, 1.04))), bc.a); } return bc; }
+fn bondFragThread(i: BO) -> vec4f { let x = abs(i.aux.x); let w = i.aux.w; let line = max(0.0, min(x + 0.5, 0.5 * w) - max(x - 0.5, -0.5 * w)); let r = i.aux.z; var dot = 0.0; if (r > 0.05) { let d = min(i.along.x, 1.0 - i.along.x) * i.aux.y; dot = exp(-(d * d + x * x) / (r * r)) * 0.9; } return vec4f(i.col * (line + dot), 0.0); }
+fn bondFragBridge(i: BO) -> vec4f { let lenPx = i.aux.x; let ends = i.aux.y; let nh = bridgeNeck(i.aux.z); let neck = nh.x; let h = nh.y; let lod = bondLOD(view.pointSize); let x = i.along.x * lenPx; let ys = i.side * bridgeHalfWidth(ends, neck, lenPx) - select(0.0, BRIDGE_WAVE * lenPx * netWave(i.along.x, h), neck > 0.0); let y = abs(ys); let d = min(x, lenPx - x) - BRIDGE_MEMBRANE * ends; let strand = i.aux.w * (1.0 - smoothstep(0.0, 1.0, y)) * mix(1.0, smoothstep(-0.15 * ends, 0.1 * ends, d), lod); var c = bridgeTint(i.col) * strand; var cover = 0.0; if (neck > 0.0) { let pinch = max(0.5, BRIDGE_PINCH * ends); let flare = mix(pinch, BRIDGE_FLARE * ends, neck); let way = sign(ys); let flow = 1.0 + 0.25 * sin(x / max(0.22 * ends, 1.0) + h * 40.0 + way * 1.9 - view.anim * 0.35) + 0.1 * sin(x / max(0.08 * ends, 1.0) + h * 13.0 - way * 0.7 + view.anim * 0.2); let w = (pinch + (flare - pinch) * exp(-max(d, 0.0) / (BRIDGE_REACH * ends))) * (1.0 + 0.3 * (fract(h * 7.3) * 2.0 - 1.0) * way) * flow; let soft = max(0.5, 0.25 * w); let inside = (1.0 - smoothstep(w - soft, w + 0.5, y)) * smoothstep(-0.4 * ends, -0.1 * ends, d) * neck; let rim = smoothstep(w - 2.0 * soft, w - 0.3, y); let lit = 0.35 + 0.65 * sqr(max(dot(i.across * sign(i.side), TO_LIGHT), 0.0)); let stream = 1.0 + 0.5 * cellGrain(vec2f((x - view.anim * 0.4 * ends) / max(0.12 * ends, 1.0), y / max(0.12 * ends, 1.0)), 7u); c += (bridgeTint(i.col) * (BRIDGE_RIM * rim * lit) + i.col * (BRIDGE_BODY * stream * (1.0 - rim))) * (view.pointGain * inside); cover = 0.22 * inside * lod; } return vec4f(c, cover); }
+const BRIDGE_RIM = 0.32;
+const BRIDGE_BODY = 0.045;
+fn bondFragPad(i: BO) -> vec4f { let blob = i.aux.w; let y = abs(i.aux.y); let len = i.aux.z; let rj = blob + 0.5 * len; let knot = (1.0 - smoothstep(blob, PAD_PART * blob, len)) * step(0.01, blob); let gel = knot * (1.0 - smoothstep(0.2 * rj, rj + 0.5, length(vec2f(i.aux.x - 0.5 * len, y)))); let strand = 1.0 - smoothstep(0.0, 1.0, y); let light = PAD_LIGHT * view.pointGain * gel + PAD_STRAND * view.lineGain * strand * (1.0 - gel); return vec4f(i.col * light, 0.5 * gel * bondLOD(view.pointSize)); }
+fn hyphaAcross(a: f32) -> f32 { return (0.72 + 0.22 * exp(-sqr((a - 0.7) / 0.25))) * (1.0 - smoothstep(0.5, 1.0, a)) * 1.25; }
+fn bondFragHypha(i: BO) -> vec4f { if (i.aux.z >= 0.0) { return bondFragCup(i); } let hw = i.aux.x; let len = i.aux.w; let x = select(i.along.x, 1.0 - i.along.x, i.aux.z < -1.5) * len; let c = strandShape(x, len, abs(i.side) * (hw * STRAND_SWELL + 0.5), hw); let light = mix(1.0, hyphaAcross(c.y), i.aux.y); return vec4f(i.col * light * c.x, i.cover * c.x); }
+fn bondFragCup(i: BO) -> vec4f { let across = abs(i.aux.x); let sm = i.aux.y; let sB = i.aux.z; let rD = max(i.aux.w, 1e-3); let stem = max(0.5, HYPHA_WIDTH * rD); let c = strandShape(sm, sB, across, stem); let stemCover = select(0.0, c.x, sB > 0.0); var col = stemCover * mix(1.0, hyphaAcross(c.y), smoothstep(1.5, 4.0, stem)); var cover = stemCover; if (i.aux.w > 0.0) { let th = max(0.6, 0.02 * rD); let slope = min(cupSlope(sm, sB, rD), 40.0); let d = select(abs(across - cupHalf(sm, sB, rD)) * inverseSqrt(1.0 + slope * slope), length(vec2f(across, sB - sm)), sm < sB); let rim = 1.0 - smoothstep(th - 0.5, th + 0.5, d); col = max(col, rim * CUP_LIGHT * view.pointGain / max(HYPHA_LIGHT * view.pointGain, 1e-4)); cover = max(cover, rim); } return vec4f(i.col * col, i.cover * cover); }
+fn bondFragStalk(i: BO) -> vec4f { let hw = i.aux.x; let kink = i.aux.y; let fold = abs(i.aux.w); let x = i.along.x * i.aux.z; var wave = sin(TAU * x); var slope = TAU * cos(TAU * x); if (i.aux.w > 0.0) { let f = fract(x + 0.25); wave = 1.0 - 4.0 * abs(f - 0.5); slope = select(4.0, -4.0, f > 0.5); } let pin = smoothstep(0.0, 0.18, i.along.x) * smoothstep(1.0, 0.82, i.along.x); let off = kink * pin * wave; let dist = abs(i.side * (hw + kink + 1.0) - off) / sqrt(1.0 + sqr(kink * pin * slope / fold)); let cover = 1.0 - smoothstep(hw - 0.5, hw + 0.5, dist); let a = dist / hw; let sheath = 0.3 * (1.0 - 0.8 * exp(-sqr(a / 0.3))) + exp(-sqr((a - 0.8) / 0.16)); let light = mix(1.0, sheath, smoothstep(1.5, 4.0, hw)); return vec4f(i.col * light * cover, i.cover * cover); }
+const NET_STEP = 0.02;
+const NET_SPACING = 0.0065;
+fn bondFragNet(i: BO) -> vec4f { let x = abs(i.aux.x); let w = i.aux.w; let ends = floor(i.aux.z) / 8.0; let h = fract(i.aux.z); let d = min(i.along.x, 1.0 - i.along.x) * i.aux.y; let foot = netFoot(d, ends); let hw = 0.5 * w + foot; let cov = max(0.0, min(x + 0.5, hw) - max(x - 0.5, -hw)); let sheet = mix(1.0, 0.45 + 0.55 * smoothstep(hw - 1.5, hw - 0.3, x), smoothstep(1.0, 3.0, foot)); let grain = max(view.ppu * NET_GRAIN, 0.5); var beads = 0.0; for (var k = 0u; k < 4u; k++) { let kh = renderHash(u32(h * 8388608.0) ^ (k * 0x85ebca6bu)); let way = select(-1.0, 1.0, (k & 1u) == 0u); let beat = view.anim * (0.35 + 0.4 * kh) + kh * 7.0; let moved = (floor(beat) + smoothstep(0.0, 0.45, fract(beat))) * NET_STEP * way; let u = (i.along.y - moved) / NET_SPACING; let cell = floor(u); let ch = renderHash((bitcast<u32>(i32(cell)) * 0x27d4eb2du) ^ u32(kh * 16777216.0)); if (ch < 0.4) { let at = (u - cell - 0.5 - 0.9 * (fract(ch * 97.0) - 0.5)) * NET_SPACING * view.ppu; let r = grain * (0.45 + 0.85 * fract(ch * 57.0)); beads += (0.3 + 0.7 * fract(ch * 31.0)) * exp(-(at * at + x * x) / (r * r)); } } beads *= mix(0.3, 1.0, smoothstep(700.0, 1500.0, view.ppu)); let out = netEmerge(d, ends); return vec4f(i.col * ((cov * sheet + beads) * out), i.cover * max(cov, beads * 0.5) * out); }

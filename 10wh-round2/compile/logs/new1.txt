@@ -1,0 +1,37 @@
+wgsl/ff-m begin: 85 pipelines, naga 0.7 s, DXC 9.7 s
+  1302 ms   13% wgsl  52870 hlsl  156898 dxil   79164 naga   23 pointPrep
+  1036 ms   24% wgsl  57424 hlsl  218869 dxil   88428 naga   31 lifeMainCoarse
+   665 ms   31% wgsl  56719 hlsl  120086 dxil  100188 naga   26 fsComposite
+   640 ms   38% wgsl  51324 hlsl  120393 dxil   67892 naga   17 fsBridge+live
+   451 ms   42% wgsl  78113 hlsl  166405 dxil   71384 naga   29 fsPointRec+big
+   363 ms   46% wgsl  16231 hlsl   48581 dxil   38688 naga    9 bodyTick
+   308 ms   49% wgsl  26927 hlsl   70870 dxil   32544 naga   15 fsPointSmall+live
+   272 ms   52% wgsl  78113 hlsl  166412 dxil   33488 naga   34 fsPointRec+tiny
+   254 ms   55% wgsl  18050 hlsl   53519 dxil   33332 naga   13 fsJellyField
+   248 ms   57% wgsl  27536 hlsl  114915 dxil   33320 naga   14 senseMainCoarse
+   241 ms   60% wgsl  23143 hlsl   60593 dxil   23908 naga    8 splatMain
+   234 ms   62% wgsl  28824 hlsl   80850 dxil   32836 naga   11 listMain
+   220 ms   64% wgsl  21830 hlsl   61889 dxil   34076 naga   12 matterMain
+   214 ms   66% wgsl  22636 hlsl   44511 dxil   35936 naga   13 fsField
+   205 ms   69% wgsl  36878 hlsl   52339 dxil   42808 naga   14 fsIce
+   204 ms   71% wgsl  25947 hlsl   55629 dxil   44884 naga   20 fsStone
+   196 ms   73% wgsl  24639 hlsl  114897 dxil   30588 naga   11 contactGather
+   188 ms   75% wgsl  25947 hlsl   55628 dxil   44112 naga   16 fsStone edge
+   156 ms   76% wgsl   7674 hlsl   27567 dxil   25088 naga    6 mutateMain
+   128 ms   78% wgsl  14225 hlsl   57237 dxil   21200 naga    9 resolveCount
+   106 ms   79% wgsl  15827 hlsl   29065 dxil   19520 naga   10 seaShiftMap
+    95 ms   80% wgsl   8410 hlsl   20616 dxil   23676 naga   10 fsStoneCache
+    93 ms   81% wgsl  11864 hlsl   29800 dxil   16852 naga   10 heatMain
+    87 ms   81% wgsl   8952 hlsl   20325 dxil   23652 naga   10 fsStoneLitMicro
+    75 ms   82% wgsl   5520 hlsl    7763 dxil   20060 naga    9 fsMurk
+    75 ms   83% wgsl  11730 hlsl   40581 dxil   14308 naga    7 flagellaStep
+    66 ms   84% wgsl  11207 hlsl   42089 dxil   14064 naga    8 contactMain
+    66 ms   84% wgsl  10353 hlsl   26597 dxil   14260 naga   10 fsLine+live
+    65 ms   85% wgsl  18050 hlsl   53517 dxil   15908 naga   12 fsJellyField
+    59 ms   86% wgsl   9936 hlsl   34476 dxil   14812 naga    6 eventSync
+    57 ms   86% wgsl   6256 hlsl   18172 dxil   14168 naga    7 seedMain
+    56 ms   87% wgsl   7367 hlsl   18546 dxil   14264 naga    9 fsFlagellum+live
+    55 ms   87% wgsl    193 hlsl     442 dxil    2796 naga   14 casProbe
+    54 ms   88% wgsl   8841 hlsl   17789 dxil   12936 naga    6 shapeBake
+    52 ms   89% wgsl   9130 hlsl   10480 dxil   12764 naga    5 seaFieldMain
+    48 ms   89% wgsl   8700 hlsl   15695 dxil   17064 naga    9 fsJellyRim+live

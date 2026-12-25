@@ -1,0 +1,32 @@
+const FIRST_LIFE = 5u;
+const SILT = 0u;
+const HUSK = 2u;
+const CYST = 14u;
+const STONE = 3u;
+const FRAMBOID = 4u;
+const NONE = 0xffffffffu;
+const META_ENERGY = 2128u;
+const TAU = 6.28318530718;
+struct Particle { pos: vec2f, vel: vec2f, kind: u32, energy: f32, age: f32, id: u32, col: u32, info: u32 }
+struct Genome { sig: array<vec4u, 3>, dev: vec4u, radius: f32, beta: f32, force: f32, drag: f32, metab: f32, lifespan: f32, reproE: f32, share: f32, dGlint: f32, dHusk: f32, dFlesh: f32, mutRate: f32, hue: f32, sat: f32, lum: f32, size: f32, shape: f32, pulse: f32, roleHue: f32, advect: f32, swim: f32, align: f32, photo: f32, col: u32, parent: u32, serial: u32, born: f32, depth: u32, adhesion: f32, calcify: f32, topt: f32, tol: f32, beat: vec4f, tail: vec4f, }
+fn hsl2rgb(h: f32, s: f32, l: f32) -> vec3f { let k = (vec3f(0.0, 8.0, 4.0) + vec3f(h * 12.0)) % vec3f(12.0); let a = s * min(l, 1.0 - l); return vec3f(l) - a * clamp(min(k - vec3f(3.0), vec3f(9.0) - k), vec3f(-1.0), vec3f(1.0)); }
+fn roleColor(g: Genome, r: u32) -> vec3f { return hsl2rgb(fract(g.hue + f32(r) * g.roleHue + 1.0), g.sat, g.lum * (1.0 - 0.08 * f32(r))); }
+struct Sim { world: vec2f, grid: vec2u, count: u32, frame: u32, dt: f32, time: f32, season: f32, abio: f32, seed: u32, maxSpeed: f32, seedKinds: u32, pSilt: f32, wph0: f32, pHusk: f32, ambient: f32, wph1: f32, wph2: f32, wph3: f32, waves: array<vec4f, 4>, tide: array<vec4f, 4>, tidePh: vec4f, rock: vec4f, tick: u32, ticks: u32, tbg: f32, maxScan: u32, pond: vec4f, weather: vec4f, duck: vec4f, duckB: vec4f, drops: array<vec4f, 4>, hand: Hand, watch: vec4f, watchEv: vec4u, edgePh: vec4f, wraps: vec4u, }
+struct Hand { lamp: vec4f, stage: vec4f, rod: vec4f, cut: vec4f, more: vec4f, ids: vec4u, suck: vec4f, needle: vec4f, wake: vec4f, eddies: array<vec4f, 20>, }
+@group(0) @binding(0) var<uniform> sim: Sim;
+@group(0) @binding(1) var<storage, read_write> parts: array<Particle>;
+@group(0) @binding(9) var<storage, read_write> intent: array<vec4u>;
+@group(0) @binding(10) var<storage, read_write> genomes: array<Genome>;
+@group(0) @binding(11) var<storage, read_write> ledger: array<atomic<u32>>;
+const HEAT_ON = true;
+const FRAMBOID_COL = 4285772748u;
+fn pcg(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+fn rnd(s: ptr<function, u32>) -> f32 { *s = pcg(*s); return f32(*s >> 8u) / 16777216.0; }
+fn gauss(s: ptr<function, u32>) -> f32 { return (rnd(s) + rnd(s) + rnd(s) - 1.5) * 2.0; }
+fn wrapPos(p: vec2f) -> vec2f { return p - sim.world * floor(p / sim.world); }
+fn dietGuild(g: Genome) -> u32 { if (g.photo > 0.55) { return 0u; } let m = max(g.dFlesh, max(g.dHusk, g.dGlint)); if (g.dFlesh >= m) { return 2u; } if (g.dHusk >= m) { return 3u; } return 1u; }
+fn sampleRole(g: Genome, r: u32, s: ptr<function, u32>) -> u32 { let row = unpack4x8unorm(g.dev[r]).xyz; let u = rnd(s) * max(row.x + row.y + row.z, 1e-3); if (u < row.x) { return 0u; } if (u < row.x + row.y) { return 1u; } return 2u; }
+fn rockGrad(c: vec2f, f: vec2f, cells: vec2f, seed: u32, salt: u32) -> f32 { let m = vec2u(c - cells * floor(c / cells)); let h = f32(pcg(seed ^ pcg(m.x * 7919u + m.y * 104729u + salt)) >> 8u) / 16777216.0; return dot(vec2f(h, fract(h * 37.17)) * 2.0 - 1.0, f) * 1.3; }
+fn rockNoise(p: vec2f, size: f32, seed: u32, salt: u32) -> f32 { let cells = max(vec2f(1.0), round(sim.world / size)); let q = p / sim.world * cells; let c = floor(q); let f = q - c; let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); let n = mix(mix(rockGrad(c, f, cells, seed, salt), rockGrad(c + vec2f(1.0, 0.0), f - vec2f(1.0, 0.0), cells, seed, salt), w.x), mix(rockGrad(c + vec2f(0.0, 1.0), f - vec2f(0.0, 1.0), cells, seed, salt), rockGrad(c + vec2f(1.0, 1.0), f - vec2f(1.0, 1.0), cells, seed, salt), w.x), w.y); return clamp(0.5 + 0.9 * n, 0.0, 1.0); }
+fn rockChance(p: vec2f) -> f32 { let R = sim.rock.y; let w = p + (vec2f(rockNoise(p, 1.6 * R, sim.seed, 1u), rockNoise(p, 1.6 * R, sim.seed, 2u)) - 0.5) * 2.2 * R; var field = -9.0; for (var b = 0u; b < u32(sim.rock.x); b++) { var s = pcg(sim.seed ^ pcg(b * 7919u + 17u)); var c = vec2f(rnd(&s), rnd(&s)) * sim.world; var a = rnd(&s) * TAU; let r0 = R * (0.5 + rnd(&s)); for (var k = 0u; k < 5u; k++) { let r = r0 * (0.6 + 0.6 * rnd(&s)); var d = w - c; d -= sim.world * round(d / sim.world); field = max(field, 1.0 - length(d) / r); a += (rnd(&s) - 0.5) * 1.6; c += vec2f(cos(a), sin(a)) * r * 1.3; } } return smoothstep(-0.4, 0.15, field + 0.65 * (rockNoise(p, 0.6 * R, sim.seed, 3u) - 0.5)) * (0.55 + 0.45 * smoothstep(0.3, 0.7, rockNoise(p, 0.45 * R, sim.seed, 4u))); }
+@compute @workgroup_size(256) fn seedMain(@builtin(global_invocation_id) gid: vec3u) { let i = gid.x; if (i >= sim.count) { return; } var s = pcg(i ^ pcg(sim.seed)); var pos = vec2f(rnd(&s), rnd(&s)) * sim.world; let u = rnd(&s); var kind = SILT; var e = 0.0; var col = 0u; var age = 0.0; var info = 0u; if (u < sim.pSilt) { } else if (u < sim.pSilt + sim.pHusk) { kind = HUSK; e = 0.2 + 0.3 * rnd(&s); col = pack4x8unorm(vec4f(0.5, 0.35, 0.25, 1.0)); } else { let c = min(u32(rnd(&s) * 48.0), 47u); let m = min(u32(rnd(&s) * 6.0), 5u); kind = FIRST_LIFE + pcg(sim.seed ^ pcg(c * 7919u + m * 104729u + 3u)) % sim.seedKinds; let h = pcg(sim.seed ^ pcg(c * 977u + 5u)); pos = wrapPos(vec2f(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0 * sim.world + vec2f(gauss(&s), gauss(&s)) * 3.0); let g = genomes[kind]; e = 0.4 + 0.6 * rnd(&s); let r = sampleRole(g, sampleRole(g, 0u, &s), &s); col = pack4x8unorm(vec4f(roleColor(g, r), 1.0)); age = rnd(&s) * g.lifespan * 0.6; info = r << 4u; if (dietGuild(g) == 2u) { let wait = rnd(&s) * 300.0; info |= CYST; age = -wait; e += 0.002 * wait; } } if (kind == SILT && sim.rock.x > 0.0 && rnd(&s) < rockChance(pos)) { kind = STONE; e = 3000.0 * (0.5 + rnd(&s)); col = pack4x8unorm(vec4f(0.46, 0.42, 0.38, 1.0)); } else if (kind == SILT && HEAT_ON && rnd(&s) < 0.02 && f32(pcg(sim.seed ^ pcg(u32(pos.x / 5.0) * 7919u + u32(pos.y / 5.0) * 104729u)) >> 8u) / 16777216.0 < 0.25) { kind = FRAMBOID; e = 300.0 * (0.2 + rnd(&s)); col = FRAMBOID_COL; atomicAdd(&ledger[META_ENERGY + 58u], 1u); } parts[i] = Particle(pos, vec2f(0.0), kind, e, age, i, col, info); intent[i] = vec4u(0u, 0u, NONE, NONE); }

@@ -1,0 +1,4 @@
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> gu: vec4f;
+@fragment fn fsGlass(@builtin(position) pos: vec4f) -> @location(0) vec4f { let size = vec2f(textureDimensions(src)); let sigma = max(gu.z, 0.5); let k = -0.5 / (sigma * sigma); var c = textureSampleLevel(src, samp, pos.xy / size, 0.0).rgb; var w = 1.0; let reach = ceil(3.0 * sigma); for (var t = 1.0; t <= reach; t += 2.0) { let w1 = exp(t * t * k); let w2 = exp((t + 1.0) * (t + 1.0) * k); let o = gu.xy * (t + w2 / (w1 + w2)) / size; let at = pos.xy / size; c += (textureSampleLevel(src, samp, at + o, 0.0).rgb + textureSampleLevel(src, samp, at - o, 0.0).rgb) * (w1 + w2); w += 2.0 * (w1 + w2); } return vec4f(min(c / w, vec3f(1.0)), 1.0); }

@@ -1,0 +1,262 @@
+TAP version 13
+# Subtest: genomeSerial reads the unsigned serial of a slot and its replacement
+ok 1 - genomeSerial reads the unsigned serial of a slot and its replacement
+  ---
+  duration_ms: 2.824669
+  type: 'test'
+  ...
+# Subtest: dietGuild: producers past 0.55 photosynthesis, everyone else by strongest diet
+ok 2 - dietGuild: producers past 0.55 photosynthesis, everyone else by strongest diet
+  ---
+  duration_ms: 0.264852
+  type: 'test'
+  ...
+# Subtest: mobilityGuild preserves effective swim and boundary comparisons
+ok 3 - mobilityGuild preserves effective swim and boundary comparisons
+  ---
+  duration_ms: 0.225189
+  type: 'test'
+  ...
+# Subtest: twelve cosmetic shapes keep the archetype random-draw count
+ok 4 - twelve cosmetic shapes keep the archetype random-draw count
+  ---
+  duration_ms: 2.180362
+  type: 'test'
+  ...
+# Subtest: thermal performance peaks at the optimum, higher for specialists, steeper on the warm side
+ok 5 - thermal performance peaks at the optimum, higher for specialists, steeper on the warm side
+  ---
+  duration_ms: 2.401915
+  type: 'test'
+  ...
+# Subtest: random founders keep randomInto ranges and survive packing
+ok 6 - random founders keep randomInto ranges and survive packing
+  ---
+  duration_ms: 12.030775
+  type: 'test'
+  ...
+# Subtest: phototaxis round-trips through the genome buffer and costs upkeep
+ok 7 - phototaxis round-trips through the genome buffer and costs upkeep
+  ---
+  duration_ms: 0.401237
+  type: 'test'
+  ...
+# Subtest: every message parses, and each call supplies its arguments and tags
+ok 8 - every message parses, and each call supplies its arguments and tags
+  ---
+  duration_ms: 0.923458
+  type: 'test'
+  ...
+# Subtest: locales/en.json is what the source says (node tools/i18n/extract.mjs)
+ok 9 - locales/en.json is what the source says (node tools/i18n/extract.mjs)
+  ---
+  duration_ms: 8.826458
+  type: 'test'
+  ...
+# Subtest: no prose in the source bypasses tr() (node tools/i18n/extract.mjs --audit)
+ok 10 - no prose in the source bypasses tr() (node tools/i18n/extract.mjs --audit)
+  ---
+  duration_ms: 320.046723
+  type: 'test'
+  ...
+# Subtest: page.html baked in the source's own words is the same page
+ok 11 - page.html baked in the source's own words is the same page
+  ---
+  duration_ms: 35.037909
+  type: 'test'
+  ...
+# Subtest: the pseudo-locale keeps every message's arguments and tags
+ok 12 - the pseudo-locale keeps every message's arguments and tags
+  ---
+  duration_ms: 50.428588
+  type: 'test'
+  ...
+# Subtest: every catalog in locales/ uses the source's arguments and tags
+ok 13 - every catalog in locales/ uses the source's arguments and tags
+  ---
+  duration_ms: 0.830032
+  type: 'test'
+  ...
+# Subtest: tr: plain text, arguments, plurals and inline tags
+ok 14 - tr: plain text, arguments, plurals and inline tags
+  ---
+  duration_ms: 11.230792
+  type: 'test'
+  ...
+# Subtest: the editor's marks carry an id
+ok 15 - the editor's marks carry an id
+  ---
+  duration_ms: 0.406634
+  type: 'test'
+  ...
+# Subtest: parseMind reads the header, drives and neighbors
+ok 16 - parseMind reads the header, drives and neighbors
+  ---
+  duration_ms: 2.440164
+  type: 'test'
+  ...
+# Subtest: a hungry flesh-eater with prey in reach is hunting it
+ok 17 - a hungry flesh-eater with prey in reach is hunting it
+  ---
+  duration_ms: 4.067811
+  type: 'test'
+  ...
+# Subtest: a cell repelled by a species that can catch it is fleeing
+ok 18 - a cell repelled by a species that can catch it is fleeing
+  ---
+  duration_ms: 0.85104
+  type: 'test'
+  ...
+# Subtest: a hungry cell drawn by its diet toward prey out of reach is stalking
+ok 19 - a hungry cell drawn by its diet toward prey out of reach is stalking
+  ---
+  duration_ms: 0.434617
+  type: 'test'
+  ...
+# Subtest: division waits on a grain of silt
+ok 20 - division waits on a grain of silt
+  ---
+  duration_ms: 1.523485
+  type: 'test'
+  ...
+# Subtest: photosynthesizers bask or wait out the dark, and starvation is noted
+ok 21 - photosynthesizers bask or wait out the dark, and starvation is noted
+  ---
+  duration_ms: 1.212708
+  type: 'test'
+  ...
+# Subtest: catch skill and strike chance follow lifeMain
+ok 22 - catch skill and strike chance follow lifeMain
+  ---
+  duration_ms: 0.139556
+  type: 'test'
+  ...
+# Subtest: settleMind shows a new state only once it holds
+ok 23 - settleMind shows a new state only once it holds
+  ---
+  duration_ms: 0.182691
+  type: 'test'
+  ...
+# Subtest: a cell with seconds of energy left and nothing to eat is starving
+ok 24 - a cell with seconds of energy left and nothing to eat is starving
+  ---
+  duration_ms: 1.12209
+  type: 'test'
+  ...
+# Subtest: lifeMain carries none of mindMain's recording hooks
+ok 25 - lifeMain carries none of mindMain's recording hooks
+  ---
+  duration_ms: 6.610002
+  type: 'test'
+  ...
+# Subtest: neighboring species keep their rows
+ok 26 - neighboring species keep their rows
+  ---
+  duration_ms: 0.346249
+  type: 'test'
+  ...
+# Subtest: the pull rows are fixed by the genome and match the hunt
+ok 27 - the pull rows are fixed by the genome and match the hunt
+  ---
+  duration_ms: 0.39485
+  type: 'test'
+  ...
+# Subtest: a torpid cell reads as torpid before anything else
+ok 28 - a torpid cell reads as torpid before anything else
+  ---
+  duration_ms: 4.128873
+  type: 'test'
+  ...
+# Subtest: division waits on the energy for the child's body, and on age
+ok 29 - division waits on the energy for the child's body, and on age
+  ---
+  duration_ms: 0.507856
+  type: 'test'
+  ...
+# Subtest: a cyst reads as dormant, with nothing pulling on it
+ok 30 - a cyst reads as dormant, with nothing pulling on it
+  ---
+  duration_ms: 0.319605
+  type: 'test'
+  ...
+# Subtest: a fed hunter lets prey pass; a hungry one hunts
+ok 31 - a fed hunter lets prey pass; a hungry one hunts
+  ---
+  duration_ms: 0.502405
+  type: 'test'
+  ...
+# Subtest: flight from hunters is its own pull, not appetite
+ok 32 - flight from hunters is its own pull, not appetite
+  ---
+  duration_ms: 0.325934
+  type: 'test'
+  ...
+# Subtest: a full gut by a grain of silt is dropped as dung
+ok 33 - a full gut by a grain of silt is dropped as dung
+  ---
+  duration_ms: 0.421693
+  type: 'test'
+  ...
+# Subtest: mindMain records the division energy, dormancy, flight and gut
+ok 34 - mindMain records the division energy, dormancy, flight and gut
+  ---
+  duration_ms: 1.178832
+  type: 'test'
+  ...
+# Subtest: a torpid cell is so many degrees below its range, rounded and at least one
+ok 35 - a torpid cell is so many degrees below its range, rounded and at least one
+  ---
+  duration_ms: 0.118726
+  type: 'test'
+  ...
+# Subtest: tools write view preferences at the version the page saves
+ok 36 - tools write view preferences at the version the page saves
+  ---
+  duration_ms: 3.281635
+  type: 'test'
+  ...
+# Subtest: a world packed as a .bin unpacks to the same state
+ok 37 - a world packed as a .bin unpacks to the same state
+  ---
+  duration_ms: 2.708043
+  type: 'test'
+  ...
+# Subtest: the loose command-line readers
+ok 38 - the loose command-line readers
+  ---
+  duration_ms: 0.81682
+  type: 'test'
+  ...
+# Subtest: browser tools launch through tools/lib/browser.mjs
+ok 39 - browser tools launch through tools/lib/browser.mjs
+  ---
+  duration_ms: 77.072255
+  type: 'test'
+  ...
+# Subtest: browser tools launch as they did
+ok 40 - browser tools launch as they did
+  ---
+  duration_ms: 985.500685
+  type: 'test'
+  ...
+# Subtest: the scan finds the expressions naga leaves to DXC in double
+ok 41 - the scan finds the expressions naga leaves to DXC in double
+  ---
+  duration_ms: 2.74513
+  type: 'test'
+  ...
+# Subtest: no shader computes in double on Firefox's D3D12 path
+ok 42 - no shader computes in double on Firefox's D3D12 path
+  ---
+  duration_ms: 148.940141
+  type: 'test'
+  ...
+1..42
+# tests 42
+# suites 0
+# pass 42
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1417.032893

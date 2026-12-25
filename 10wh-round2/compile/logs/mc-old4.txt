@@ -1,0 +1,1 @@
+tidemote ticks 4 {"ran":1680,"simS":112,"compiledS":62.3,"births":429,"mutants":291,"serials":387,"kids":291,"stillAsked":0,"dupSerials":0,"notFinite":0,"medianStep":{"radius":0.0108,"force":0.189,"lifespan":7.95,"hue":0.0338,"size":0.0303,"swim":0.0286,"photo":0.0143,"topt":0.265,"beatf":0.0282,"tail":0.003},"pairs":291,"errs":[]}

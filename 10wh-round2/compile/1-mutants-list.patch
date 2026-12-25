@@ -1,0 +1,132 @@
+diff --git a/src/engine.js b/src/engine.js
+index 0eff723..fdb9af6 100644
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -722,6 +722,8 @@ class Engine {
+     };
+     // bonds pull both ways, through the cells that keep a bond to each (bondsNow holds them)
+     this.cpDefs.bondBackMain = [0, 2, 12, 20];
++    // the genomes of the mutants a step bore, just after lifeMain asks for them (mutateMain)
++    this.cpDefs.mutateMain = [0, 10, 11];
+     // contact between living cells, in its own pass before lifeMain (contactMain)
+     this.cpDefs.contactMain = [0, 2, 3, 6, 10, 12, 15];
+     // a coarse step's beating trees, a tick at a time (bodyTick: one dispatch a tick, the
+@@ -2387,6 +2389,7 @@ class Engine {
+       if (part === 1) { if (!prof) pass.end(); return; }
+     } else if (!prof) pass = enc.beginComputePass({ timestampWrites });
+     run(this._kernel('lifeMain'), null);
++    run('mutateMain', Math.ceil(MAXK / 256)); // (the mutants born just now)
+     if (this.ticks > 1) {
+       // the substeps (timed as one pass): the first over every living cell, listing those lifeMain handed over
+       if (prof) { const q = prof.names.push('bodyTick') * 2 - 2; pass = enc.beginComputePass({ timestampWrites: { querySet: prof.qs, beginningOfPassWriteIndex: q, endOfPassWriteIndex: q + 1 } }); }
+diff --git a/src/shaders.js b/src/shaders.js
+index 12f61f4..a642a71 100644
+--- a/src/shaders.js
++++ b/src/shaders.js
+@@ -2485,6 +2485,24 @@ fn mutateInto(slot: u32, parentKind: u32, s: ptr<function, u32>) {
+   finalize(slot);
+ }
+ 
++// A mutant is asked for where it is born (lifeMain) and written by a pass of its own right after (mutateMain): written
++// there, in both of its births, it was two fifths of what every build of lifeMain gave a compiler, which inlines each
++// call of rnd, for a thing few cells do. The new slot holds the ask until then: the parent's kind and the draws' seed.
++const MUTANT_ASKED = -1e9; // (a genome's born is a clock, never negative)
++fn askMutant(slot: u32, parentKind: u32, s: ptr<function, u32>) {
++  let g = &genomes[slot];
++  g.parent = parentKind;
++  g.serial = *s;
++  g.born = MUTANT_ASKED;
++  *s = pcg(*s ^ 0x9e3779b9u);
++}
++@compute @workgroup_size(256)
++fn mutateMain(@builtin(global_invocation_id) gid: vec3u) {
++  if (gid.x >= MAXK || genomes[gid.x].born != MUTANT_ASKED) { return; }
++  var s = genomes[gid.x].serial;
++  mutateInto(gid.x, genomes[gid.x].parent, &s);
++}
++
+ // A spark of life founds a species suited to the water it sparked in (t).
+ fn randomInto(slot: u32, s: ptr<function, u32>, t: f32) {
+   var g: Genome;
+@@ -4049,7 +4067,7 @@ ${cellWGSL(K, false, 'act')}
+         if (rnd(&s) < g.mutRate * ${f(K.mutScale)}) {
+           let slot = allocSlot(&s);
+           if (slot != NONE) {
+-            mutateInto(slot, p.kind, &s);
++            askMutant(slot, p.kind, &s);
+             ck = slot;
+             atomicAdd(&ledger[3], 1u);
+           }
+@@ -4110,7 +4128,7 @@ ${cellWGSL(K, false, 'act')}
+           if (rnd(&s) < g.mutRate * ${f(K.mutScale)}) {
+             let slot = allocSlot(&s);
+             if (slot != NONE) {
+-              mutateInto(slot, p.kind, &s);
++              askMutant(slot, p.kind, &s);
+               ck = slot;
+               atomicAdd(&ledger[3], 1u);
+             }
+@@ -7192,10 +7210,17 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
+     if ((p.kind != STONE || stoneGhost(p)) && p.kind != FRAMBOID) {
+       let dRaw = wrapd(p.pos - view.cam) * view.ppu;
+       if (all(abs(dRaw) <= view.res * 0.5 + vec2f(max(view.ppu * 4.5, 160.0)))) {
+-        if (p.kind >= FIRST_LIFE && view.detail != 0u) {
++        let alive = p.kind >= FIRST_LIFE;
++        var st: Sway;
++        var hasSt = false;
++        if (alive) {
++          st = swayAt(p.id);
++          hasSt = swayFresh(st, p.id);
++        }
++        let sized = alive && view.detail != 0u;
++        var asSprite = true;
++        if (sized) {
+           // Fast living-cell sizing: single sway probe, skipping thermal/color/pulse unless drawn as a small sprite.
+-          let st = swayAt(p.id);
+-          let hasSt = swayFresh(st, p.id);
+           let g = &genomes[p.kind];
+           var size = g.size * (1.0 - 0.12 * f32(roleOf(p.info)));
+           let close = detailLOD(view.pointSize * size);
+@@ -7215,17 +7240,8 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
+           if (view.memberN > 0u && p.kind == view.memberKind && isMember(p.id)) { size *= 1.0 + 0.15 * grow; }
+           if (p.id == view.selId) { size = mix(size, max(size, 1.2) * 1.5, grow); }
+           let px = max(view.pointSize * size, 0.9);
+-          if (px <= SPRITE_UNTIL) {
+-            let d = wrapd(drawnPosWith(p, st, hasSt) - view.cam) * view.ppu;
+-            if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
+-              let sp = spriteOfWith(p, i, st, hasSt);
+-              if (sp.px > 0.0) {
+-                ra = vec4f(d, sp.px * 0.85, 0.85);
+-                rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | 256u);
+-                small = atomicAdd(&smallN, 1u);
+-              }
+-            }
+-          } else {
++          asSprite = px <= SPRITE_UNTIL;
++          if (!asSprite) {
+             let neckless = g.adhesion > ${f(DEFAULT_K.adhMin)} && (g.adhesion - view.tightFrom) / view.tightSpan > 0.5;
+             if (few || born || novel > 0.0 || (px >= PLAIN_UNTIL && !neckless)) {
+               big = atomicAdd(&quadN, 1u);
+@@ -7233,14 +7249,18 @@ fn listMain(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation
+               bare = atomicAdd(&bareN, 1u);
+             }
+           }
+-        } else {
+-          let d = wrapd(drawnPos(p) - view.cam) * view.ppu;
++        }
++        // (one call of spriteOfWith for both: a compiler inlines each, and it is most of this kernel)
++        if (asSprite) {
++          // (the dead's record only where drawnPosWith reads it: a probe for every grain of silt is a read too many)
++          if ((p.kind == HUSK && p.age < WITHER_T * 1.6 && (p.info & 15u) != 11u) || (p.kind == SILT && (p.info & 15u) == 3u && p.age < EATEN_GHOST_T)) { st = swayAt(p.id); }
++          let d = wrapd(drawnPosWith(p, st, hasSt) - view.cam) * view.ppu;
+           // (as vsPoint culls an unresolved sprite)
+           if (view.pointSize > 6.0 || all(abs(d) <= view.res * 0.5 + vec2f(60.0))) {
+-            let sp = spriteOf(p, i);
++            let sp = spriteOfWith(p, i, st, hasSt);
+             if (sp.px <= 0.0) {
+               // (not drawn: a grain crumbling that the stone cache still shows whole)
+-            } else if (sp.px <= SPRITE_UNTIL || view.detail == 0u) {
++            } else if (sized || sp.px <= SPRITE_UNTIL || view.detail == 0u) {
+               let footprint = select(1.0, 0.85, sp.kind >= FIRST_LIFE);
+               ra = vec4f(d, sp.px * footprint, footprint);
+               rb = vec4u(bitcast<vec3u>(sp.col), (sp.shape & 255u) | select(0u, 256u, p.kind >= FIRST_LIFE));

@@ -1,0 +1,289 @@
+diff --git a/src/ecostats.js b/src/ecostats.js
+index c6cf95b..5cb8474 100644
+--- a/src/ecostats.js
++++ b/src/ecostats.js
+@@ -57,6 +57,24 @@ export function communitySample(species, adhMin) {
+   };
+ }
+ 
++const PW = 10; // Particle words
++// a difference d of two places on a torus w around, the short way (both in it: at most one turn out)
++const across = (d, w) => (d >= w / 2 ? d - w : d < -w / 2 ? d + w : d);
++/** The particles take(kind, info) wants, sorted by grid cell: list (as they come), slot (each one's place in the sorted
++ *  order), at (the particle at each place), x, y, and start (each grid cell's first place, one past the last's too). */
++function byCell({ u32: u, f32: f }, count, [gw, gh], take) {
++  let list = new Uint32Array(count), n = 0;
++  for (let i = 0; i < count; i++) if (take(u[i * PW + 4], u[i * PW + 9])) list[n++] = i;
++  list = list.subarray(0, n);
++  // (a place exactly on the far edge falls past its row, as far as one row past the last)
++  const start = new Uint32Array(gw * (gh + 1) + 2), cell = new Uint32Array(n);
++  for (let m = 0; m < n; m++) start[(cell[m] = Math.floor(f[list[m] * PW + 1]) * gw + Math.floor(f[list[m] * PW])) + 1]++;
++  for (let c = 1; c < start.length; c++) start[c] += start[c - 1];
++  const next = start.slice(), slot = new Uint32Array(n), at = new Uint32Array(n), x = new Float64Array(n), y = new Float64Array(n);
++  for (let m = 0; m < n; m++) { const s = next[cell[m]]++, i = list[m]; slot[m] = s; at[s] = i; x[s] = f[i * PW]; y[s] = f[i * PW + 1]; }
++  return { gw, gh, n, list, slot, at, x, y, start };
++}
++
+ /**
+  * How tightly living cells sit, by their drawn size (0.085 world units per unit of size): the share deep
+  * inside at least five others (closer than half their radii summed), deep overlaps per cell, the share
+@@ -64,35 +82,30 @@ export function communitySample(species, adhMin) {
+  * parts: { u32, f32 } of P_BYTES-sized particles; sizeOf(kind) a species' drawn size (role aside).
+  */
+ export function packing(parts, count, grid, sizeOf, firstLife = 5) {
+-  const [gw, gh] = grid, { u32: u, f32: f } = parts, W = 10;
+-  const cells = new Map(), living = [];
+-  for (let i = 0; i < count; i++) {
+-    if (u[i * W + 4] < firstLife) continue;
+-    living.push(i);
+-    const c = Math.floor(f[i * W + 1]) * gw + Math.floor(f[i * W]);
+-    (cells.get(c) || cells.set(c, []).get(c)).push(i);
++  const { gw, gh, n: living, at, x: X, y: Y, start } = byCell(parts, count, grid, (kind) => kind >= firstLife), u = parts.u32;
++  const drawnOf = [], R = new Float64Array(living);
++  for (let k = 0; k < living; k++) {
++    const w = at[k] * PW, kind = u[w + 4], role = (u[w + 9] >>> 4) & 3;
++    R[k] = (drawnOf[kind * 4 + role] ??= 0.085 * sizeOf(kind) * (1 - 0.12 * role));
+   }
+-  const drawn = (i) => 0.085 * sizeOf(u[i * W + 4]) * (1 - 0.12 * ((u[i * W + 9] >>> 4) & 3));
+-  let packed = 0, deep = 0, touching = 0;
+-  for (const i of living) {
+-    const x = f[i * W], y = f[i * W + 1], cx = Math.floor(x), cy = Math.floor(y), ri = drawn(i);
++  let packed = 0, deep = 0, touching = 0, maxPile = 0;
++  for (let k = 0; k < living; k++) {
++    const x = X[k], y = Y[k], cx = Math.floor(x), cy = Math.floor(y), ri = R[k];
+     let d = 0, t = 0;
+     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+-      for (const j of cells.get(((cy + dy + gh) % gh) * gw + ((cx + dx + gw) % gw)) || []) {
+-        if (j === i) continue;
+-        let ex = f[j * W] - x, ey = f[j * W + 1] - y;
+-        ex -= gw * Math.round(ex / gw); ey -= gh * Math.round(ey / gh);
+-        const r = Math.hypot(ex, ey), sum = ri + drawn(j);
+-        if (r < 0.5 * sum) d++;
+-        if (r < 1.2 * sum) t++;
++      const c = ((cy + dy + gh) % gh) * gw + ((cx + dx + gw) % gw);
++      for (let j = start[c], end = start[c + 1]; j < end; j++) {
++        if (j === k) continue;
++        const ex = across(X[j] - x, gw), ey = across(Y[j] - y, gh), r2 = ex * ex + ey * ey, sum = ri + R[j];
++        if (r2 < 1.44 * sum * sum) { t++; if (r2 < 0.25 * sum * sum) d++; }
+       }
+     }
+     if (d >= 5) packed++;
+     if (t >= 2) touching++;
+     deep += d;
+   }
+-  const n = living.length || 1;
+-  let maxPile = 0; for (const l of cells.values()) maxPile = Math.max(maxPile, l.length);
++  for (let c = 0; c + 1 < start.length; c++) maxPile = Math.max(maxPile, start[c + 1] - start[c]);
++  const n = living || 1;
+   return { packed: packed / n, deep: deep / n, touching: touching / n, maxPile };
+ }
+ 
+@@ -104,31 +117,27 @@ export function packing(parts, count, grid, sizeOf, firstLife = 5) {
+  * over the whole world). Returns { stat, pos } (pos to pass back next time).
+  */
+ export function spatial(parts, count, grid, guildOf, firstLife = 5, prev = null, dtMin = 1, lightOf = null) {
+-  const [gw, gh] = grid, { u32: u, f32: f } = parts, W = 10;
+-  const cells = new Map(), awake = [], pos = new Map(), nOf = new Map();
+-  for (let i = 0; i < count; i++) {
+-    const k = u[i * W + 4];
+-    if (k < firstLife || (u[i * W + 9] & 15) === 14) continue;
+-    awake.push(i);
+-    nOf.set(k, (nOf.get(k) || 0) + 1);
+-    const c = Math.floor(f[i * W + 1]) * gw + Math.floor(f[i * W]);
+-    (cells.get(c) || cells.set(c, []).get(c)).push(i);
+-  }
+-  const acc = {};
+-  for (const i of awake) {
+-    const k = u[i * W + 4], g = guildOf(k), x = f[i * W], y = f[i * W + 1], id = u[i * W + 7];
+-    const a = (acc[g] ??= { n: 0, nb: 0, kin: 0, plant: 0, guild: 0, rand: 0, lit: 0, moves: [] });
++  const W = PW, { u32: u, f32: f } = parts, G = byCell(parts, count, grid, (kind, info) => kind >= firstLife && (info & 15) !== 14);
++  const { gw, gh, start, x: X, y: Y } = G, awake = G.list, pos = new Map(), nOf = new Map();
++  // each cell's species and guild (as a number), in the grid's order; and each cell's place in it
++  const names = [], codeOf = new Map(), kindOf = new Uint32Array(G.n), gOf = new Uint8Array(G.n), acc = {};
++  const codeFor = (k) => { const g = guildOf(k); let c = names.indexOf(g); if (c < 0) c = names.push(g) - 1; codeOf.set(k, c); return c; };
++  for (let s = 0; s < G.n; s++) { const k = u[G.at[s] * W + 4]; kindOf[s] = k; gOf[s] = codeOf.get(k) ?? codeFor(k); nOf.set(k, (nOf.get(k) || 0) + 1); }
++  const producer = names.indexOf('producer');
++  for (let m = 0; m < G.n; m++) {
++    const i = awake[m], s = G.slot[m], k = kindOf[s], gc = gOf[s], x = X[s], y = Y[s], id = u[i * W + 7];
++    const a = (acc[names[gc]] ??= { n: 0, nb: 0, kin: 0, plant: 0, guild: 0, rand: 0, lit: 0, moves: [] });
+     if (lightOf) a.lit += lightOf(x, y);
+     pos.set(id, [x, y, k]);
++    const cx = Math.floor(x), cy = Math.floor(y);
+     let nb = 0, kin = 0, plant = 0, guild = 0;
+     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+-      for (const j of cells.get(((Math.floor(y) + dy + gh) % gh) * gw + ((Math.floor(x) + dx + gw) % gw)) || []) {
+-        if (j === i) continue;
+-        let ex = f[j * W] - x, ey = f[j * W + 1] - y;
+-        ex -= gw * Math.round(ex / gw); ey -= gh * Math.round(ey / gh);
++      const c = ((cy + dy + gh) % gh) * gw + ((cx + dx + gw) % gw);
++      for (let j = start[c], end = start[c + 1]; j < end; j++) {
++        if (j === s) continue;
++        const ex = across(X[j] - x, gw), ey = across(Y[j] - y, gh);
+         if (ex * ex + ey * ey > 1) continue;
+-        const kj = u[j * W + 4];
+-        nb++; if (kj === k) kin++; const gj = guildOf(kj); if (gj === 'producer') plant++; if (gj === g) guild++;
++        nb++; if (kindOf[j] === k) kin++; if (gOf[j] === producer) plant++; if (gOf[j] === gc) guild++;
+       }
+     }
+     a.n++;
+diff --git a/src/engine.js b/src/engine.js
+index 0eff723..b9b3cfb 100644
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -140,6 +140,12 @@ export function cutDesc(desc, gen = 0) {
+ }
+ 
+ // --------------------------------------------------------------------- engine
++const NO_LAYOUT = {}, NO_PIPE = { getBindGroupLayout: () => NO_LAYOUT };
++const stepsOnly = (device) => new Proxy(device, { get(d, k) {
++  if (k === 'createBindGroup') return (x) => (x.layout === NO_LAYOUT ? null : d.createBindGroup(x));
++  const v = d[k];
++  return typeof v === 'function' ? v.bind(d) : v;
++}, set(d, k, v) { d[k] = v; return true; } });
+ // onProgress(f): the share of the shaders' compile work done (0..1), as each pipeline is ready
+ // late: return before the pipelines a new world can do without (_later) are ready; until then coarse
+ // steps are taken as fine ones and the watched cell's mind waits (the page; headless runs wait for all)
+@@ -149,10 +155,14 @@ export function cutDesc(desc, gen = 0) {
+ // keep: { gens, save(gens) } where Chrome's cache of compiled shaders is to be kept useful between visits (_keepShaders)
+ // serial: pipelines compile one at a time (Firefox), so every one before Begin adds its whole time to the wait: what a
+ // new world needs comes first and everything else once startLate is called, held while lateHold says (_compile)
+-export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null } = {}) {
++// drawing: false for a run that never draws (headless ecology): only the step's kernels compile (createEngine's
++// _initShaders), every other pipeline a blank (NO_PIPE) whose bind groups are never made; frame() then refuses a target
++export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null, drawing = true, ticks = 0 } = {}) {
+   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
+   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
+-  const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
++  const e = new Engine(drawing ? device : stepsOnly(device), format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
++  e._drawing = drawing;
++  e._ticks = drawing ? 0 : ticks;
+   e._leanKernels = lean;
+   e._serial = !!late && serial;
+   e._keep = late ? keep : null;
+@@ -564,6 +574,12 @@ class Engine {
+     this._late = late;
+   }
+ 
++  // Kernels a run that never draws has no use for: the watched cell's mind, the pipette, the lean copies of lifeMain,
++  // and the coarse kernels or the fine ones where every step is of one length (ticks; 0: any)
++  _idle(name) {
++    return /^mind|^inject|Lean$/.test(name) || (this._ticks === 1 ? COARSE_PIPES.includes(name) : this._ticks > 1 && ['senseMain', 'lifeMain'].includes(name));
++  }
++
+   async _initShaders(onProgress) {
+     const d = this.device, b = this.b, K = this.K, format = this.format, late = this._late, hasTimestamps = this._hasTimestamps;
+     if (late) onProgress?.(0);
+@@ -573,6 +589,7 @@ class Engine {
+     this._pipes = [];
+     const enqueue = (desc, compute) => {
+       const w = COMPILE_COST[desc.label] ?? 1.5;
++      if (!this._drawing && (!compute || desc.compute.module !== this.simModule || this._idle(desc.label))) return NO_PIPE;
+       if (!late) {
+         const pr = compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc));
+         this._pipes.push({ pr, w });
+@@ -1357,7 +1374,7 @@ class Engine {
+       25: { buffer: b.subU, offset: 0, size: 16 }, 26: { buffer: b.subL }, 27: { buffer: b.subArgs },
+     };
+     this._cpRes = res;
+-    for (const name of Object.keys(this.cpDefs)) if (this.cp[name].pipe) this._cpBind(name);
++    for (const name of Object.keys(this.cpDefs)) if (this.cp[name].pipe && this.cp[name].pipe !== NO_PIPE) this._cpBind(name);
+     this.cpPick.bg = d.createBindGroup({ layout: this.cpPick.pipe.getBindGroupLayout(0), entries: [
+       { binding: 0, resource: { buffer: b.pickU } }, { binding: 1, resource: { buffer: b.parts } },
+       { binding: 2, resource: { buffer: b.pickOut } }, { binding: 3, resource: { buffer: b.intent } }] });
+@@ -2935,7 +2952,8 @@ class Engine {
+    * 1) and finished before the next frame's (or by _finishHalf, before anything else reads or steps the world), so
+    * each frame holds about half its GPU time; both frames draw the last finished step (docs/fast-forward.md, Split).
+    */
+-  frame({ target = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps = 1, time = 0, dpr = 1, selId = 0xffffffff, loupe = null, specimen = null, hold = null, split = false, animRate = null }) {
++  frame({ target = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps = 1, time = 0, dpr = 1, selId = 0xffffffff, loupe = null, specimen = null, hold = null, split = false, animRate = null, onStep = null }) {
++    if (target && !this._drawing) throw new Error('this engine was made without its drawing (createEngine: drawing false)');
+     const d = this.device;
+     this._animTick(time, animRate ?? (paused ? 0 : 1));
+     const generation = this.worldGeneration;
+@@ -3009,6 +3027,7 @@ class Engine {
+     // the pipette's set-down, between the last frame's steps and this one's (one at a time)
+     const setDown = N > 0 && this.setDownJob && !this.setDownJob.sent ? this._setDown(enc, this.setDownJob) : null;
+     for (let s = 0; s < pre; s++) {
++      if (s && onStep) onStep(s);
+       this._step(enc, simDt, stepTs(s === pre - 1), pre > 1 ? s : -1);
+       const job = this._censusCopy(enc);
+       if (job) censusJobs.push(job);
+diff --git a/src/headless.js b/src/headless.js
+index 67baa62..48d25ee 100644
+--- a/src/headless.js
++++ b/src/headless.js
+@@ -34,7 +34,7 @@ export async function runHeadless(device, config, { print, width = 640, height =
+     const { bodyCensus, morphMix } = await import('./bodies.js');
+     let spatialPrev = null, spatialT = 0, latestSpatial = null;
+     const { ENERGY_SLOTS, THERMAL_LEDGER, HEAT_BINS, HEAT_BIN } = await import('./shaders.js');
+-    const eng = await E.createEngine(device, 'rgba8unorm', { K: config.k, hasTimestamps: device.features.has('timestamp-query') });
++    const eng = await E.createEngine(device, 'rgba8unorm', { K: config.k, hasTimestamps: device.features.has('timestamp-query'), drawing: !!snapshot || !!tap, ticks: config.step || 1 });
+     if (!(await eng.allocate(config.n))) throw new Error(`could not allocate ${config.n} particles`);
+     const W = width, H = height;
+     eng.resize(W, H);
+@@ -196,21 +196,30 @@ export async function runHeadless(device, config, { print, width = 640, height =
+         checkErrors();
+         continue;
+       }
+-      eng.season = seasonAt(eng.simTime);
+-      if (config.eras) climate.tick(dt);
+-      if (config.temp != null) { eng.temp = config.temp; eng.excursion = 0; }
++      const drive = () => {
++        eng.season = seasonAt(eng.simTime);
++        if (config.eras) climate.tick(dt);
++        if (config.temp != null) { eng.temp = config.temp; eng.excursion = 0; }
++      };
++      drive();
+       if (f === frames - 1) eng.censusEvery = 1;
++      // The steps up to the next census go in one submit (their uniforms through the ring, the climate driven between
++      // them: onStep), one at a time where something else looks at or writes the world between steps: a floor shifting
++      // (stepFloor's upload), a tap, a profile; the last step is alone, its census read whole.
++      const toCensus = eng.censusEvery - eng.frameNo % eng.censusEvery;
++      const steps = config.profile || eng.floor ? 1 : Math.max(1, Math.min(config.batch ?? 20, toCensus, frames - 1 - f, tap ? tap.every - f % tap.every : Infinity));
+       // Before a census frame, wait until a staging buffer is free so no census is skipped. The other
+       // buffer may still be in flight, so the GPU keeps working while the CPU reads the previous census,
+       // which lags by at most one census (20 frames), as on the page. On the last frame wait for all.
+       // (Never call queue.onSubmittedWorkDone() here: in the webgpu npm package on lavapipe async
+       // callbacks can corrupt memory and abort the process.)
+-      const censusNext = f === frames - 1 || (eng.frameNo + 1) % eng.censusEvery === 0;
++      const censusNext = f === frames - 1 || (eng.frameNo + steps) % eng.censusEvery === 0;
+       while (censusNext && (f === frames - 1 ? eng.censusStage.some((s) => s.busy) : eng.censusStage.every((s) => s.busy))) {
+         checkErrors();
+         await new Promise((resolve) => setTimeout(resolve, 0));
+       }
+-      eng.frame({ target: null, simDt: dt, time: f * dt });
++      eng.frame({ target: null, simDt: dt, time: f * dt, steps, onStep: drive });
++      f += steps - 1;
+       checkErrors();
+       // tap: { every: frames, fn(eng, f) }, a tool's look at the world as it runs (tools/reeflab.mjs)
+       if (tap && (f + 1) % tap.every === 0) await tap.fn(eng, f + 1);
+diff --git a/tools/sim.mjs b/tools/sim.mjs
+index 76de201..a424979 100644
+--- a/tools/sim.mjs
++++ b/tools/sim.mjs
+@@ -11,7 +11,7 @@ import { P_BYTES, FIRST_LIFE, FRAMBOID, STONE } from '../src/shaders.js';
+ 
+ const { values: v } = parseArgs({ options: {
+   n: { type: 'string', default: '8192' }, minutes: { type: 'string', default: '10' },
+-  seed: { type: 'string', default: '23' }, k: { type: 'string', default: '{}' }, step: { type: 'string', default: '1' }, temp: { type: 'string' },
++  seed: { type: 'string', default: '23' }, k: { type: 'string', default: '{}' }, step: { type: 'string', default: '1' }, batch: { type: 'string', default: '20' }, temp: { type: 'string' },
+   'no-eras': { type: 'boolean' },
+   sample: { type: 'string', default: '5' }, print: { type: 'string', default: '30' },
+   out: { type: 'string' }, png: { type: 'string' }, cpu: { type: 'boolean' },
+@@ -23,6 +23,7 @@ if (v.help) {
+   --n 8192 --minutes 10 --seed 23 --k '{}'
+   --sample 5 --print 30 --out run.json
+   --step 1       Each step covers step/60 s (coarse steps; the page takes up to 6)
++  --batch 20     Steps put in one GPU submit, at most those up to the next census (1: each its own)
+   --temp T       Hold the water's background temperature at T degrees (no climate walk or excursions)
+   --no-eras
+   --chrome       Run in headless Chromium (recommended without a GPU)
+@@ -40,7 +41,7 @@ if (v.help) {
+ if (v.chrome && v.png) throw new Error('--png is supported only with Dawn; omit --chrome');
+ if ((v.aim || v['render-bench']) && !v.png) throw new Error('--aim and --render-bench require --png');
+ const config = { n: +v.n, minutes: +v.minutes, seed: +v.seed, k: JSON.parse(v.k),
+-  eras: !v['no-eras'], sample: +v.sample, print: +v.print, cpu: !!v.cpu, profile: !!v.profile, step: +v.step, ...(v.temp != null ? { temp: +v.temp } : {}) };
++  eras: !v['no-eras'], sample: +v.sample, print: +v.print, cpu: !!v.cpu, profile: !!v.profile, step: +v.step, batch: +v.batch, ...(v.temp != null ? { temp: +v.temp } : {}) };
+ for (const key of ['n', 'minutes', 'sample', 'print', 'step']) {
+   if (!Number.isFinite(config[key]) || config[key] <= 0) throw new Error(`--${key} must be positive`);
+ }
