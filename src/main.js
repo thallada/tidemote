@@ -47,7 +47,7 @@ import { KNOBS, decide, costOf, adaptation, judge, BUSY, holdAfter, slowerFirst,
 import { trackGlass } from './glass.js';
 import { createStill } from './still.js';
 import { keyWay, pointerWay, createThrottle, stepThrottle, throttleGrip, createRideCam, stepRideCam, willSpeed } from './ride.js';
-import { createCabinetStore, pngBytes, encodeCard, decodeCard, cardLink, cardFromHash, cardFromPng, cardIntoPng } from './cabinet.js';
+import { createCabinetStore, encodeCard, decodeCard, cardLink, cardFromHash, cardFromPng, cardIntoPng } from './cabinet.js';
 import { fmt, fmtClock, fmtDur, kfmt, when, esc, cssCol, clamp, term, spLink, saveFile, ROLE, MATTER, LIVING_CSS, cellRadius, fmtLen, NICE_UM, UM_PER_UNIT } from './fmt.js';
 import { tr, LOCALE } from './i18n.js';
 import { BTN, matchKey, isMoveKey, zoomKey, ROSE_TOOLS, ROSE_VIEW } from './input/actions.js';
@@ -2754,15 +2754,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // A card keeps its species' genome (its PNG's text chunk, its QR code's link), so it can be carried to any world:
   // loaded into the pipette as a colony made when it is set down. A world is known by its seed.
   const cabinet = { store: createCabinetStore(), cards: [], removed: null }, UNDO_MS = 12000;
-  cabinet.store.list().then((c) => { cabinet.cards = c; lab?.render(true); return lightenCards(c); }).catch(() => {});
-  // cards' PNGs from bytes to Blobs (cabinet.js lighten), one at a time with room for frames between; a browser that
-  // keeps no Blobs, or has no room, is not asked for the rest
-  async function lightenCards(list) {
-    for (const c of list) if (c.png instanceof Uint8Array) {
-      if (!await cabinet.store.lighten(c)) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
+  cabinet.store.list().then((c) => {
+    // (a card kept while the list was read, a link's, stays beside it)
+    const ids = new Set(c.map((x) => x.id));
+    cabinet.cards = [...c, ...cabinet.cards.filter((x) => !ids.has(x.id))];
+    lab?.render(true);
+  }).catch(() => {});
   const worldId = () => eng.seedValue;
   const cardFacets = new WeakMap();
   const savedCard = (serial) => cabinet.cards.find((c) => c.world === worldId() && c.serial === serial) || null;
@@ -2784,10 +2781,17 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
   // (quiet: one of many, the cabinet drawn once they are all in)
   async function keepCard(card, quiet = false) {
-    await cabinet.store.put(card);
-    cabinet.cards = [...cabinet.cards.filter((c) => c.id !== card.id), card];
+    const kept = await cabinet.store.put(card);
+    cabinet.cards = [...cabinet.cards.filter((c) => c.id !== card.id), kept];
     if (!quiet) lab.render(true);
-    lightenCards([card]).catch(() => {});
+  }
+  // a kept card's PNG, read from the store as it is opened; one missing there drawn from what the card
+  // carries, its genome and its portrait
+  async function cardPicture(card) {
+    const png = (await cabinet.store.get(card.id).catch(() => null))?.png;
+    if (png) return new Blob([png], { type: 'image/png' });
+    const portrait = card.portrait && await createImageBitmap(new Blob([card.portrait], { type: 'image/jpeg' })).catch(() => null);
+    return new Blob([await strangerPng(encodeCard(card), portrait)], { type: 'image/png' });
   }
   // ---- each species' portrait, by key ('s' + its serial, of this world's; 'c' + a card's id, of another world's):
   // its mini-card's (a small JPEG, minicard.js), shown when it comes, and the picture itself for its card (the last
@@ -3025,7 +3029,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     life: () => life, K, chron, eng, flash,
     portrait: speciesPortrait, portrayed: (serial) => fulls.has(`s${serial}`), rename: renameSpecies,
     songClip: (g) => songClip(g, { seed: climate.music, era: climate.name }),
-    carry, saved: savedCard, world: worldId, png: cardPng,
+    carry, saved: savedCard, world: worldId, png: cardPng, picture: cardPicture,
     save: saveCard,
     load: loadCard,
     remove: removeCard,
@@ -3045,11 +3049,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   }
   // a card out of the cabinet: the last taken out can be put back for a while (the cabinet's Undo)
   async function removeCard(card) {
-    // (its PNG's bytes in hand first, for Undo: a Blob's may go with its record)
-    const png = await pngBytes(card.png).catch(() => card.png);
+    // (whole, for Undo: one that cannot be read stays where it is)
+    const whole = await cabinet.store.get(card.id) ?? card;
     await cabinet.store.remove(card.id);
     cabinet.cards = cabinet.cards.filter((c) => c.id !== card.id);
-    cabinet.removed = { card: { ...card, png }, at: performance.now() };
+    cabinet.removed = { card: whole, at: performance.now() };
     lab.render(true); bench.render(); cards.refresh();
     flash(tr('flash.card-removed', '{name} removed from the cabinet', { name: card.name }));
   }
