@@ -158,11 +158,13 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
  *  editor's page, tools/i18n/textlab.mjs). docs/i18n.md */
 export async function buildPage(opts) { return (await buildPageWithMap(opts)).html; }
 
-/** The page as tidemote.com serves it: { html, version }. The version is a hash of the page as built, and `html` the page
- *  with it in a meta tag: site/version.txt says it alone, and the service worker (site/sw.js) asks for that instead of
- *  the whole page. The page carries its own, so a copy kept is never taken for a version it is not. */
+/** The page as tidemote.com serves it: { html, version }. The version is a hash of the page as built (to its </html>),
+ *  and `html` the page with it in a meta tag: site/version.txt says it alone, and the service worker (site/sw.js) asks
+ *  for that instead of the whole page. The page carries its own, and the worker hashes what it received the same way, so
+ *  a copy kept is never taken for a version it is not. */
 export function sitePage(page) {
-  const version = createHash('sha256').update(page).digest('hex').slice(0, 16);
+  if (!page.trimEnd().endsWith('</html>')) throw new Error('the page does not end with </html>, where its version\'s hash does');
+  const version = createHash('sha256').update(page.trimEnd()).digest('hex').slice(0, 16);
   const html = page.replace('<meta charset="utf-8">', (m) => `${m}\n<meta name="tidemote-version" content="${version}">`);
   if (html === page) throw new Error('no <meta charset="utf-8"> to put the page\'s version after');
   return { html, version };

@@ -7769,6 +7769,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     $('intro-slow').hidden = true;
     $('intro').classList.add('ready');
     menu.ready();
+    pwa.started();
   }).catch((e) => fail(tr('err.start', 'Could not start the simulation'), String(e.message || e), [RELOAD], { id: 'err.start', error: e, extra: { gpu: e?.gpu } }));
 }
 
