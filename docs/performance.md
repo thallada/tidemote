@@ -1437,6 +1437,38 @@ The weakest GPU at hand (Android 12, Chrome, 393×786 CSS pixels at 2.75). Chrom
   the steps given up: at 60 fps it begins before frames run late (`splitTicks`, by the GPU's timestamps each second),
   and is how 60 is kept where a 1/60 s step does not fit beside the drawing; frames late even so drop to 30, where no
   step is split. The emergency (`overload`) is as it was: every free knob to its floor at once.
+- **A still world is not drawn (2026-12-25, `src/still.js`).** Until then a paused world, and the one held behind the
+  opening menu, was drawn whole 60 times a second for a picture that did not change: some 25 passes a frame,
+  and 38.9 W of an RTX 2080 Super (39-40 at the menu) that idles at 23; carrying the last image instead (`hold: false`)
+  drew 25.6 W. Now, once nothing has changed for 1.5 s and 75 drawn frames (`STILL`: the trails, the ice as drawn, the
+  contacts let in and new shapes all settle within them), the canvas's texture is not taken and nothing is submitted:
+  the browser keeps the last image on the screen, and the frame loop runs on (input, cameras, panels, the tuner) at
+  the cost of one comparison. The first change is drawn on the same turn of the loop.
+  - *What wakes it is not a list.* A frame's picture comes from what the frame writes, that is its options and the engine's
+    own state, and from what else is written to the GPU. So the options and **every field of the engine** are compared
+    with the last turn's by value (`createCompare`, some 1,500 to 2,400 values, 0.2 ms), and every write or submit made outside
+    `eng.frame` wakes the view (`still.watch` on the device's queue). A new setting, buffer, pipeline or readback is
+    covered without knowing of this; what cannot be compared (a cycle, too much) counts as a change.
+  - *A new feature must do one of two things only if* (1) it moves on the real clock alone (`View.time` or `Post.time` in a
+    shader): the comparison cannot see that, so either it may stand still in a still picture, as the grain does, or it
+    says so while it shows (`asksFrames` in `src/main.js`, `Engine.asks`: a selection, a tool over the water, highlighted
+    members' pulse, the annotations, a film, a pick waiting for a frame); or (2) it adds an engine field that a frame
+    changes by itself (a clock, a scratch buffer): the paused world would never rest, `tools/still-check.mjs` fails and
+    names the field, and it goes into `FRAME_OWN` (`src/engine.js`).
+  - *What it changes to the eye:* the film grain, the heat haze's shimmer and silt's faint twinkle stand still with the rest of the
+    picture (they changed 63% of its bytes from frame to frame, by at most 13 of 255). `REST_WHEN_STILL` in
+    `src/still.js` set to false draws every frame again. The picture's clock stands meanwhile (`still.time`), so the
+    haze goes on from where it was rather than jumping.
+  - *What still draws every frame while paused:* anything selected (its tracking, its members' pulse, the close-up), a tool
+    over the water, the annotations, the auto camera under way, a film. The loupe under a resting mouse does not.
+  - The tuner judges the turns at rest as frames on time, so a view eased while it ran wins its quality back when
+    paused, as before: each step up is a change, drawn and settled. It begins no pass-by-pass profile over a view about to rest.
+  - The canvas keeps its image (checked in Chromium with the page's configuration, 8-bit and `rgba16float`) through a
+    panel painted over it, its layer restyled, another tab in front, and a new window size or pixel ratio; it is
+    empty after `configure()`, and to a copy taken in a later task (`drawImage`), so a new configuration wakes the view and
+    films and tools copy it only on a frame they had drawn. Print never showed it.
+  - Timing a paused world's drawing: `__tidemote.still.on = false` first (a frame timed pass by pass, `eng.passProfile`,
+    is drawn in any case). `tools/still-check.mjs` checks all of this; `--power` measures it with `nvidia-smi`.
 - **Coarse steps at low frame rates.** At real time a step covers up to a frame's worth of whole
   ticks, so below about 45 fps the world takes coarse steps (docs/fast-forward.md). A 2-tick step
   costs about 1.45 times a 1/60 s one (one neighbor scan, more motion substeps), so 30 fps still cuts

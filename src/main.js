@@ -2,7 +2,7 @@ import { createSound, songClip, DEFAULT_VOLUME } from './audio/sound.js';
 import { voiceOf } from './audio/mapping.js';
 import { signalAt } from './audio/motif.js';
 import { V_SCALE } from './audio/listen.js';
-import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, compactState, particleBindBytes, worldBytes } from './engine.js';
+import { createEngine, FRAME_OWN, MAXK, FIRST_LIFE, MAX_STEPS, compactState, particleBindBytes, worldBytes } from './engine.js';
 import { gpuAway, thrownByLoss, appleParticles, mayRestart } from './gpuloss.js';
 import { genomeSerial, readGenome, writeGenome, parseParticle, thermalGuild, dietGuild, mobilityGuild, growPlan, hasTails } from './genome.js';
 import { seasonAt, createClimate, abioRate, EVENT_TYPES, EVENT_NAME, excursionAt, eraName, eventSpan } from './climate.js';
@@ -44,6 +44,7 @@ import { studioPortrait } from './studiorender.js';
 import { encodeImages, encodeBytes } from './encode.js';
 import { KNOBS, decide, costOf, adaptation, judge, BUSY, holdAfter, slowerFirst, fasterFirst } from './tuner.js';
 import { trackGlass } from './glass.js';
+import { createStill } from './still.js';
 import { keyWay, pointerWay, createThrottle, stepThrottle, throttleGrip, createRideCam, stepRideCam, willSpeed } from './ride.js';
 import { createCabinetStore, encodeCard, decodeCard, cardLink, cardFromHash, cardFromPng, cardIntoPng } from './cabinet.js';
 import { fmt, fmtClock, fmtDur, kfmt, when, esc, cssCol, clamp, term, spLink, saveFile, ROLE, MATTER, LIVING_CSS, cellRadius, fmtLen, NICE_UM, UM_PER_UNIT } from './fmt.js';
@@ -583,6 +584,11 @@ let onDisplayChange = null;
 
 function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   const K = eng.K;
+  // a still world's picture left on the screen, undrawn, until anything it is made from changes (still.js); the
+  // browser's own reasons to show the page afresh among them
+  const still = createStill();
+  still.watch(device.queue);
+  for (const e of ['resize', 'visibilitychange', 'pageshow', 'focus', 'fullscreenchange', 'beforeprint', 'afterprint']) addEventListener(e, still.wake, true);
   const prefs = loadPrefs();
   // the display's choices (HDR, its headroom, wide color: applyDisplay)
   const dsp = displayPrefs(prefs);
@@ -6210,9 +6216,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   let prof = null;
   const compAt = []; // the composite per pixel in each state of the haze and the microscope (tune.haze.rel)
   function tuneProfile(now) {
-    // (a window another listener cut off, as one taking the engine's callback alone would, is let go after 15 s)
-    if (prof && now - perf.profAt > 15000) prof = null;
-    if (!hasTS || prof || state.speed > 1 || state.phase !== 'running' || now - perf.profAt < 10000) return;
+    // (none begun over a still world about to rest: on a slow GPU one after another would keep it drawing)
+    // (a window another listener cut off, as one taking the engine's callback alone would, is let go after 15 s; one
+    // only slow to come is handed back too, or every frame from then on would be timed, and a still world drawn)
+    if (prof && now - perf.profAt > 15000) { if (eng.onPassTimes === prof.mine) { eng.passProfile = prof.was; eng.onPassTimes = prof.other; } prof = null; }
+    if (!hasTS || prof || !still.why || still.why === 'settling' || state.speed > 1 || state.phase !== 'running' || now - perf.profAt < 10000) return;
     perf.profAt = now;
     const other = eng.onPassTimes, was = eng.passProfile;
     prof = { n: 0, passes: {} };
@@ -6256,6 +6264,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (eng.onPassTimes === mine) { eng.passProfile = was; eng.onPassTimes = other; }
       prof = null;
     };
+    Object.assign(prof, { mine, was, other });
     eng.onPassTimes = mine;
   }
   /** The least render scale at which the canvas holds the film's frame (at pixel density d), 0 when not filming. */
@@ -6348,8 +6357,8 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const now = performance.now();
     const marking = markSlot() !== -2 && songEvents.some((e) => now - e.at < MARK_MS);
     const R = reticleAt();
-    const key = state.currents || (sel && sel.particle) || L || R || marking ? null
-      : `${state.hud}|${state.ui}|${director.active}|${cssPPU()}|${cam.x}|${dockTop}|${film.state}|${innerWidth}|${overlay.width}|${specimen.isOpen() && specInset().right}|${document.fonts.status}`;
+    const key = state.currents || (sel && sel.particle) || (L && !state.paused) || R || marking ? null
+      : `${L ? [L.sx, L.sy, L.R, L.mouse] : ''}|${state.hud}|${state.ui}|${director.active}|${cssPPU()}|${cam.x}|${dockTop}|${film.state}|${innerWidth}|${overlay.width}|${specimen.isOpen() && specInset().right}|${document.fonts.status}`;
     if (key !== null && key === overlayKey) return;
     overlayKey = key;
     octx.setTransform(1, 0, 0, 1, 0, 0);
@@ -7200,6 +7209,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       dspKey = key;
       ctx.configure({ ...canvasConfig(device, eng.format, plan.config), usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
       specCtx.configure(canvasConfig(device, eng.format, plan.config));
+      still.wake(); // (a canvas configured again is empty until drawn)
     }
     eng.display = ready ? plan.display : { ...plan.display, peak: 1 };
     noteGL.p3 = plan.p3;
@@ -7303,6 +7313,12 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     };
     setTimeout(tick, 2);
   };
+  // what must be drawn while the world is still (still.js), in a word, or '': what the page or the engine is waiting for a
+  // frame to do, and what moves on the real clock alone, which nothing else tells of
+  function asksFrames(R, specimen) {
+    if (!state.paused || state.phase !== 'running') return 'running';
+    return (sel && 'selection') || (R && 'tool') || (specimen && 'close-up') || (notesShown && 'notes') || (film.state !== 'idle' && 'film') || (frameTaps.length && 'tap') || eng.asks();
+  }
   let shownFrame = null; // the camera and moment of the world frame the GPU finished last
   // The simulation clock, after Glenn Fiedler's "Fix Your Timestep!": real time, from the vsync-aligned
   // requestAnimationFrame timestamps, times the speed is owed to the simulation, and each drawn frame
@@ -7581,17 +7597,13 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       if (filming !== glassFilming) { glassFilming = filming; glass.mark(); }
       const g = glass.poll();
       if (g) eng.setGlass(filming ? [] : g.rects, g.sigma);
-      const frameTex = ctx.getCurrentTexture();
-      eng.frame({
-        target: frameTex.createView(),
-        targetTex: frameTex,
+      const opts = {
         cam: { x: cam.x, y: cam.y, ppu: ppu() },
         paused: state.paused || !step.steps,
         simDt: step.dt,
         steps: step.steps,
         // the cells' own motion (flagella, shapes, insides) at the world's pace: still while paused (Engine._animTick)
         animRate: state.paused ? 0 : state.phase === 'running' ? state.speed : 1,
-        time: now / 1000,
         dpr,
         selId: sel ? sel.id : NONE,
         loupe: L ? { x: L.sx * dpr, y: L.sy * dpr, r: L.R * dpr, ppu: L.cssPPU * dpr, cx: L.cx, cy: L.cy } : null,
@@ -7600,17 +7612,27 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         specimen: hold === false ? null : portraitParams() || specimenParams(),
         hold,
         split,
-      });
-      // (the needle and the rod sweep from here on)
-      if (step.steps && !state.paused) hand.stepped();
-      if (portraitJob?.drawn) readPortrait();
-      // a film copies the world's canvas while its texture is current (and so do tools: T.display.onFrame)
-      film.frame();
-      if (frameTaps.length) for (const f of frameTaps.splice(0)) f(canvas, frameTex);
-      inflight++;
-      nudge();
-      const sent = cur;
-      device.queue.onSubmittedWorkDone().then(() => { inflight--; shownFrame = sent; }, () => { inflight--; });
+      };
+      // (a still world's picture stays on the screen, undrawn, until anything it is made from changes: still.js)
+      if (!still.rests(now, asksFrames(R, opts.specimen), () => [[opts], [eng, FRAME_OWN], [lastInput], [lastPtr.moved], [devicePixelRatio], [canvas.width], [canvas.height]], eng.passProfile)) {
+        const frameTex = ctx.getCurrentTexture();
+        opts.target = frameTex.createView();
+        opts.targetTex = frameTex;
+        opts.time = still.time(now);
+        still.begin();
+        eng.frame(opts);
+        still.end();
+        // (the needle and the rod sweep from here on)
+        if (step.steps && !state.paused) hand.stepped();
+        if (portraitJob?.drawn) readPortrait();
+        // a film copies the world's canvas while its texture is current (and so do tools: T.display.onFrame)
+        film.frame();
+        if (frameTaps.length) for (const f of frameTaps.splice(0)) f(canvas, frameTex);
+        inflight++;
+        nudge();
+        const sent = cur;
+        device.queue.onSubmittedWorkDone().then(() => { inflight--; shownFrame = sent; }, () => { inflight--; });
+      }
       // (every tenth frame drawn: counted by the frames drawn, as a count of display frames drawn every other one could
       // skip its tenths for good)
       if (sel && ++gatherN % 10 === 0 && !state.paused) gatherTick(false);
@@ -7643,7 +7665,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   let lastStop = -Infinity;
   function frame(now) {
     pageFrame++;
-    try { frameWork(now); } catch (e) { stopped(e); return; }
+    try { frameWork(now); } catch (e) { still.end(); still.wake(); stopped(e); return; }
     requestAnimationFrame(frame);
   }
   async function stopped(e) {
@@ -7679,7 +7701,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     sound.away(document.hidden);
   });
   // a handle for tools/perf, which profiles the page in a real browser
-  globalThis.__tidemote = { state, cam, perf, eng, notes, noteView, sound, lab, life: () => life, climate: () => climate, renderScale: () => renderScale, maxZoom, setSpeed, findMember, deselect,
+  globalThis.__tidemote = { state, cam, perf, eng, still, notes, noteView, sound, lab, life: () => life, climate: () => climate, renderScale: () => renderScale, maxZoom, setSpeed, findMember, deselect, FRAME_OWN,
     chron, cards, film, filmAct, openSpecies, director, saveWorld, worlds: worldStore, boot: bootTimes, pruned,
     setScale(v) { state.perf.scale = v; if (v !== 'auto') renderScale = v; resetAdapt(); fit(); },
     // the tuner's knobs' levels; setEffects('low' | 'high' | 'auto') pins the dressing's knobs (not the neighbors,

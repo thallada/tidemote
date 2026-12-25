@@ -346,6 +346,26 @@ export function makeNoiseTex(d) {
   return { tex, view: tex.createView(), sampler };
 }
 
+// The engine's state that a frame moves on by itself with nothing changed (src/still.js: a still world's frames are made
+// from all the rest, compared): its clocks and counts, what it fills for the GPU from the rest, and its readbacks. A new
+// field is compared unless it is named here, so one forgotten keeps a paused world drawing (tools/still-check.mjs says
+// which); one named here that does change the picture would leave it standing.
+export const FRAME_OWN = {
+  device: 1, noteLayer: 1, // (the notes ask for frames while they show)
+  // its clocks and counts
+  _animAt: 1, _iceT: 1, _seaReal: 1, _seaSkip: 1, _gatherN: 1, _gatherT: 1, _jellyStamp: 1, accIdx: 1, fxFade: { t: 1 }, _mindFrames: 1, _noteFrames: 1,
+  // the camera it drew last, and what it wrote for the GPU, all worked out from the rest and the time
+  lastCam: 1, viewData: 1, viewDataL: 1, viewDataS: 1, viewDataC: 1, postData: 1, flagData: 1, eventData: 1, microData: 1, simData: 1, simF: 1, simU: 1, ringData: 1, seaData: 1,
+  // readbacks on their way, and the water's bend read back for the page's overlays
+  timing: 1, censusStage: 1, pickStage: 1, trackStage: 1, watchStage: 1, mindStage: 1, noteStage: 1, listenStage: 1, surveyStage: 1, takeStage: 1, shiftRead: 1, seaShifts: 1, _shiftPending: 1, trackSeen: 1,
+  // a profile's (a frame that is timed is drawn, but is no change: rests' must), and the count of what has compiled
+  passProfile: 1, onPassTimes: 1, _prof: 1, lastPassNames: 1, _compiled: 1,
+  // the shaders' sources and the pipelines' descriptions, thousands of words that never change (a pipeline that lands is
+  // a field of its own)
+  modules: 1, simModule: 1, pickModule: 1, listenModule: 1, watchModule: 1, surveyModule: 1, noteModule: 1, flagModule: 1, eventModule: 1, drawModule: 1, postModule: 1, microModule: 1, cpDefs: 1, _cpRes: 1, _later: 1, _lazy: 1,
+  compParts: { desc: 1, part: 1 },
+};
+
 class Engine {
   constructor(device, format, hasTimestamps, K, late = false) {
     this.device = device;
@@ -2923,6 +2943,16 @@ class Engine {
         });
       }
     }).catch(() => { st.busy = false; });
+  }
+
+  /**
+   * What the engine has under way that only a frame drawn takes further, in a word, or '' (src/still.js: a still world is
+   * not drawn while there is none): a pick, a set-down, half a step, particles followed or watched, the
+   * highlighted members, who pulse on the real clock.
+   */
+  asks() {
+    return (this.pickReq && 'pick') || (this.setDownJob && 'set-down') || (this.halfOwed && 'half') || ((this.trackId !== 0xffffffff || this.trackId2 !== 0xffffffff || this.mindId !== 0xffffffff) && 'track')
+      || (this.watch.some((c) => !this.watchGone.has(c.id)) && 'watch') || (this.focus.memberN > 0 && 'members') || '';
   }
 
   /**
