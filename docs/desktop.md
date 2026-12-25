@@ -264,13 +264,21 @@ repo (fresh Chrome per load, one profile; `STEPS` of builds and `#k=` hashes, th
 - The desktop app empties `DawnWebGPUCache` when the page's hash differs from the last launch's
   (`shader-cache-page` in userData), before Chromium opens it: the first launch of each version
   compiles, the rest find everything.
-- The web page keeps the hash of its shader sources (`__TIDEMOTE_SHADERS__`, `build.mjs`); when it
+- The web page keeps the hash of what it has the browser compile (`__TIDEMOTE_SHADERS__`); when it
   changes, it fetches `fresh-shaders.txt`, which answers `Clear-Site-Data: "cache"` (`site/_headers`).
   That empties the profile's shader caches (every site's; Chromium ignores the origin there) and
   Tidemote's HTTP cache, not its saves or settings. The GPU process keeps what it loaded at startup,
   before any page or header can act, so the first visit after an update compiles what changed (about
   3 s), the second what the clear took (about 3.5 s), and loads are back to 0.6 s from the third.
   Measured (October): without it 4.6, 3.1, 3.0 s on, never better.
+- That hash is of the pipelines themselves (`tools/shaderhash.mjs`, run by `build.mjs`): the page's own code asks a
+  stand-in for the GPU for every pipeline it can, on each kind of machine and canvas, and their WGSL, entry points,
+  overrides and state are hashed, with what `src/main.js` asks of the device and the engine. So an update that changes
+  only JavaScript or a comment clears nothing (until December 2026 the hash was of `shaders.js`, `engine.js` and
+  `wgslparts.js` as text: of the 29 deploys of a month that cleared, 6 had changed no shader). Code whose shaders depend
+  on something the stand-in does not know, or that makes pipelines in a new place, is refused: the build then hashes
+  the whole source, which clears after every edit, and `test/shaderhash.test.js` fails until `pipelines()` there tries it. The order
+  shaders compile in is not in the hash: what Chrome holds then follows a new order over the next visits.
 - By December 2026 the compiled set was twice what the cache holds: 118 pipelines, 380 entries, 11.8 MiB (an RTX 4070
   Ti; `tools/perf/boot.mjs --sizes 1` reads the cache entry by entry), so some compile again on every visit whatever is
   done. Which ones depends on the cache (Chromium 159's source, checked against `boot.mjs`):
