@@ -1,8 +1,9 @@
 // The census chart's bands (charts.js drawLiving), drawn by the pixel instead of as one path a species: a world days old
 // has charted tens of thousands of species, most of them a band thinner than a pixel, and a path each took a third of a
 // second. Here a drawing costs its columns and the bands that cross each. The picture is the paths' own: a band covers a
-// pixel by the area it has in it and is laid over the ones below it in turn, dark seams between neighbors and all (a GPU
-// that samples a path's edges instead, as Chrome's do, speckles and may show no seams). Pure, no canvas (test/bands.test.js).
+// pixel by the area it has in it and is laid over the ones below it in turn, dark seams between neighbors and all, or none
+// where the browser's canvas leaves none (charts.js seams; a GPU that samples a path's edges, as Chrome's does, speckles
+// too). Pure, no canvas (test/bands.test.js).
 
 /**
  * A history sample's species in the stack's order (by serial) as columns: k their serials, under[q] the cells below band q
@@ -48,9 +49,10 @@ const ramp = (z) => (z <= 0 ? 0 : z < 1 ? (z * z) / 2 : z - 0.5);
 /**
  * The bands of rows (bandRow, one a sample, evenly spaced from x0 to x1) as an image: { x, y, w, h, data } (RGBA, straight
  * alpha) in the pixels that x0, x1, y0 (the baseline) and per (pixels a cell) are in. top: the highest pixel drawn.
- * hot: the serial that stands out, or null.
+ * hot: the serial that stands out, or null. seams: neighbors that share a pixel let the ground show through it, as separate
+ * antialiased paths do; without them they fill it between them.
  */
-export function fillBands(rows, { x0, x1, y0, per, top, hot = null }) {
+export function fillBands(rows, { x0, x1, y0, per, top, hot = null, seams = true }) {
   const n = rows.length, X = Math.floor(x0), Y = Math.floor(top), w = Math.ceil(x1) - X, h = Math.ceil(y0) - Y, foot = Math.ceil(y0) - y0;
   const data = new Uint8ClampedArray(w * h * 4);
   // a column being drawn, from the bottom up: each pixel's color (premultiplied) and alpha
@@ -106,7 +108,7 @@ export function fillBands(rows, { x0, x1, y0, per, top, hot = null }) {
       for (let r = lo; r < nhi; r++) {
         const v = (r < nlo ? cut : over[r]) - (r < hi ? under[r] : 0);
         if (v <= 0) continue;
-        const a = v * ca, z = 1 - a;
+        const a = v * ca, z = seams ? 1 - a : 1;
         R[r] = R[r] * z + cr * a; G[r] = G[r] * z + cg * a; B[r] = B[r] * z + cb * a; A[r] = A[r] * z + a;
         if (r > peak) peak = r;
       }

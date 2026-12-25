@@ -33,6 +33,7 @@ test('bands fill their pixels, neighbors sharing one leave a seam, the one point
     assert.deepEqual(at(im, x, 3), [0, 90, 0, 255]);
     assert.deepEqual(at(im, x, 2), [0, 0, 0, 0]);
   }
+  assert.deepEqual(at(fillBands(rows, { ...box, seams: false }), 0, 4), [90, 45, 0, 255]); // half and half
   assert.deepEqual(at(fillBands(rows, { ...box, hot: 2 }), 0, 5), [70, 0, 0, 255]);
   assert.deepEqual(at(fillBands(rows, { ...box, hot: 2 }), 0, 3), [0, 90, 0, 255]);
   assert.deepEqual(at(fillBands([0, 1].map(() => bandRow({ sp: [[5, 2]] }, R)), box), 0, 5).map((v) => Math.round(v / 3)), [85, 67, 47, 69]); // not on record

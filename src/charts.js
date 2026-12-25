@@ -120,17 +120,39 @@ const histIndex = (box, n, px) => Math.max(0, Math.min(n - 1, Math.round(((px - 
 // Up to this many species charted for each pixel the chart is wide, a band is a path of its own; past it (an hour or a few
 // of a large world) the bands are drawn by the pixel (bands.js), which costs less there and hardly grows with them
 const PATHS = 4;
-// each thriving species' population at every sample
+// each thriving species' population at the samples from its first (a) to its last, in the stack's order (by serial)
 function stack(hist) {
   const by = new Map();
   hist.forEach((s, i) => {
     for (const [k, p] of s.sp) {
       let e = by.get(k);
-      if (!e) by.set(k, (e = { vals: new Float32Array(hist.length), a: i, b: i }));
-      e.vals[i] = p; e.b = i;
+      if (!e) by.set(k, (e = { vals: [], a: i }));
+      while (e.vals.length < i - e.a) e.vals.push(0); // (it lapsed and thrived again)
+      e.vals.push(p);
     }
   });
-  return { by, order: [...by.keys()].sort((a, b) => a - b) };
+  return [...by].sort((a, b) => a[0] - b[0]);
+}
+
+// Whether bands drawn as paths leave the ground showing in the pixels they share: a canvas that covers each path's pixels by
+// itself does (most), one that samples them all at once and blends at the end does not (Chrome's Graphite, on Macs), its
+// picture a quarter brighter. Found once, by drawing half-pixel bands as large as the chart (a small canvas may be drawn by
+// another renderer)
+let seamed = null;
+function seams(w, h) {
+  if (seamed != null) return seamed;
+  const cv = document.createElement('canvas'), g = (cv.width = w, cv.height = h, cv.getContext('2d'));
+  const y = (k, i) => 10 + k / 2 + (i % 2) * 3.3;
+  for (let k = 0; k < 60; k++) {
+    g.beginPath();
+    for (let i = 0; i <= 20; i++) g.lineTo((i / 20) * w, y(k, i));
+    for (let i = 20; i >= 0; i--) g.lineTo((i / 20) * w, y(k + 1, i));
+    g.fill();
+  }
+  const { data } = g.getImageData(0, 15, w, 20); // (well inside them)
+  let sum = 0;
+  for (let q = 3; q < data.length; q += 4) sum += data[q];
+  return (seamed = sum / (w * 20) < 224); // three quarters covered with seams, all of it without
 }
 
 /**
@@ -152,9 +174,9 @@ export function drawLiving(cv, hist, reg, eras, picked = null) {
   const hot = (cv._hot && cv._hot.serial) ?? (picked != null && rows.some((r) => r.k.includes(picked)) ? picked : null);
   cv._ch = {
     redraw: () => drawLiving(cv, hist, reg, eras, picked),
-    at(px, py) {
-      if (hist.length < 2) return null;
-      const i = histIndex(box, hist.length, px), v = ((box.b - py) / (box.b - box.t)) * ax.top;
+    at(px, py) { // (rows: the samples as drawn; hist may have gained some since)
+      if (rows.length < 2) return null;
+      const i = histIndex(box, rows.length, px), v = ((box.b - py) / (box.b - box.t)) * ax.top;
       if (v < 0) return null;
       const { k, under } = rows[i], q = under.findIndex((u) => u > v) - 1; // the first band whose top is above v
       return q >= 0 && reg.get(k[q]) ? { key: k[q], serial: k[q], pop: under[q + 1] - under[q], t: hist[i].t } : null;
@@ -169,25 +191,25 @@ export function drawLiving(cv, hist, reg, eras, picked = null) {
   clock(g, box, hist[0].t, hist[hist.length - 1].t, eras);
   const x = histX(box, hist.length);
   const base = new Float32Array(hist.length);
-  const band = (vals, fill, a = 0, b = hist.length - 1) => {
+  // vals from sample at on, running down to nothing at the samples either side
+  const band = (vals, fill, at = 0) => {
+    const a = Math.max(0, at - 1), b = Math.min(hist.length - 1, at + vals.length), v = (i) => vals[i - at] || 0;
     g.beginPath();
-    for (let i = a; i <= b; i++) g.lineTo(x(i), y(base[i] + vals[i]));
+    for (let i = a; i <= b; i++) g.lineTo(x(i), y(base[i] + v(i)));
     for (let i = b; i >= a; i--) g.lineTo(x(i), y(base[i]));
     g.closePath();
     g.fillStyle = fill;
     g.fill();
-    for (let i = a; i <= b; i++) base[i] += vals[i];
+    for (let i = a; i <= b; i++) base[i] += v(i);
   };
   if (charted(rows) <= PATHS * cv.width) {
-    const { by, order } = stack(hist);
-    for (const serial of order) {
-      const sp = reg.get(serial), e = by.get(serial);
-      const a = hot == null || hot === serial ? 0.9 : 0.35;
-      band(e.vals, sp ? cssCol(sp.genome.col, a) : `rgba(255,200,140,${a * 0.9})`, Math.max(0, e.a - 1), Math.min(hist.length - 1, e.b + 1));
+    for (const [serial, e] of stack(hist)) {
+      const sp = reg.get(serial), a = hot == null || hot === serial ? 0.9 : 0.35;
+      band(e.vals, sp ? cssCol(sp.genome.col, a) : `rgba(255,200,140,${a * 0.9})`, e.a);
     }
   } else {
     const r = cv.width / w;
-    const img = fillBands(rows, { x0: box.l * r, x1: box.r * r, y0: box.b * r, per: ((box.b - box.t) * r) / ax.top, top: box.t * r, hot });
+    const img = fillBands(rows, { x0: box.l * r, x1: box.r * r, y0: box.b * r, per: ((box.b - box.t) * r) / ax.top, top: box.t * r, hot, seams: seams(cv.width, cv.height) });
     const own = (cv._bands ||= document.createElement('canvas')); // (laid over the guides from a canvas of its own: putImageData would wipe them)
     own.width = img.w; own.height = img.h;
     own.getContext('2d').putImageData(new ImageData(img.data, img.w, img.h), 0, 0);

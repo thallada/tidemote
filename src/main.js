@@ -2083,7 +2083,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       life.prevT = t;
       life.lastHist = t;
       if (life.history.length > 480) { life.history = life.history.filter((_, i) => i % 2 === 0); life.histEvery *= 2; }
-      drawWorldChart();
+      chartSample();
     }
     // the chronicler next frame, before any later census's bookkeeping
     censusQueue.unshift({ run: censusTell, c, gen: eng.worldGeneration });
@@ -2167,8 +2167,18 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // i18n: the Field Lab's header, folded: living cells and living species
     setText('world-sum', tr('census.sum', '{living, number} living · {species, number} species', { living: life.counts[3], species: life.alive }));
   }
+  // The census chart takes every sample it shows anew (each one moves all the others along), so at fast speeds, where samples
+  // come several a second, it is drawn once in CHART_EVERY ms with the latest; whatever the viewer does draws it at once.
+  const CHART_EVERY = 1000;
+  let chartAt = -Infinity, chartDue = 0; // when it was last drawn, and the timer of a sample waiting to be
+  function chartSample() {
+    const wait = chartAt + CHART_EVERY - performance.now();
+    if (wait <= 0) drawWorldChart(); else chartDue ||= setTimeout(drawWorldChart, wait);
+  }
   function drawWorldChart() {
+    clearTimeout(chartDue); chartDue = 0;
     if (!lab || !lab.isOpen() || lab.tab() !== 'census' || !life) return;
+    chartAt = performance.now();
     drawLiving($('chart'), life.history, chartReg, climate && climate.history, focus.key && focus.key.startsWith('sp:') ? +focus.key.slice(3) : null);
   }
   // Pointing at any chart names what is under it (a species on the plate the world view gives a
