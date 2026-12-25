@@ -28,6 +28,7 @@ package in `desktop/` ([desktop.md](desktop.md), [release.md](release.md)).
 | `src/climate.js` | Shared seasons, climate eras and abiogenesis rules. |
 | `src/eras.js`, `src/eraname.js` | Era names: each era named as it begins for what marks it (the water's warmth, the light, the water's level, the pool's last event, the life holding the pool) in one of a dozen patterns, kept as English keys (`eras.js`, pure, tested in `test/eras.test.js`) and given in the page's words by `eraname.js`. |
 | `src/main.js` | The page: calibration, camera, organism tracing, species registry and naming, the census column, settings (display and performance), input. |
+| `src/registry.js` | The species and genera on record as newcomers join them: the names taken, the genus nearest a genome, and the indexes that find both (the only way to add, drop or rename one). |
 | `src/specimen.js` | The specimen panel (a picked cell or grain, or a species opened by name). |
 | `src/lab.js` | The Field Lab: species, lineage, census, charts, log and guide. |
 | `src/tip.js`, `src/charts.js`, `src/glyphs.js`, `src/fmt.js` | Hints (glossary terms and control hints), census-history charts, species emblems, shared formatting. |
