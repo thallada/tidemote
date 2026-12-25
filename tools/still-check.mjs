@@ -7,7 +7,7 @@
 //   TIDEMOTE_VK=1 node tools/still-check.mjs --power --n 262144 --grow 60 --size 1920x1080
 // --power: the card's draw, clock and GPU ms a frame, paused and at the menu, resting and drawn every frame in turn, three
 // rounds (nvidia-smi); --grow S: a new world run S seconds at Max first; --n: its particles; --file: another built page.
-// --no-wakes: the counts and the pictures alone. --swiftshader: really drawn, without a GPU (Chromium
+// --no-wakes: the counts and the pictures alone. --selected: only a paused world with a cell selected. --swiftshader: really drawn, without a GPU (Chromium
 // composited by SwiftShader's Vulkan; a frame takes about 0.3 s, a rest some 25 s to come).
 import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import { execFile } from 'node:child_process';
 import { chromium } from 'playwright-core'; import { PNG } from 'pngjs';
@@ -33,16 +33,16 @@ let bad = 0;
 const check = (name, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${extra}`); };
 
 // counted on the page: what is submitted, the passes in it, and each turn of the frame loop (still.rests), drawn or not
-await page.evaluate(() => {
-  const T = __tidemote, d = T.eng.device, C = globalThis.__c = { submits: 0, passes: 0, turns: 0, drawn: 0, whole: T.still?.on };
+await page.evaluate((patience) => {
+  const T = __tidemote, d = T.eng.device, C = globalThis.__c = { patience, submits: 0, passes: 0, turns: 0, drawn: 0, whole: T.still?.on };
   globalThis.__errs = [];
   d.addEventListener('uncapturederror', (e) => __errs.push(e.error.message)); d.lost.then((i) => __errs.push(`device lost: ${i.message}`));
   const submit = d.queue.submit; d.queue.submit = function (l) { if (l.length) C.submits++; return submit.call(d.queue, l); };
   const make = d.createCommandEncoder; d.createCommandEncoder = function (...a) { const e = make.apply(d, a); for (const k of ['beginRenderPass', 'beginComputePass']) { const f = e[k]; e[k] = function (...b) { C.passes++; return f.apply(e, b); }; } return e; };
   const rests = T.still.rests; T.still.rests = function (...a) { const r = rests.apply(T.still, a); C.turns++; if (!r) C.drawn++; if (!r && C.last?.[1]) C.woke = `${T.still.why}: ${T.still.diff(T.eng, T.FRAME_OWN).join(', ')}`; else if (r && !C.last?.[1]) T.still.diff(T.eng, T.FRAME_OWN); C.last = [C.turns, r, T.still.why]; if (!r && C.at != null) { C.took ??= C.turns - C.at; } return r; };
   for (const e of ['pointermove', 'keydown', 'resize']) addEventListener(e, () => { if (C.at === null) C.at = C.turns; }, true);
-  C.resting = () => new Promise((ok, no) => { const t0 = performance.now(); let k = 0; const f = () => { k = T.still.resting ? k + 1 : 0; if (k > 5) ok(performance.now() - t0); else if (performance.now() - t0 > 120000) { T.still.diff(T.eng, T.FRAME_OWN); requestAnimationFrame(() => requestAnimationFrame(() => no(new Error(`never rests: ${T.still.why}; engine fields that change: ${T.still.diff(T.eng, T.FRAME_OWN).join(', ') || 'none'}`)))); } else requestAnimationFrame(f); }; f(); });
-});
+  C.resting = () => new Promise((ok, no) => { const t0 = performance.now(); let k = 0; const f = () => { k = T.still.resting ? k + 1 : 0; if (k > 5) ok(performance.now() - t0); else if (performance.now() - t0 > (patience)) { T.still.diff(T.eng, T.FRAME_OWN); requestAnimationFrame(() => requestAnimationFrame(() => no(new Error(`never rests: ${T.still.why}; engine fields that change: ${T.still.diff(T.eng, T.FRAME_OWN).join(', ') || 'none'}`)))); } else requestAnimationFrame(f); }; f(); });
+}, soft ? 600000 : 120000);
 const rest = () => page.evaluate(() => __c.resting());
 const rate = (ms = 4000) => page.evaluate(async (ms) => { const C = __c, a = { ...C }, t = performance.now(); await new Promise((r) => setTimeout(r, ms)); const s = (performance.now() - t) / 1000, per = (k) => +((C[k] - a[k]) / s).toFixed(1); return { turns: per('turns'), drawn: per('drawn'), submits: per('submits'), passes: per('passes') }; }, ms);
 const begin = async () => { await page.keyboard.press('b'); await page.waitForFunction(() => document.body.classList.contains('live')); };
@@ -53,7 +53,7 @@ async function rates(where) {
   await whole(true); await page.waitForTimeout(1000);
   const a = await rate();
   await whole(false); const took = await rest(), b = await rate();
-  check(`${where}: nothing asked of the GPU at rest`, b.submits === 0 && b.passes === 0 && b.turns > 0, `a second: drawn every frame ${JSON.stringify(a)}, at rest ${JSON.stringify(b)}; at rest ${(took / 1000).toFixed(1)} s after the last change`);
+  check(`${where}: nothing asked of the GPU at rest`, b.submits === 0 && b.passes === 0 && b.turns > 0, `a second: drawn every frame ${JSON.stringify(a)}, at rest ${JSON.stringify(b)}; at rest ${(took / 1000).toFixed(1)} s after the last change${b.drawn ? `; woken by ${await page.evaluate(() => __c.woke)}` : ""}`);
 }
 
 // each wake: from rest, a change made in the page (or by the mouse and keys), and the first turn of the loop after it
@@ -131,6 +131,7 @@ async function wakes() {
 async function pictures(dir) {
   fs.mkdirSync(dir, { recursive: true });
   await page.mouse.move(2, 2); await page.evaluate(() => { document.body.classList.add('cursor-off'); });
+  await page.addStyleTag({ content: '.mv-live { visibility: hidden }' }); // (the replay's light, the page's own, blinks as frames are drawn)
   const shot = async (name) => { const b = await page.screenshot({ path: path.join(dir, `${name}.png`) }); return PNG.sync.read(b); };
   const diff = (a, b) => { let c = 0, m = 0; for (let i = 0; i < a.data.length; i++) { const d = Math.abs(a.data[i] - b.data[i]); if (d) c++; if (d > m) m = d; } return { differ: c, most: m }; };
   // (a change of the page's own between two pictures, as a pipeline landing late, is drawn with new grain: said, and
@@ -158,13 +159,40 @@ async function pictures(dir) {
   await page.evaluate((t) => { __tidemote.eng.settings.trails = t; __tidemote.still.wake(); }, trails);
 }
 
+// A cell selected in a paused world (its specimen open, its close-up drawn) rests too, and what changes it draws.
+async function selected() {
+  // (the species with the most cells, one of a body if any of the five largest has one)
+  let sel = null;
+  const largest = await page.evaluate(() => [...__tidemote.life().reg.values()].filter((sp) => sp.alive > 0).sort((a, b) => b.alive - a.alive).slice(0, 5).map((sp) => sp.serial));
+  for (const serial of largest) {
+    await page.evaluate((serial) => { __tidemote.findMember(serial); }, serial);
+    await page.waitForTimeout(soft ? 15000 : 2500);
+    sel = await page.evaluate(() => { const T = __tidemote, s = T.ride.sel(); if (T.ride.state.on) T.input.act('ride'); return s && !s.lost ? { id: s.id, cells: T.ride.members()?.length || 1 } : null; });
+    if (sel?.cells > 1) break;
+  }
+  check('a living cell selected', !!sel, JSON.stringify(sel));
+  await page.mouse.move(2, 2);
+  if (!sel) return;
+  check('its close-up shown', await page.evaluate(() => document.getElementById('specimen').clientWidth > 0 && __tidemote.state.closeup), 'a wide enough --size');
+  await rates('paused, a cell selected');
+  if (has('power')) { await power('paused, a cell selected'); return; }
+  await wake('the close-up put away', (T) => { T.state.closeup = !T.state.closeup; });
+  await wake('the close-up shown', (T) => { T.state.closeup = !T.state.closeup; });
+  await wake('the close-up zoomed', (T) => { T.state.specCells *= 1.2; });
+  await wake('the view turned to another place', (T) => { T.cam.x += 1; });
+  if (has('pictures')) await pictures(path.join(opt('pictures', 'runs/still'), 'selected'));
+  await wake('deselected', (T) => T.deselect());
+}
+
 const smi = () => new Promise((ok) => execFile('nvidia-smi', ['--query-gpu=power.draw,clocks.gr,utilization.gpu', '--format=csv,noheader,nounits'], (e, out) => ok(e ? null : out.trim().split('\n')[0].split(',').map(Number))));
 const med = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? +s[s.length >> 1].toFixed(2) : null; };
 async function power(where) {
+  // (once, before the first rest: a hook set again is an engine field changed, which draws)
+  await page.evaluate(() => { const e = __tidemote.eng, was = e.onGpuTime; if (!globalThis.__ms) { globalThis.__ms = []; e.onGpuTime = (...a) => { __ms.push(a[0]); was(...a); }; } });
   for (let i = 0; i < 3; i++) for (const on of [true, false]) {
     await whole(on); if (!on) await rest();
     await page.waitForTimeout(6000); // (the card's clock and its power reading settle)
-    await page.evaluate(() => { const e = __tidemote.eng, was = globalThis.__was ??= e.onGpuTime; globalThis.__ms = []; e.onGpuTime = (...a) => { __ms.push(a[0]); was(...a); }; });
+    await page.evaluate(() => { __ms.length = 0; });
     const got = [], a = rate(6000);
     for (let k = 0; k < 11; k++) { const s = await smi(); if (s) got.push(s); await new Promise((r) => setTimeout(r, 500)); }
     const r = await a, ms = await page.evaluate(() => __ms);
@@ -175,17 +203,22 @@ async function power(where) {
 
 console.log(`${stub ? 'a stub for a GPU' : await page.evaluate(() => { const i = __tidemote.eng.device.adapterInfo; return [i?.vendor, i?.architecture, i?.description].join(' '); })}, ${await page.evaluate(() => __tidemote.eng.count)} particles, ${width}x${height}`);
 await page.waitForFunction(() => !__tidemote.eng.late || __tidemote.eng.late.done >= __tidemote.eng.late.total, null, { polling: 500 });
-await rates('the opening menu');
-if (has('power')) await power('at the menu');
+if (!has('selected')) await rates('the opening menu');
+if (has('power') && !has('selected')) await power('at the menu');
 await begin();
 if (+opt('grow', 0)) { await page.evaluate(() => __tidemote.setSpeed(Infinity)); await page.waitForTimeout(+opt('grow', 0) * 1000); await page.evaluate(() => __tidemote.setSpeed(1)); await page.waitForTimeout(2000); }
 else await page.waitForTimeout(1500);
 await page.mouse.move(2, 2);
+// (the auto camera, which begins by itself after a minute, glides on over a paused world)
+await page.evaluate(() => { __tidemote.state.auto = false; __tidemote.director.stop(); });
 await pause();
-await rates('paused');
-if (has('power')) await power('paused');
-if (has('pictures')) await pictures(opt('pictures', 'runs/still'));
-if (!has('power') && !has('no-wakes')) await wakes();
+if (!has('selected')) {
+  await rates('paused');
+  if (has('power')) await power('paused');
+  if (has('pictures')) await pictures(opt('pictures', 'runs/still'));
+}
+if (!stub) await selected(); // (a stub's world has nothing living to select)
+if (!has('power') && !has('no-wakes') && !has('selected')) await wakes();
 errs.push(...await page.evaluate(() => __errs));
 check('no page or WebGPU errors', !errs.length, errs.slice(0, 3).join(' | '));
 await browser.close(); server.close();

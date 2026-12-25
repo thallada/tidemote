@@ -9,12 +9,12 @@
 //   engine.js FRAME_OWN names the few fields a frame moves on by itself, and a field nobody has named is compared);
 // - anything else written to the GPU: every write and submit outside the frame wakes it (watch).
 // What it cannot see is a drawing that moves on the real clock alone (View.time, Post.time in a shader). Such a thing
-// is frozen here on purpose (the film grain, the haze's shimmer, silt's twinkle) or must ask for frames while it shows
+// is frozen here on purpose (the film grain, the haze's shimmer, silt's twinkle, a selected body's pulse) or must ask for frames while it shows
 // (asksFrames in main.js; Engine.asks). Pure; tested in test/still.test.js, on the page by tools/still-check.mjs.
 
 /**
  * Whether a still view rests at all. Resting freezes what moves only on the real clock: the film grain, the heat
- * haze's shimmer and silt's faint twinkle. false: a paused world is drawn every frame, as until 2026-12-25.
+ * haze's shimmer, silt's faint twinkle and the pulse of a selected body's cells. false: a paused world is drawn every frame, as until 2026-12-25.
  */
 export const REST_WHEN_STILL = true;
 

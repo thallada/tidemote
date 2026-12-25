@@ -2948,12 +2948,12 @@ class Engine {
 
   /**
    * What the engine has under way that only a frame drawn takes further, in a word, or '' (src/still.js: a still world is
-   * not drawn while there is none): a pick, a set-down, half a step, particles followed or watched, the
-   * highlighted members, who pulse on the real clock.
+   * not drawn while there is none): a pick, a set-down, half a step, particles the notes watch. (Not the particle
+   * followed, nor its mind: in a paused world each look finds the same, and the frames it settles by have looked.)
    */
   asks() {
-    return (this.pickReq && 'pick') || (this.setDownJob && 'set-down') || (this.halfOwed && 'half') || ((this.trackId !== 0xffffffff || this.trackId2 !== 0xffffffff || this.mindId !== 0xffffffff) && 'track')
-      || (this.watch.some((c) => !this.watchGone.has(c.id)) && 'watch') || (this.focus.memberN > 0 && 'members') || '';
+    return (this.pickReq && 'pick') || (this.setDownJob && 'set-down') || (this.halfOwed && 'half')
+      || (this.watch.some((c) => !this.watchGone.has(c.id)) && 'watch') || '';
   }
 
   /**

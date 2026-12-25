@@ -1451,16 +1451,17 @@ The weakest GPU at hand (Android 12, Chrome, 393×786 CSS pixels at 2.75). Chrom
     covered without knowing of this; what cannot be compared (a cycle, too much) counts as a change.
   - *A new feature must do one of two things only if* (1) it moves on the real clock alone (`View.time` or `Post.time` in a
     shader): the comparison cannot see that, so either it may stand still in a still picture, as the grain does, or it
-    says so while it shows (`asksFrames` in `src/main.js`, `Engine.asks`: a selection, a tool over the water, highlighted
-    members' pulse, the annotations, a film, a pick waiting for a frame); or (2) it adds an engine field that a frame
+    says so while it shows (`asksFrames` in `src/main.js`, `Engine.asks`: a tool over the water, the annotations, a film, a pick waiting for a frame); or (2) it adds an engine field that a frame
     changes by itself (a clock, a scratch buffer): the paused world would never rest, `tools/still-check.mjs` fails and
     names the field, and it goes into `FRAME_OWN` (`src/engine.js`).
-  - *What it changes to the eye:* the film grain, the heat haze's shimmer and silt's faint twinkle stand still with the rest of the
-    picture (they changed 63% of its bytes from frame to frame, by at most 13 of 255). `REST_WHEN_STILL` in
+  - *What it changes to the eye:* the film grain, the heat haze's shimmer, silt's faint twinkle and the pulse of a selected body's cells stand
+    still with the rest of the picture (they changed 63% of its bytes from frame to frame, by at most 13 of 255). `REST_WHEN_STILL` in
     `src/still.js` set to false draws every frame again. The picture's clock stands meanwhile (`still.time`), so the
     haze goes on from where it was rather than jumping.
-  - *What still draws every frame while paused:* anything selected (its tracking, its members' pulse, the close-up), a tool
-    over the water, the annotations, the auto camera under way, a film. The loupe under a resting mouse does not.
+  - *What still draws every frame while paused:* a tool over the water, the annotations, the auto camera under way (it goes
+    on gliding), a film. The loupe under a resting mouse does not, nor does a selection: its marker is on the overlay, the
+    page's own, and what tracks it finds the same each time (until 2026-12-25 it did, 42 W of an RTX 2080 Super paused
+    with a cell selected). The close-up's canvas texture is taken only for a frame that is drawn.
   - The tuner judges the turns at rest as frames on time, so a view eased while it ran wins its quality back when
     paused, as before: each step up is a change, drawn and settled. It begins no pass-by-pass profile over a view about to rest.
   - The canvas keeps its image (checked in Chromium with the page's configuration, 8-bit and `rgba16float`) through a
