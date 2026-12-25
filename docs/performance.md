@@ -1201,7 +1201,8 @@ waits on `create*PipelineAsync`) they compile in parallel: 10 s. The three a new
 (`LATE` in engine.js: coarse steps and the watched cell's replay) compile on after it starts: 5.8 s,
 those three ready about 2.5 s later, while coarse steps asked for meanwhile run as fine ones and the
 mind view waits. The compile fills the first half of the loading bar, weighted by each pipeline's
-rough cost (`COMPILE_COST`). Headless runs wait for every pipeline.
+rough cost (`COMPILE_COST`). Headless runs wait for every pipeline they compile: all of them for a run that draws
+(`sim.mjs --png`), else its steps' own kernels ([headless-gpu.md](headless-gpu.md), Throughput).
 
 **Two waves (2026-11-04).** By then 80 pipelines, started together: cold, a Pixel 11 Pro's page waited 21 s, the
 last on the loupe's (20.6 s), which a phone never uses, and a Pixel 3's GPU process grew from 63 to 488 MB compiling

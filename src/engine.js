@@ -151,10 +151,16 @@ export function cutDesc(desc, gen = 0) {
 // visits (_keepShaders); started is told how many of the KEPT shaders a start had to compile
 // serial: pipelines compile one at a time (Firefox), so every one before Begin adds its whole time to the wait: what a
 // new world needs comes first and everything else once startLate is called, held while lateHold says (_compile)
-export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null } = {}) {
+// drawing: false for a headless run that only steps its world and reads it back: the steps' own kernels compile and
+// nothing else, and whatever asks for another throws (_stepsOnly, _needs)
+// ticks: with drawing false, the length of every step the run will take, in 1/60 s: the kernels of the other kind of step
+// (coarse or fine) are left out too (0: steps of any length)
+export async function createEngine(device, format, { hasTimestamps = false, K = {}, onProgress = null, late = false, lean = true, serial = false, keep = null, drawing = true, ticks = 0 } = {}) {
   const unknown = Object.keys(K).filter((k) => !(k in DEFAULT_K));
   if (unknown.length) throw new Error(`unknown tunables: ${unknown.join(', ')} (see DEFAULT_K in shaders.js)`);
   const e = new Engine(device, format, hasTimestamps, { ...DEFAULT_K, ...K }, !!late);
+  e.drawing = drawing;
+  e._onlyTicks = drawing ? 0 : ticks;
   e._leanKernels = lean;
   e._serial = !!late && serial;
   e._keep = late ? keep : null;
@@ -593,7 +599,11 @@ class Engine {
     // descriptors are queued here and launched through a concurrency-capped pool in pipelinesReady() so CrGpuMain
     // and Viz SwapBuffers are never starved by a burst of dozens of simultaneous shader compilations
     this._pipes = [];
+    // (never drawing: the kernels of the run's steps and of the seeding, not the watched cell's replay or the pipette's)
+    const spare = (name) => /^(mind|inject)/.test(name)
+      || (this._onlyTicks === 1 ? /^body|Coarse/.test(name) : this._onlyTicks > 1 && /^(sense|life)Main(Lean)?$/.test(name));
     const enqueue = (desc, compute) => {
+      if (!this.drawing && (desc.compute?.module !== this.simModule || spare(desc.label))) return null;
       const w = COMPILE_COST[desc.label] ?? 1.5;
       if (!late) {
         const pr = compute ? d.createComputePipelineAsync(cutDesc(desc)) : d.createRenderPipelineAsync(cutDesc(desc));
@@ -1072,6 +1082,7 @@ class Engine {
       }
     };
     await settle(this, 2);
+    if (!this.drawing) return;
     for (const c of this.cull) c.bg = d.createBindGroup({ layout: this.cpCull.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: c.u } }, { binding: 1, resource: { buffer: b.cellStart } },
       { binding: 2, resource: { buffer: c.segs } }, { binding: 3, resource: { buffer: c.args } }] });
@@ -1091,6 +1102,11 @@ class Engine {
     this._rebindLate();
   }
 
+  // Throws where an engine made to step alone (createEngine's drawing: false) is asked for what it has no pipeline for
+  _needs(what) {
+    if (!this.drawing) throw new Error(`${what} needs pipelines this engine was made without (createEngine's drawing: false${this._onlyTicks ? `, ticks: ${this._onlyTicks}` : ''})`);
+  }
+
   /**
    * Draw into a canvas of format fmt (docs/hdr.md: 'rgba16float' for an HDR display, else the preferred 8-bit one):
    * every pipeline that draws into the canvas is compiled anew in the background while the page draws on in the old
@@ -1098,6 +1114,7 @@ class Engine {
    * anew (before the next frame), or to null when the format stays.
    */
   async prepareFormat(fmt) {
+    this._needs('prepareFormat');
     // (pipelines still landing in the old format would land over the new ones)
     // (held, they are made in the new format when they come: _compile)
     await Promise.allSettled([this.lateHold?.() ? null : this._lateDone, this._wave1]);
@@ -1255,6 +1272,7 @@ class Engine {
 
   /** Whether the close-up (with its studio, or the world) can be drawn yet: its pipelines land in the page's second wave. */
   closeupReady(studio = false) {
+    this._needs('the close-up');
     this.want('point', 'plain');
     if (studio) this.want('studio');
     return !!(this.pPlain && this.sceneBG[2].point && this.sceneBG[2].bridge && (!studio || (this.pStudio && this.studioBG)));
@@ -1383,6 +1401,33 @@ class Engine {
     };
     this._cpRes = res;
     for (const name of Object.keys(this.cpDefs)) if (this.cp[name].pipe) this._cpBind(name);
+    if (this.drawing) this._drawBinds();
+    const verr = await d.popErrorScope();
+    const oerr = await d.popErrorScope();
+    if (verr || oerr) {
+      // (the first error is the one that says why: a buffer out of memory shows in the validation scope only as the
+      // bind groups made with it, "[Invalid Buffer] is invalid due to a previous error")
+      const err = oerr || verr;
+      this.allocError = { kind: oerr ? 'out-of-memory' : 'validation', message: err.message, n };
+      console.warn(`allocate ${n}: ${this.allocError.kind}: ${err.message}`);
+      for (const k of names) { b[k]?.destroy(); b[k] = null; }
+      // Nothing may bind them after this: the late pipelines landing (their set: _cpBind) and _rebindLate make bind
+      // groups from _cpRes and _mk outside any error scope, and each raised an uncaptured validation error over the
+      // failed buffers (TIDEMOTE-19, an Intel ChromeOS laptop whose every count down to MIN_PARTICLES ran out of
+      // memory). The next allocate that succeeds makes them anew.
+      this._cpRes = null;
+      this._mk = null;
+      return false;
+    }
+    this.allocError = null;
+    this.capacity = n;
+    if (this.drawing) this._splatBGs();
+    return true;
+  }
+
+  // allocate's bind groups of everything that draws, picks or scans the world
+  _drawBinds() {
+    const d = this.device, b = this.b;
     this.cpPick.bg = d.createBindGroup({ layout: this.cpPick.pipe.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: b.pickU } }, { binding: 1, resource: { buffer: b.parts } },
       { binding: 2, resource: { buffer: b.pickOut } }, { binding: 3, resource: { buffer: b.intent } }] });
@@ -1492,27 +1537,6 @@ class Engine {
     this._mk = { pointBG, prepBG, recBG, calcifyBG, lineBG, bufs, studioBridgeBG };
     this.tubeBG = this.studioBG = this.studioBridgeBG = null;
     this._rebindLate();
-    const verr = await d.popErrorScope();
-    const oerr = await d.popErrorScope();
-    if (verr || oerr) {
-      // (the first error is the one that says why: a buffer out of memory shows in the validation scope only as the
-      // bind groups made with it, "[Invalid Buffer] is invalid due to a previous error")
-      const err = oerr || verr;
-      this.allocError = { kind: oerr ? 'out-of-memory' : 'validation', message: err.message, n };
-      console.warn(`allocate ${n}: ${this.allocError.kind}: ${err.message}`);
-      for (const k of names) { b[k]?.destroy(); b[k] = null; }
-      // Nothing may bind them after this: the late pipelines landing (their set: _cpBind) and _rebindLate make bind
-      // groups from _cpRes and _mk outside any error scope, and each raised an uncaptured validation error over the
-      // failed buffers (TIDEMOTE-19, an Intel ChromeOS laptop whose every count down to MIN_PARTICLES ran out of
-      // memory). The next allocate that succeeds makes them anew.
-      this._cpRes = null;
-      this._mk = null;
-      return false;
-    }
-    this.allocError = null;
-    this.capacity = n;
-    this._splatBGs();
-    return true;
   }
 
   // Max and coarse speeds' last drawn world (the canvas's format), carried onto the frames between draws
@@ -1544,6 +1568,7 @@ class Engine {
 
   // the look lab (tools/looklab.mjs) swaps in a new composite shader while the page runs
   hotComposite(code) {
+    this._needs('hotComposite');
     const d = this.device;
     const mod = d.createShaderModule({ code, label: 'post' });
     const rp = (constants) => d.createRenderPipeline({ layout: 'auto', label: 'fsComposite', primitive: { topology: 'triangle-list' },
@@ -1613,6 +1638,7 @@ class Engine {
     w = Math.max(1, w | 0); h = Math.max(1, h | 0);
     if (this.size[0] === w && this.size[1] === h) return;
     this.size = [w, h];
+    if (!this.drawing) return;
     const d = this.device;
     // The trails carry over: the last frame's image is reprojected into the new size once (the
     // reprojection samples by texture coordinate), then let go.
@@ -2362,6 +2388,7 @@ class Engine {
   }
 
   requestPick(center, radius, selId, { kind = 0xffffffff, maxOut = 4096, raw = false } = {}) {
+    this._needs('requestPick');
     return new Promise((resolve) => {
       if (this.pickReq) this.pickReq.resolve(null);
       this.pickReq = { center, radius, selId: selId >>> 0, kind, maxOut: Math.max(1, Math.min(Math.ceil(maxOut), PICK_MAX)), raw, resolve };
@@ -2513,6 +2540,7 @@ class Engine {
 
   /** One simulation step with each dispatch timed on the GPU: [[name, ms], ...]. Needs timestamps. */
   async profileStep(simDt = 1 / 60) {
+    if (!this.drawing) this._stepsOnly(simDt);
     this._finishHalf();
     const d = this.device, U = GPUBufferUsage;
     this.prof ??= { qs: d.createQuerySet({ type: 'timestamp', count: 32 }),
@@ -2809,6 +2837,7 @@ class Engine {
    * each species' slot or NONE; each placed cell's new ID), or null (a new world, or one still unresolved).
    */
   setDown(job) {
+    this._needs('setDown');
     if (this.setDownJob) return Promise.resolve(null);
     return new Promise((resolve) => { this.setDownJob = { ...job, resolve }; });
   }
@@ -2950,6 +2979,15 @@ class Engine {
     }).catch(() => { st.busy = false; });
   }
 
+  // What a frame is asked for that an engine made to step alone (createEngine's drawing: false) has no pipeline for: a
+  // coarse step where it was made for fine ones (a fine one runs on the coarse kernels: _kernel), or more than steps
+  _stepsOnly(simDt, target = null) {
+    const NONE = 0xffffffff, ticks = Math.round(simDt * 60);
+    if (ticks > 1 && !this.coarseReady) this._needs(`a step of ${ticks} ticks`);
+    for (const [what, on] of Object.entries({ 'a frame with a target': target, trackId: this.trackId !== NONE, trackId2: this.trackId2 !== NONE,
+      mindId: this.mindId !== NONE, watch: this.watch.length, listen: this.listen, survey: this.survey, notes: this.notes })) if (on) this._needs(what);
+  }
+
   /**
    * What the engine has under way that only a frame drawn takes further, in a word, or '' (src/still.js: a still world is
    * not drawn while there is none): a pick, a set-down, half a step, particles the notes watch. (Not the particle
@@ -2971,6 +3009,7 @@ class Engine {
    * each frame holds about half its GPU time; both frames draw the last finished step (docs/fast-forward.md, Split).
    */
   frame({ target = null, targetTex = null, cam = { x: 0, y: 0, ppu: 1 }, paused = false, simDt = 1 / 60, steps = 1, time = 0, dpr = 1, selId = 0xffffffff, loupe = null, specimen = null, hold = null, split = false, animRate = null }) {
+    if (!this.drawing) this._stepsOnly(simDt, target);
     const d = this.device;
     this._animTick(time, animRate ?? (paused ? 0 : 1));
     const generation = this.worldGeneration;

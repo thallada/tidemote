@@ -35,6 +35,17 @@ size is nearly free and parallel processes gain little. The headless loop pipeli
 from 0.50 to 0.30 ms/frame. Seeds are not bit-reproducible on a GPU (atomic claim races), so every
 comparison is statistical.
 
+A run that never draws (`sim.mjs` without `--png`, so `ensemble.mjs`, the gate and farms; `fork.mjs`; tools that tap
+`runHeadless`) compiles only the kernels of its own steps: 16 pipelines for 1/60 s steps, 18 for coarse ones, of the
+page's 118 (`createEngine`'s `drawing: false` and `ticks`). Such an engine throws when asked for a frame with a target, a
+pick, a tracked or watched cell, a scan or a step of the other kind; a run given a `snapshot`, and a tool that makes its
+own engine, has every pipeline.
+
+Per-sample statistics (`packing`, `spatial`) also ran on the thread that feeds the GPU, long enough to leave it idle. With
+both changes one run at 32k on symphony (RTX 2080 Super, Linux) fell from 18.8 to 10.8 s with 1/60 s steps (0.67 → 0.44 ms a
+step) and from 22.0 to 10.2 s with 6-tick ones (1.77 → 0.77); putting up to 20 steps in one submit made it slower, 18% a
+step, and was left out. Without a GPU (SwiftShader) a run as short as the smoke test's took 131 s and takes 33.
+
 ## Run metrics (`src/ecostats.js`)
 
 Each census is summarized by `communitySample`: effective species (Hill order 1, exp Shannon), Hill
