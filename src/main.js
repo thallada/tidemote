@@ -3142,6 +3142,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   });
 
   const spec = $('specimen');
+  // (its target is taken only for a frame that is drawn: a canvas texture taken and left undrawn shows empty)
   function specimenParams() {
     if (!sel || !specimen.isOpen() || !state.ui || spView != null || !state.closeup) return null;
     const r = Math.min(devicePixelRatio || 1, 2);
@@ -3149,7 +3150,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     if (!w || !h) return null;
     if (spec.width !== w || spec.height !== h) { spec.width = w; spec.height = h; }
     const [px, py] = sel.disp;
-    return { target: specCtx.getCurrentTexture().createView(), w, h, cx: px, cy: py, ppu: h / state.specCells, dpr: r, live: true };
+    return { w, h, cx: px, cy: py, ppu: h / state.specCells, dpr: r, live: true };
   }
   spec.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -6220,7 +6221,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     // (a window another listener cut off, as one taking the engine's callback alone would, is let go after 15 s; one
     // only slow to come is handed back too, or every frame from then on would be timed, and a still world drawn)
     if (prof && now - perf.profAt > 15000) { if (eng.onPassTimes === prof.mine) { eng.passProfile = prof.was; eng.onPassTimes = prof.other; } prof = null; }
-    if (!hasTS || prof || !still.why || still.why === 'settling' || state.speed > 1 || state.phase !== 'running' || now - perf.profAt < 10000) return;
+    if (!hasTS || prof || !still.why || still.why === 'settling' || still.why === 'must' || state.speed > 1 || state.phase !== 'running' || now - perf.profAt < 10000) return;
     perf.profAt = now;
     const other = eng.onPassTimes, was = eng.passProfile;
     prof = { n: 0, passes: {} };
@@ -7315,9 +7316,9 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   };
   // what must be drawn while the world is still (still.js), in a word, or '': what the page or the engine is waiting for a
   // frame to do, and what moves on the real clock alone, which nothing else tells of
-  function asksFrames(R, specimen) {
+  function asksFrames(R, portrait) {
     if (!state.paused || state.phase !== 'running') return 'running';
-    return (sel && 'selection') || (R && 'tool') || (specimen && 'close-up') || (notesShown && 'notes') || (film.state !== 'idle' && 'film') || (frameTaps.length && 'tap') || eng.asks();
+    return (R && 'tool') || (portrait && 'portrait') || (notesShown && 'notes') || (film.state !== 'idle' && 'film') || (frameTaps.length && 'tap') || eng.asks();
   }
   let shownFrame = null; // the camera and moment of the world frame the GPU finished last
   // The simulation clock, after Glenn Fiedler's "Fix Your Timestep!": real time, from the vsync-aligned
@@ -7614,10 +7615,11 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         split,
       };
       // (a still world's picture stays on the screen, undrawn, until anything it is made from changes: still.js)
-      if (!still.rests(now, asksFrames(R, opts.specimen), () => [[opts], [eng, FRAME_OWN], [lastInput], [lastPtr.moved], [devicePixelRatio], [canvas.width], [canvas.height]], eng.passProfile)) {
+      if (!still.rests(now, asksFrames(R, !!opts.specimen?.target), () => [[opts], [eng, FRAME_OWN], [lastInput], [lastPtr.moved], [devicePixelRatio], [canvas.width], [canvas.height]], eng.passProfile)) {
         const frameTex = ctx.getCurrentTexture();
         opts.target = frameTex.createView();
         opts.targetTex = frameTex;
+        if (opts.specimen) opts.specimen.target ??= specCtx.getCurrentTexture().createView();
         opts.time = still.time(now);
         still.begin();
         eng.frame(opts);
