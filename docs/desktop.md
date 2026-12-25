@@ -59,10 +59,17 @@ would take 5% more off at ten times the time, and browsers do not read it.
 The file is written in a worker (`src/save-worker.js`, bundled into the page by `build.mjs`; `encodeStateAway` in
 `src/worlds.js`), one for each save, so the world runs on while it is: on the page's own thread a save held every
 frame for 1.4 s at 1M particles and 5 s at 4.2M (Chromium on four cores), now about 0.07 s at either, for about 0.1 s
-more in all. The engine's buffers are given to the worker, not copied. The page's record goes to it as a structured
-clone, checked first (`clonable`) for what a clone would change without a word, so a save still refuses what `pack`
-cannot keep, by name. Where no worker starts (a policy that forbids it, or none ready in 5 s) the page writes the
-file as before; the bytes are the same either way.
+more in all. The worker is started, then the world is taken, its buffers given to the worker, not copied, and the page's
+record as a structured clone, checked first (`clonable`) for what a clone would change without a word, so a save still
+refuses what `pack` cannot keep, by name. The bytes are the same whoever writes them.
+
+The page writes the file itself, holding its frames as before:
+
+- where no worker starts (a policy that forbids it, or none ready in 5 s);
+- when a worker fails (an error, no memory, no answer in 60 s): the buffers went with it, so the world is taken again,
+  a moment later. A save fails only as the page's own does. Later saves on that page ask for no worker;
+- for the last session and a stopped world's save (`away: false`): no world runs on to be held up, so a worker is
+  nothing but one more thing to fail.
 
 ## Quitting and the last session
 
@@ -74,10 +81,10 @@ has run since it was last saved or loaded (`unsaved()`), Quit asks: **Save and q
 (its age beside it) while one is there, and it is listed with the others. A film being made is finished first.
 
 Closing the window (its ✕, Alt+F4) does the same without asking: the main process holds the window (`close`
-prevented) and sends `closing`, the page keeps the last session if the world has run since its last save, then calls
-`tidemoteDesktop.quit()`. It waits at most `CLOSE_WAIT_MS` (30 s, room for a large world to be read back and encoded);
-a second close, a page that never registered (`onClosing`) or one whose renderer is gone closes at once. A
-world still on the opening menu, never begun, is not kept. The browser build has no Quit (a page cannot close its
+prevented) and sends `closing`, the page keeps the last session if the world has run since its last save, waits for
+a save from the menu still being written, then calls `tidemoteDesktop.quit()`. It waits at most `CLOSE_WAIT_MS` (30 s,
+room for a large world to be read back and encoded); a second close, a page that never registered (`onClosing`) or one
+whose renderer is gone closes at once. A world still on the opening menu, never begun, is not kept. The browser build has no Quit (a page cannot close its
 own tab). `desktop/scripts/launch-check.mjs` checks Quit → Save and quit after its launch check: the app exits by
 itself and has written `w-last` (one already there is put back).
 
