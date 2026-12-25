@@ -1,29 +1,33 @@
 // Checks the page as an installable web app (src/pwa.js, site/manifest.webmanifest, site/sw.js) in Chrome, served as
 // tidemote.com serves it (site/ with dist/tidemote.html at / and its version at /version.txt, the page without an ETag):
 // Chrome finds the manifest and calls the page installable; the service worker takes the page; a visit to an unchanged
-// page downloads its version alone; a reload offline opens the page kept; a new deploy reaches the next load online,
-// even with no version file or the deploy landing between the two; fresh-shaders.txt still reaches the server; the
-// menu's Install row opens the browser's dialog; and on an iPhone (its user agent) the row explains Share → Add to Home
-// Screen.
+// page that started downloads its version alone, and one that did not start, or a reload, the page; offline the page kept
+// opens; a new deploy reaches the next load online, even with no version file, a portal's page in its place or the deploy
+// landing between the two; fresh-shaders.txt still reaches the server; the menu's Install row opens the browser's dialog;
+// and on an iPhone (its user agent) the row explains Share → Add to Home Screen.
 //   npm run build && tools/gpu-node.sh tools/pwa-check.mjs
 //   (on Linux without a display: TIDEMOTE_VK=1 tools/capped.sh node tools/pwa-check.mjs;
-//   without a GPU: node tools/pwa-check.mjs --chromium, Playwright's Chromium, what needs no running world: the
-//   manifest, the worker and the visits)
+//   without a GPU: node tools/pwa-check.mjs --chromium, Playwright's Chromium with a WebGPU that does nothing
+//   (tools/lib/gpustub.js): all of it but a world that lives. --firefox and --webkit the same in Playwright's, without
+//   what only Chrome answers)
 import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import { createHash } from 'node:crypto';
-import { chromium } from 'playwright-core';
+import * as playwright from 'playwright-core';
 import { vkOn as vk, retryAdapter } from './vk.mjs';
 import { launchOptions } from './lib/browser.mjs';
 import { sitePage } from '../build.mjs';
 
 const TYPES = { '.webmanifest': 'application/manifest+json', '.js': 'text/javascript', '.png': 'image/png', '.txt': 'text/plain', '.jpg': 'image/jpeg', '.html': 'text/html' };
-// the page served and the version said, each of a deploy (a second differs by a comment at its end); no version: a 404
-let deploy = 1, said = 1;
-const built = [1, 2, 3].map((n) => sitePage(fs.readFileSync(path.resolve('dist/tidemote.html'), 'utf8') + (n > 1 ? `\n<!--deploy ${n}-->\n` : '')));
+// the page served and the version said, each of a deploy (a later one differs by a comment at its end); no version: a 404
+let deploy = 1, said = 1, portal = false, gone = false;
+const page = fs.readFileSync(path.resolve('dist/tidemote.html'), 'utf8');
+const built = [1, 2, 3].map((n) => sitePage(n > 1 ? page.replace(/<\/html>\s*$/, `<!--deploy ${n}-->\n</html>\n`) : page));
 const hits = {};
 const server = http.createServer((req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
   hits[p] = (hits[p] || 0) + 1;
+  if (gone) { req.socket.destroy(); return; }
   let body, type;
+  if (portal && (p === '/' || p === '/version.txt')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>portal</title>Sign in'); return; }
   if (p === '/' || p === '/index.html') {
     body = Buffer.from(built[deploy - 1].html);
     type = 'text/html';
@@ -42,12 +46,22 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, head); res.end(body);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const noGpu = process.argv.includes('--chromium');
+const noGpu = ['chromium', 'firefox', 'webkit'].find((b) => process.argv.includes(`--${b}`));
+const chrome = !noGpu || noGpu === 'chromium';
+// (WebGPU's constants, for a browser built without it: Playwright's Firefox)
+const constants = () => {
+  globalThis.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
+  globalThis.GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
+  globalThis.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
+  globalThis.GPUMapMode ??= { READ: 1, WRITE: 2 };
+  globalThis.GPUColorWrite ??= { RED: 1, GREEN: 2, BLUE: 4, ALPHA: 8, ALL: 15 };
+};
+const stub = async (ctx) => { await ctx.addInitScript(constants); await ctx.addInitScript({ path: new URL('./lib/gpustub.js', import.meta.url).pathname }); };
 const url = `http://127.0.0.1:${server.address().port}/`;
-const browser = await chromium.launch(launchOptions({ args: ['--enable-unsafe-webgpu'], browser: noGpu ? 'chromium' : 'chrome' }));
+const browser = chrome ? await playwright.chromium.launch(launchOptions({ args: ['--enable-unsafe-webgpu'], browser: noGpu ? 'chromium' : 'chrome' })) : await playwright[noGpu].launch();
 let bad = 0;
 const check = (name, ok, extra = '') => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${extra}`); };
-const running = (page) => !noGpu && page.waitForFunction(() => globalThis.__tidemote?.state.phase === 'running', null, { polling: 200, timeout: 180000 });
+const running = (page) => page.waitForFunction(() => globalThis.__tidemote?.boot.ready, null, { polling: 200, timeout: 180000 });
 const quiet = () => { localStorage.setItem('tidemote.sound', JSON.stringify({ on: false })); };
 
 try {
@@ -55,6 +69,7 @@ try {
   {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
     if (vk) await ctx.addInitScript(retryAdapter);
+    if (noGpu) await stub(ctx);
     await ctx.addInitScript(quiet);
     // a stand-in for Chrome's offer (it makes one only for a site it judges worth it, after some engagement)
     await ctx.addInitScript(() => {
@@ -68,20 +83,21 @@ try {
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));
     await page.goto(url);
-    const cdp = await ctx.newCDPSession(page);
-    const man = await cdp.send('Page.getAppManifest');
-    check('Chrome reads the manifest without errors', man.url.endsWith('/manifest.webmanifest') && !man.errors.length, JSON.stringify(man.errors));
+    const cdp = chrome && await ctx.newCDPSession(page);
+    const man = cdp && await cdp.send('Page.getAppManifest');
+    if (cdp) check('Chrome reads the manifest without errors', man.url.endsWith('/manifest.webmanifest') && !man.errors.length, JSON.stringify(man.errors));
     const sw = await page.evaluate((ms) => Promise.race([navigator.serviceWorker.ready.then((r) => r.active?.scriptURL || ''), new Promise((r) => setTimeout(() => r('timeout'), ms))]), noGpu ? 180000 : 30000);
     check('the service worker activates', sw.endsWith('/sw.js'), sw);
-    const inst = await cdp.send('Page.getInstallabilityErrors');
-    // (a fresh Playwright context is Chrome's incognito, where nothing installs: the one error expected)
-    const why = inst.installabilityErrors.filter((e) => e.errorId !== 'in-incognito');
-    check('Chrome calls it installable (but for incognito)', !why.length, JSON.stringify(why));
-    check('fresh-shaders.txt reaches the server', hits['/fresh-shaders.txt'] >= 1, JSON.stringify(hits));
+    if (cdp) {
+      const inst = await cdp.send('Page.getInstallabilityErrors');
+      // (a fresh Playwright context is Chrome's incognito, where nothing installs: the one error expected)
+      const why = inst.installabilityErrors.filter((e) => e.errorId !== 'in-incognito');
+      check('Chrome calls it installable (but for incognito)', !why.length, JSON.stringify(why));
+    }
     await running(page);
 
     // the Install row: shown, and the browser's dialog opened from it
-    if (!noGpu) {
+    {
       await page.evaluate(() => document.getElementById('gm-open').click());
       await page.waitForSelector('#gmenu:not([hidden])', { timeout: 5000 }).catch(() => {});
       const row = await page.$('#gmenu [data-g="install"]');
@@ -94,45 +110,91 @@ try {
       }
     }
 
-    // an unchanged page: its version asked for, and the copy kept opened
-    const pages = hits['/'], versions = hits['/version.txt'] || 0;
-    const r1 = await page.reload();
-    check('unchanged, only the version is asked for', r1?.ok() && r1.fromServiceWorker() && hits['/'] === pages && hits['/version.txt'] === versions + 1, JSON.stringify(hits));
+    // a visit: what the server was asked of the page and its version, and which deploy came
+    const visit = async (go = () => page.goto(url), started = true) => {
+      const was = [hits['/'], hits['/version.txt'] || 0];
+      const res = await go(), body = await res.text();
+      if (started) await running(page);
+      await page.waitForTimeout(300);
+      return { res, asked: `${hits['/'] - was[0]} page, ${(hits['/version.txt'] || 0) - was[1]} version`, deploy: body.match(/<!--deploy (\d)-->/)?.[1] ?? (/<title>portal/.test(body) ? 'portal' : '1') };
+    };
+    const is = (name, v, asked, n) => check(name, v.asked === asked && v.deploy === n, JSON.stringify({ asked: v.asked, deploy: v.deploy }));
+    const COPY = '0 page, 1 version', BOTH = '1 page, 1 version', PAGE = '1 page, 0 version';
+
+    // an unchanged page: its version asked for, and the copy kept opened, from the worker
+    let v = await visit();
+    check('the unchanged page comes from the worker', v.res.ok() && (!chrome || v.res.fromServiceWorker()));
+    is('unchanged, only the version is asked for', v, COPY, '1');
+    // changed shaders have the browser's cache cleared (Clear-Site-Data), the worker's copy not
+    await page.evaluate(() => localStorage.setItem('tidemote.shaders', 'older'));
+    is('with changed shaders, too', await visit(), COPY, '1');
+    check('fresh-shaders.txt reaches the server', hits['/fresh-shaders.txt'] >= 1, JSON.stringify(hits));
+    is('and the copy is still there after it', await visit(), COPY, '1');
+    // (Safari does not tell the worker of a reload)
+    is('a reload fetches the page', await visit(() => page.reload()), noGpu === 'webkit' ? COPY : PAGE, '1');
+
+    // a page that does not start (here its GPU never answers): opened from the copy once, then the network's
+    const stuck = await ctx.newPage();
+    await stuck.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: () => new Promise(() => {}) }, configurable: true }));
+    is('a copy that will not start opens once', await visit(() => stuck.goto(url), false), COPY, '1');
+    for (const n of ['next', 'one after']) is(`and the ${n} is the network's page`, await visit(() => stuck.goto(url), false), PAGE, '1');
+    await stuck.close();
+    is('one that starts comes from the network', await visit(), PAGE, '1');
+    is('and from the copy again after', await visit(), COPY, '1');
 
     // offline: the page kept, from the worker
     const before = hits['/'];
-    await ctx.setOffline(true);
+    // (Playwright's WebKit cannot go offline with a worker: there the server is gone instead)
+    const offline = async (is) => { if (chrome) await ctx.setOffline(is); else gone = is; };
+    await offline(true);
     const r = await page.reload();
-    check('offline, the page opens from the worker', r && r.ok() && r.fromServiceWorker(), r ? `${r.status()} sw=${r.fromServiceWorker()}` : 'no response');
+    check('offline, the page opens from the worker', r && r.ok() && (!chrome || r.fromServiceWorker()), r ? `${r.status()} sw=${r.fromServiceWorker()}` : 'no response');
     await running(page);
-    if (!noGpu) check('offline, the world runs', true);
-    await ctx.setOffline(false);
-    check('offline, the server was not asked', hits['/'] === before);
+    check('offline, the world runs', true, noGpu ? '(on a GPU that does nothing)' : '');
+    await offline(false);
+    if (chrome) check('offline, the server was not asked', hits['/'] === before);
 
     // a new deploy: the next load online has it
-    const served = async () => (await (await page.reload())?.text())?.match(/<!--deploy (\d)-->\s*$/)?.[1];
     deploy = said = 2;
-    check('online, a new deploy loads at once', await served() === '2');
+    is('a new deploy loads at once', await visit(), BOTH, '2');
     // the version out before its page: the old page again, never taken for the new one
     said = 3;
-    check('a version ahead of its page: the page there is', await served() === '2');
+    is('a version ahead of its page: the page there is', await visit(), BOTH, '2');
     deploy = 3;
-    check('then the new page, once it is there', await served() === '3');
-    const had = hits['/'];
-    check('and only its version after that', await served() === '3' && hits['/'] === had, JSON.stringify(hits));
+    is('then the new page, once it is there', await visit(), BOTH, '3');
+    is('and only its version after that', await visit(), COPY, '3');
+    // the worker stopped, as it is by the time a visitor returns: Chrome then asks for the page itself unless told not to
+    if (cdp) {
+      const cold = async () => { await cdp.send('ServiceWorker.enable'); await cdp.send('ServiceWorker.stopAllWorkers'); await page.waitForTimeout(300); return visit(); };
+      is('the worker stopped, only the version is asked for', await cold(), COPY, '3');
+      deploy = said = 2;
+      is('the worker stopped, a new deploy loads at once', await cold(), BOTH, '2');
+      deploy = said = 3;
+      await visit();
+    }
+    // a rollback
+    deploy = said = 2;
+    is('a rollback loads at once', await visit(), BOTH, '2');
     // no version file: the page itself, as ever
-    deploy = 2; said = 0;
-    check('without a version file, a new deploy still loads at once', await served() === '2');
-    deploy = said = 1;
+    deploy = 1; said = 0;
+    is('without a version file, a new deploy still loads at once', await visit(), BOTH, '1');
+    said = 1;
+    // a captive portal answering everything: shown, and forgotten
+    portal = true;
+    is('a captive portal is shown', await visit(undefined, false), BOTH, 'portal');
+    portal = false;
+    // (the note that the page started was not spent on the portal)
+    is('and the copy kept is still the page', await visit(), COPY, '1');
     check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
     await ctx.close();
   }
 
   // ---- an iPhone (its user agent and touch): the row explains Share → Add to Home Screen
-  if (!noGpu) {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: noGpu !== 'firefox', hasTouch: true,
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' });
     if (vk) await ctx.addInitScript(retryAdapter);
+    if (noGpu) await stub(ctx);
     await ctx.addInitScript(quiet);
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));

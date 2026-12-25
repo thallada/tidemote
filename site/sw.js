@@ -1,13 +1,13 @@
 // Tidemote's service worker (registered by src/pwa.js on tidemote.com): the page installs as an app and opens offline.
 // The page is one unversioned file of about a megabyte, and tidemote.com sends it whole each time (no ETag reaches the
-// browser; docs/web.md). So a copy is kept here with the version its own meta tag gives, and each visit first asks for
-// /version.txt, the 16 characters deployed beside the page (sitePage in build.mjs): the copy's own, and the copy opens
-// at once; anything else (a new deploy, no such file, an error, no answer within VERSION_WAIT), and the page is fetched
-// from the network. The copy also opens when the network is gone, or slower than NET_WAIT (the new page is then kept
-// for next time). The icons and manifest are served from here and refreshed behind, and so is the page's typeface
-// (Saira, from Google Fonts: its stylesheet refreshed behind, its font files kept as they came, since their addresses
-// change with their contents), so an app opened offline keeps its lettering. Everything else (fresh-shaders.txt and its
-// Clear-Site-Data header most of all, error reports) goes to the network untouched.
+// browser; docs/web.md). So a copy is kept here, and a visit first asks for /version.txt, the 16 characters deployed
+// beside the page (sitePage in build.mjs): the copy's own, and the copy opens at once (opensKept says when it may).
+// Anything else (a new deploy, no such file, an error, no answer within VERSION_WAIT, a copy that did not start last
+// time), and the page is fetched from the network. The copy also opens when the network is gone, or slower than
+// NET_WAIT (the new page is then kept for next time). The icons and manifest are served from here and refreshed behind,
+// and so is the page's typeface (Saira, from Google Fonts: its stylesheet refreshed behind, its font files kept as they
+// came, since their addresses change with their contents), so an app opened offline keeps its lettering. Everything else
+// (fresh-shaders.txt and its Clear-Site-Data header most of all, error reports) goes to the network untouched.
 const CACHE = 'tidemote-2';
 const FONTS = 'tidemote-fonts-1';
 const PAGE = '/';
@@ -15,12 +15,19 @@ const SHELL = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon
   '/favicon.ico', '/favicon.svg', '/favicon-48.png', '/favicon-96.png'];
 const NET_WAIT = 4000, VERSION_WAIT = 2500;
 const VERSION = '/version.txt', VERSION_HEADER = 'x-tidemote-version';
-const VERSION_META = /<meta name="tidemote-version" content="([0-9a-f]{16})">/;
+const VERSION_META = /\n<meta name="tidemote-version" content="([0-9a-f]{16})">/;
+const STARTED = '/started'; // in CACHE: the version of the page that last started here, written by the page (src/pwa.js)
+const KEPT_FOR = 7 * 86400e3; // ms a copy opens by its version alone, so nothing unforeseen holds an old page for longer
 const FONT_CSS = 'https://fonts.googleapis.com', FONT_FILES = 'https://fonts.gstatic.com';
 
 self.addEventListener('install', (e) => {
+  // Chrome, starting this worker for a visit, asks for the page itself meanwhile (ServiceWorkerAutoPreload) and hands
+  // that answer to the worker's own fetch, but only its start until the visit is answered: fetchPage, waiting for the
+  // whole page, got no more of it, and every such visit waited NET_WAIT and opened the copy, a deploy's too. A route
+  // that sends visits to the worker alone turns it off (and spares the download when the copy opens).
+  try { e.addRoutes?.({ condition: { requestMode: 'navigate' }, source: 'fetch-event' })?.catch?.(() => {}); } catch { /* a browser with other routes: as it was */ }
   e.waitUntil(Promise.all([
-    fetch(PAGE).then((res) => { if (!res.ok) throw new Error(`the page: ${res.status}`); return keepPage(res); }),
+    fetch(PAGE).then(async (res) => { if (!res.ok || !await keepPage(await res.arrayBuffer(), res.headers)) throw new Error(`the page: ${res.status}`); }),
     caches.open(CACHE).then((c) => c.addAll(SHELL)),
   ]).then(() => self.skipWaiting()));
 });
@@ -31,14 +38,21 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-// The page kept, with the version it says it is (read from its own bytes, never from /version.txt: a deploy can land
-// between the two), or none for a page that says nothing. A download cut short throws, and nothing is kept of it.
-async function keepPage(res) {
-  const body = await res.arrayBuffer();
-  const version = new TextDecoder().decode(body.slice(0, 4096)).match(VERSION_META)?.[1];
-  const headers = new Headers(res.headers);
-  if (version) headers.set(VERSION_HEADER, version);
+// Keeps the page, and says whether it was one: an answer without the version's tag is not ours (a captive portal's
+// sign-in, a proxy's notice) and never takes the copy's place. The version is kept beside it only when the page hashes to
+// it (as sitePage does, up to </html>: Cloudflare adds its analytics' script after that), never by /version.txt, which a
+// deploy can part from the page: a page cut short or changed on its way is kept without one, to be fetched again.
+async function keepPage(body, from) {
+  const text = new TextDecoder().decode(body), [tag, version] = text.match(VERSION_META) || [];
+  if (!version) return false;
+  const page = new TextEncoder().encode(text.slice(0, text.lastIndexOf('</html>') + 7).replace(tag, ''));
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', page));
+  const whole = [...sum.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('') === version;
+  const headers = new Headers(from);
+  for (const h of ['content-encoding', 'content-length', VERSION_HEADER]) headers.delete(h); // (the first two say how it came)
+  if (whole) headers.set(VERSION_HEADER, version);
   await (await caches.open(CACHE)).put(PAGE, new Response(body, { headers }));
+  return true;
 }
 
 // the version now deployed, or null when the server does not say (no such file, a page in its place, an error, no answer
@@ -52,18 +66,34 @@ async function deployed() {
   return null;
 }
 
-// the page from the network, kept when it came whole
-async function fetchPage(req) {
-  const res = await fetch(req);
-  if (res.ok && res.type === 'basic') await keepPage(res.clone());
+// Whether the copy may open with nothing asked but the version: it is the one deployed, it came within KEPT_FOR, the
+// visitor is not reloading (what one does with a page that is wrong; Safari does not say), and the page of that version
+// started the last time it was opened. The last is spent here and written again by the page once its world runs, so a
+// copy that fails to start, whatever the reason, opens this way once.
+async function opensKept(req, kept) {
+  try {
+    const had = kept.headers.get(VERSION_HEADER), age = Date.now() - Date.parse(kept.headers.get('date'));
+    if (!had || !(Math.abs(age) < KEPT_FOR) || req.cache === 'no-cache' || req.cache === 'reload') return false;
+    const c = await caches.open(CACHE);
+    if (await (await c.match(STARTED))?.text() !== had || await deployed() !== had) return false;
+    return await c.delete(STARTED);
+  } catch { return false; }
+}
+
+// the page from the network, kept behind once it has come whole (a download cut short throws; a full disk does not)
+async function fetchPage(e) {
+  const res = await fetch(e.request);
+  if (res.ok && res.type === 'basic') {
+    const body = await res.clone().arrayBuffer();
+    e.waitUntil(keepPage(body, res.headers).catch(() => {}));
+  }
   return res;
 }
 
 async function page(e) {
-  const kept = await caches.match(PAGE);
-  if (!kept) return fetchPage(e.request);
-  const had = kept.headers.get(VERSION_HEADER);
-  const net = (async () => (had && had === await deployed() ? kept : fetchPage(e.request)))();
+  const kept = await caches.match(PAGE).catch(() => null);
+  if (!kept) return fetchPage(e);
+  const net = (async () => (await opensKept(e.request, kept) ? kept : fetchPage(e)))();
   e.waitUntil(net.catch(() => {}));
   // the copy when it is the one deployed; else the network's answer, unless it fails or is slow (then the copy kept);
   // an error page from it (a 5xx) gives way to the copy

@@ -41,6 +41,13 @@ export function createPwa({ onChange = () => {}, onInstalled = () => {} } = {}) 
     if (document.readyState === 'complete') register(); else addEventListener('load', register, { once: true });
   }
   return {
+    /** The page's world runs: noted for the service worker (STARTED in site/sw.js), which opens the copy it keeps
+     *  without fetching the page only if that copy started the time before. */
+    async started() {
+      const version = document.querySelector('meta[name="tidemote-version"]')?.content; // (tidemote.com's build alone)
+      if (!served || !version) return;
+      try { await (await caches.open('tidemote-2')).put('/started', new Response(version)); } catch { /* no storage: the page is fetched each time */ }
+    },
     /** How this browser installs it: 'prompt' (its own dialog), 'share' (Share → Add to Home Screen), or null (it
      *  cannot, or it already runs installed). */
     can() {
