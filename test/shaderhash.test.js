@@ -48,6 +48,11 @@ test('it moves with what is compiled', { concurrency: 4 }, async (t) => {
     'a pipeline of an HDR canvas': ['engine.js', '[glassDesc(glassFade, fmt)', "[glassDesc(fmt === 'rgba16float' ? undefined : glassFade, fmt)"],
     'the kernels of an Apple GPU': ['engine.js', 'apple ? 256 : 128', 'apple ? 64 : 128'],
     'a kernel for one more GPU': ['engine.js', 'apple ? 256 : 128', "d.adapterInfo?.vendor === 'qualcomm' ? 64 : apple ? 256 : 128"],
+    'a kernel for few cores': ['engine.js', 'apple ? 256 : 128', 'apple ? 256 : (navigator.hardwareConcurrency || 4) < 8 ? 64 : 128'],
+    'a kernel where there are no timestamps': ['engine.js', 'apple ? 256 : 128', 'apple ? 256 : !hasTimestamps && !this._serial ? 64 : 128'],
+    'a kernel for one canvas': ['engine.js', 'apple ? 256 : 128', "apple ? 256 : format === 'rgba8unorm' ? 64 : 128"],
+    'an Apple GPU\'s kernels for one more': ['engine.js', 'apple ? 256 : 128', "apple || d.adapterInfo?.vendor === 'arm' ? 256 : 128"],
+    'the notes on an Apple GPU': ['gpunotes.js', "label: 'noteDraw' }", "label: d.adapterInfo?.vendor === 'apple' ? 'noteDrawApple' : 'noteDraw' }"],
     'how a shader is written again': ['wgslparts.js', '4 * gen + 2}u', '4 * gen + 3}u'],
     'which shaders are written again': ['engine.js', "const KEPT = ['resolveCount', ", 'const KEPT = ['],
     'the notes\' shader': ['gpunotes.js', '@fragment fn fsTri(in: TO) -> @location(0) vec4f {', '$& let moved = in.p.x;'],
@@ -65,6 +70,7 @@ test('and with nothing else', { concurrency: 4 }, async (t) => {
     'a comment in the engine': ['engine.js', 'export async function createEngine(', '// said otherwise\n$&'],
     'a comment and spacing in a shader': ['shaders.js', '@fragment fn fsDown(i: VO) -> @location(0) vec4f {', '// said otherwise\n$&\n\n'],
     'a constant no shader reads': ['engine.js', 'const COMPILED_MS = 300', 'const COMPILED_MS = 310'],
+    'a comment that names a maker of modules': ['flow.js', /$/, '\n// createShaderModule( is not called here\n'],
     'a new export of the engine\'s': ['engine.js', 'export async function createEngine(', 'export const elsewhere = (n) => n * 40;\n$&'],
     'a comment where the page starts the engine': ['main.js', 'eng = await Promise.race([createEngine(', '$& /* said otherwise */ '],
     'the order pipelines compile in': ['engine.js', 'lifeMain: 26,', 'lifeMain: 1,'],
@@ -82,6 +88,8 @@ test('it refuses what it does not try every value of', { concurrency: 4 }, async
     'the window, read where a throw is caught': ['engine.js', at, 'let lifeWG = 128; try { if (innerWidth.valueOf() < 800) lifeWG = 64; } catch { /* none */ }'],
     'a new option of createEngine': ['engine.js', 'serial = false, keep = null }', 'serial = false, keep = null, wide = false }'],
     'a pipeline made somewhere new': ['engine.js', 'compileErrors() {', "$& this.device.createComputePipeline({ layout: 'auto' });"],
+    'a maker handed on under another name': ['engine.js', 'compileErrors() {', '$& const make = this.device.createComputePipelineAsync.bind(this.device); make({});'],
+    'a maker called by its name\'s text': ['flow.js', /$/, "\nexport const mod = (d) => d['createShaderModule']({ code: '' });\n"],
     'a module made in another file': ['flow.js', /$/, '\nexport const mod = (d) => d.createShaderModule({ code: "" });\n'],
   }, (r) => assert.match(r.refused ?? `${r.hash}, not refused`, /Error: (the shaders may depend on|src\/\S+ makes modules)/));
 });
