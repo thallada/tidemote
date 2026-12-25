@@ -1470,16 +1470,24 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
   // the save that quitting keeps (Save and quit, or the desktop window closed): one, written over each time, which the
   // opening menu offers to continue
   const LAST_ID = 'w-last';
-  // last: kept as the last session, in its one place
-  async function saveWorld(name, { last = false } = {}) {
-    const { meta, bytes } = await worldFile(name, { last });
+  // settles once no save is under way, which quitting waits for
+  let saving = null;
+  // last: kept as the last session, in its one place; away: written in a worker, for a world that runs on meanwhile
+  function saveWorld(name, { last = false, away = !last } = {}) {
+    const done = keepWorld(name, last, away);
+    saving = Promise.allSettled([saving, done]).then(() => {});
+    return done;
+  }
+  async function keepWorld(name, last, away) {
+    const { meta, bytes } = await worldFile(name, { last, away });
     // in the desktop app, a picture of the view for the Workshop
     const preview = desk ? await takeView().then((px) => px && encodeBytes(px, 'image/jpeg', 0.88)).catch(() => null) : null;
     await worldStore.put({ ...meta, bytes: bytes.byteLength }, bytes, preview || undefined);
     savedSim = meta.simTime;
   }
   // this world as a save's file bytes, and its meta (a save, and a feedback report's attachment)
-  async function worldFile(name, { last = false } = {}) {
+  const worldFile = (name, { last = false, away = true } = {}) => encodeStateAway(() => takeWorld(name, last), { away });
+  function takeWorld(name, last) {
     // the page's record and the GPU's copy are taken together, before anything awaits
     const { lastCensus, genera, ...keepLife } = life;
     // a genus none of whose species is still in the registry no longer needs its founder's genome
@@ -1492,8 +1500,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const top = [...life.reg.values()].filter((s) => s.alive && s.established).sort((a, b) => b.pop - a.pop);
     const meta = { id: last ? LAST_ID : newKey('w'), name, savedAt: Date.now(), version: SAVE_VERSION, last,
       simTime: eng.simTime, count: eng.count, thriving: life.thriving, cols: top.slice(0, 4).map((s) => s.genome.col), touched: hand.touched };
-    const bytes = await encodeStateAway({ meta, state: eng.readState(), page, at: STATE_AT });
-    return { meta, bytes };
+    return { meta, page, at: STATE_AT, state: eng.readState() };
   }
   // a world as file bytes, read and checked before the one running is touched
   async function openWorld(bytes) {
@@ -4109,6 +4116,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
         console.error('[tidemote] quitting:', e);
         if (strict) { quitting = ''; flash(String(e.message || e)); render(); return; }
       }
+      await saving; // (one from the menu may still be being written)
       desk.quit();
     }
     // the window closed (its ✕, Alt+F4): the world kept as the last session if it has run since it was last saved
@@ -7660,7 +7668,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
       { label: tr('err.save', 'Save this world'), run: async (b) => {
         b.disabled = true; b.textContent = tr('err.saving', 'Saving…');
         // i18n: the name of a world saved from the error screen: its era's name and its age (a duration)
-        try { await saveWorld(tr('err.saved-name', '{era} · {age} (stopped)', { era: eraName(climate.name), age: fmtDur(eng.simTime) })); b.textContent = tr('err.saved', 'Saved — you can load it from the menu'); }
+        try { await saveWorld(tr('err.saved-name', '{era} · {age} (stopped)', { era: eraName(climate.name), age: fmtDur(eng.simTime) }), { away: false }); b.textContent = tr('err.saved', 'Saved — you can load it from the menu'); }
         catch (err) { console.error('[tidemote] saving the stopped world:', err); b.textContent = tr('err.save-failed', 'Could not save: {why}', { why: String(err.message || err) }); }
       } },
       { label: tr('err.new-world', 'Start a new world'), run: () => { seedWorld(eng.count); sound.overture(); go(); } },
