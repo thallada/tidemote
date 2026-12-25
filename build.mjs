@@ -132,6 +132,18 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
  *  editor's page, tools/i18n/textlab.mjs). docs/i18n.md */
 export async function buildPage(opts) { return (await buildPageWithMap(opts)).html; }
 
+/** The page as tidemote.com serves it: { html, version }. The version is a hash of the page as built (to its </html>),
+ *  and `html` the page with it in a meta tag: site/version.txt says it alone, and the service worker (site/sw.js) asks
+ *  for that instead of the whole page. The page carries its own, and the worker hashes what it received the same way, so
+ *  a copy kept is never taken for a version it is not. */
+export function sitePage(page) {
+  if (!page.trimEnd().endsWith('</html>')) throw new Error('the page does not end with </html>, where its version\'s hash does');
+  const version = createHash('sha256').update(page.trimEnd()).digest('hex').slice(0, 16);
+  const html = page.replace('<meta charset="utf-8">', (m) => `${m}\n<meta name="tidemote-version" content="${version}">`);
+  if (html === page) throw new Error('no <meta charset="utf-8"> to put the page\'s version after');
+  return { html, version };
+}
+
 /** The release as Sentry is told it (sentry CLI 4 commands, each { what, args }): created in the project, its commits
  *  associated (--auto: through the organization's GitHub integration, which gives issues their suspect commits;
  *  without one the CLI falls back to the local history), the bundle and its source map uploaded (matched by debug id,
@@ -167,14 +179,20 @@ function sendRelease(dir, sentry, asked = false, env = process.env) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // --locale L builds the page in locales/L.json's words to dist/tidemote.L.html; --mark marks every message; --upload
   // sends the release and its source map to Sentry with the sentry CLI's own login
-  // (sendRelease)
-  const { values: opt } = parseArgs({ options: { locale: { type: 'string', default: process.env.TIDEMOTE_LOCALE || SOURCE }, mark: { type: 'boolean' }, out: { type: 'string' }, upload: { type: 'boolean' } } });
+  // (sendRelease); --site also writes tidemote.com's page and its version into site/ (sitePage)
+  const { values: opt } = parseArgs({ options: { locale: { type: 'string', default: process.env.TIDEMOTE_LOCALE || SOURCE }, mark: { type: 'boolean' }, out: { type: 'string' }, upload: { type: 'boolean' }, site: { type: 'boolean' } } });
   const sentry = sentryConfig();
   const { html, js, map } = await buildPageWithMap({ locale: opt.locale, marked: !!opt.mark, sentry });
   await mkdir(new URL('dist/', import.meta.url), { recursive: true });
   const out = opt.out || (opt.locale === SOURCE && !opt.mark ? 'dist/tidemote.html' : `dist/tidemote.${opt.mark ? 'marked.' : ''}${opt.locale}.html`);
   await writeFile(new URL(out, import.meta.url), html);
   console.log(`wrote ${out} (${Buffer.byteLength(html).toLocaleString('en-US')} bytes)`);
+  if (opt.site) {
+    const s = sitePage(html);
+    await writeFile(new URL('site/index.html', import.meta.url), s.html);
+    await writeFile(new URL('site/version.txt', import.meta.url), s.version);
+    console.log(`wrote site/index.html and site/version.txt (${s.version})`);
+  }
   // The map stays beside the build, never in the page or site/ (it holds the whole source): dist/sentry/, the bundle
   // as the page holds it, its debug id at the end as Sentry reads it, and its map.
   const dir = fileURLToPath(new URL('dist/sentry/', import.meta.url));
