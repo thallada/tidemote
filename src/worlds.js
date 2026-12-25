@@ -15,6 +15,9 @@
 // bit-reproducible anyway, and the zeros compress. docs/desktop.md has the sizes.
 
 import { tr } from './i18n.js';
+import { compact } from './compact.js';
+
+/* global __TIDEMOTE_SAVE_WORKER__ */
 
 /**
  * The save format's version, MAJOR.MINOR.PATCH (semver), kept in each file's head and its meta.
@@ -96,6 +99,27 @@ export function pack(v) {
     return o;
   };
   return JSON.stringify(enc(v, ''));
+}
+/**
+ * Whether pack(a structured clone of v) is pack(v), its refusals too: a clone keeps all that pack does, but makes a
+ * class's instance a plain object, which pack would then take. A function cannot be cloned at all.
+ */
+export function clonable(v) {
+  const seen = new Set();
+  const ok = (x) => {
+    if (x === null || typeof x !== 'object') return typeof x !== 'function' && typeof x !== 'symbol';
+    if (seen.has(x)) return true;
+    seen.add(x);
+    if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) if (!ok(x[i])) return false; return true; }
+    if (x instanceof Map) { for (const [k, y] of x) if (!ok(k) || !ok(y)) return false; return true; }
+    if (x instanceof Set) { for (const y of x) if (!ok(y)) return false; return true; }
+    if (ArrayBuffer.isView(x)) return TYPED[x.constructor.name] === x.constructor;
+    const proto = Object.getPrototypeOf(x);
+    if (proto !== Object.prototype && proto !== null) return false;
+    for (const k in x) if (!ok(x[k])) return false;
+    return true;
+  };
+  return ok(v);
 }
 const NUMS = { undefined, NaN, Infinity, '-Infinity': -Infinity, '-0': -0 };
 export function unpack(s) {
@@ -196,6 +220,63 @@ export async function encodeWorld({ meta, cpu, gpu, page, layout = {} }) {
   const head = new TextEncoder().encode(pack({ version: SAVE_VERSION, meta: { ...meta, version: SAVE_VERSION }, cpu, sizes, cols, page }));
   const len = new Uint8Array(new Uint32Array([head.length]).buffer);
   return pipe(new Blob([new Uint8Array(MAGIC), len, head, ...bufs]), new CompressionStream('gzip'));
+}
+
+/** The engine's state (Engine.readState, at: engine.js STATE_AT; its buffers used up) and the page's record as a save's file bytes. */
+export const encodeState = ({ meta, cpu, gpu, page, at }) => encodeWorld({ meta, cpu, ...compact({ cpu, gpu }, at), page });
+
+// A worker that says it is ready to write a save (save-worker.js), or null where none starts
+function saveWorker() {
+  return new Promise((res) => {
+    let w = null, url = '';
+    const done = (ok) => { clearTimeout(late); URL.revokeObjectURL(url); if (!ok) w?.terminate(); res(ok ? w : null); };
+    const late = setTimeout(done, 5000, false);
+    try {
+      url = URL.createObjectURL(new Blob([__TIDEMOTE_SAVE_WORKER__], { type: 'text/javascript' }));
+      w = new Worker(url);
+      w.onmessage = () => done(true);
+      w.onerror = (e) => { e.preventDefault(); done(false); };
+    } catch { done(false); }
+  });
+}
+// The longest a worker may take over a save (4.2M particles: 7 s on four cores): one that ended without a word says nothing
+const WORKER_MS = 60000;
+// encodeState(st) in worker w, which is given st's buffers; rejects however the worker fails
+const encodeIn = (w, st) => new Promise((res, rej) => {
+  const late = setTimeout(rej, WORKER_MS, new Error('no answer'));
+  const fail = (e) => { clearTimeout(late); rej(e); };
+  w.onmessage = ({ data }) => { if (data.bytes) { clearTimeout(late); res(data.bytes); } else fail(data.error); };
+  w.onerror = (e) => { e.preventDefault(); fail(new Error(e.message || 'it stopped')); };
+  w.onmessageerror = () => fail(new Error('its answer could not be read'));
+  try { w.postMessage(st, Object.values(st.gpu)); } catch (e) { fail(e); }
+});
+let trusted = true; // (until a worker fails: the page then writes every save itself)
+/**
+ * A save's { meta, bytes }, written off the page's thread in a worker of its own: on the page's, a world of 4M particles
+ * held every frame for 5 s. take() takes the world as it is now: { meta, page, at, state (a promise of Engine.readState()) }.
+ * The buffers go to the worker (not copied), the page's record as a structured clone, a third of the time pack takes.
+ * Where no worker starts, the record holds what a clone would change (clonable), or away is false, the page writes the
+ * file. However a worker fails, the buffers it was given are gone with it, so the world is taken again as it is by then
+ * and the page writes that: a save fails only as the page's own does, in its words.
+ */
+export async function encodeStateAway(take, { away = true } = {}) {
+  const now = async () => { const { state, ...rest } = take(); return { ...rest, ...await state }; };
+  // (started before the world is taken, so the record is as old as the buffers)
+  const w = away && trusted ? await saveWorker() : null;
+  if (away && !w) trusted = false;
+  let st;
+  try {
+    st = await now();
+    if (w && clonable([st.page, st.cpu, st.meta])) {
+      try { return { meta: st.meta, bytes: await encodeIn(w, st) }; } catch (e) {
+        console.warn('[tidemote] the save worker failed; the page writes the save:', e);
+        trusted = false;
+        st = null;
+      }
+    }
+  } finally { w?.terminate(); }
+  st ??= await now();
+  return { meta: st.meta, bytes: await encodeState(st) };
 }
 
 /**

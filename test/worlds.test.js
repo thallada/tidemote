@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pack, unpack, encodeWorld, decodeWorld, toColumns, fromColumns, SAVE_VERSION, openable } from '../src/worlds.js';
-import { compactState } from '../src/engine.js';
+import { pack, unpack, clonable, encodeWorld, encodeState, decodeWorld, toColumns, fromColumns, SAVE_VERSION, openable } from '../src/worlds.js';
+import { compactState, STATE_AT } from '../src/engine.js';
 import { META_CLAIM, P_BYTES } from '../src/shaders.js';
 
 test('pack keeps Maps and typed arrays', () => {
@@ -178,4 +178,111 @@ test('a kept world gives its silt new ids in order and keeps only the heat that 
   const t = new Float32Array(gpu.thermal);
   for (let b = 0; b < 4; b++) for (let i = 0; i < 8; i++) assert.equal(t[b * 8 + i], b !== 2 ? thermal[b * 8 + i] : 0, `heat block ${b}`);
   assert.deepEqual([...t.slice(32)], [...thermal.slice(32)], 'how many cells hold ice');
+});
+
+test('a record goes to the save worker as a clone only where that packs as the record does', () => {
+  const ev = { type: 'storm', at: -0, till: Infinity, gone: undefined }, v = { ev, log: [ev, NaN], reg: new Map([[7, new Set(['a', ev])]]), t: Float32Array.of(1, NaN), bare: Object.assign(Object.create(null), { x: 1 }) };
+  v.self = v;
+  assert.ok(clonable(v));
+  assert.equal(pack(structuredClone(v)), pack(v));
+  class Era { constructor() { this.t = 1; } }
+  for (const bad of [new Era(), new Date(), () => 1, Symbol('s'), new DataView(new ArrayBuffer(4)), new ArrayBuffer(4)]) {
+    for (const at of [bad, [1, bad], { a: { b: bad } }, new Map([[1, bad]]), new Map([[bad, 1]]), new Set([bad])]) {
+      assert.throws(() => pack(at));
+      assert.ok(!clonable(at));
+    }
+  }
+});
+
+test('a save written in a worker is the page\'s own, byte for byte, and the page writes it however a worker fails', async () => {
+  const n = 50, meta = { id: 'w1', name: 'x' }, record = { life: { reg: new Map([[3, { pop: 9 }]]) } };
+  const state = async () => ({ cpu: { count: n, grid: [40, 20] }, gpu: {
+    parts: new Float32Array(n * P_BYTES / 4).map((_, i) => (i * 7) % 19).buffer, intent: new Uint32Array(n * 4).map((_, i) => i).buffer,
+    ledger: new Uint32Array(META_CLAIM + n).map((_, i) => (i > META_CLAIM + 9 ? i % n : 0)).buffer, genomes: new Uint32Array(8).fill(5).buffer, thermal: new Uint32Array(4 * 6 + 4).fill(3).buffer } });
+  const st = await state(), before = Object.values(st.gpu).map((b) => Buffer.from(b.slice(0)));
+  const today = Buffer.from(await encodeWorld({ meta, cpu: st.cpu, ...compactState(st), page: record }));
+  Object.values(st.gpu).forEach((b, i) => assert.ok(before[i].equals(Buffer.from(b)), 'compactState leaves the state as it was'));
+
+  // a worker that does as told: works, never starts, or fails once it has the world
+  let mode, given, made, running = 0;
+  const { Worker } = globalThis, { warn } = console;
+  globalThis.__TIDEMOTE_SAVE_WORKER__ = '';
+  globalThis.Worker = class {
+    constructor() {
+      made++;
+      if (mode === 'throws') throw new Error('blocked');
+      running++;
+      if (mode !== 'never ready') setTimeout(() => { if (mode === 'error') this.onerror({ message: 'blocked', preventDefault() {} }); else this.onmessage({ data: 'ready' }); }, 2);
+    }
+    postMessage(m, transfer) {
+      const data = structuredClone(m, { transfer });
+      given++;
+      if (mode === 'dies') setTimeout(() => this.onerror({ message: 'out of memory', preventDefault() {} }), 2);
+      else if (mode === 'unreadable') setTimeout(() => this.onmessageerror(), 2);
+      else if (mode === 'fails') setTimeout(() => this.onmessage({ data: { error: new RangeError('Array buffer allocation failed') } }), 2);
+      else if (mode !== 'silent') encodeState(data).then((bytes) => this.onmessage({ data: { bytes } }), (error) => this.onmessage({ data: { error } }));
+    }
+    terminate() { running--; }
+  };
+  // a page in this mode (its own copy of the module, which remembers a worker that failed): save(what take gives, options)
+  let pages = 0;
+  const open = async (m) => {
+    mode = m; given = made = 0;
+    const { encodeStateAway } = await import(`../src/worlds.js?page=${++pages}`);
+    let last = 0;
+    const save = async ({ page = record, read = state } = {}, how) => {
+      let taken = 0;
+      const out = await encodeStateAway(() => { last = ++taken; assert.ok(taken === 1 || running === 0, 'the worker is gone before the world is taken again'); return { meta, page, at: STATE_AT, state: read() }; }, how);
+      assert.equal(out.meta, meta);
+      return Buffer.from(out.bytes);
+    };
+    return { save, taken: () => last };
+  };
+  const waits = [], { setTimeout: real } = globalThis;
+  console.warn = () => {};
+  try {
+    // no worker: the page writes the world it took, and starts no other
+    for (const m of ['throws', 'error', 'never ready']) {
+      if (m === 'never ready') globalThis.setTimeout = (fn, ms, ...a) => { waits.push(ms); return real(fn, ms >= 5000 ? 5 : ms, ...a); };
+      const p = await open(m);
+      assert.ok(today.equals(await p.save()) && today.equals(await p.save()), m);
+      assert.deepEqual([made, given, p.taken()], [1, 0, 1], m);
+    }
+    assert.ok(waits.includes(5000));
+    // one that fails with the world in hand: taken again, and written by the page, as is every save after
+    for (const m of ['dies', 'fails', 'unreadable', 'silent']) {
+      const p = await open(m);
+      assert.ok(today.equals(await p.save()), m);
+      assert.deepEqual([made, given, p.taken()], [1, 1, 2], m);
+      assert.ok(today.equals(await p.save()), m);
+      assert.deepEqual([made, p.taken()], [1, 1], m);
+    }
+    assert.ok(waits.includes(60000));
+    globalThis.setTimeout = real;
+    // the world gone too by then: what reading it says, not what the worker did
+    const lost = await open('dies');
+    let reads = 0;
+    await assert.rejects(lost.save({ read: () => (reads++ ? Promise.reject(new Error('device lost')) : state()) }), /^Error: device lost$/);
+
+    const p = await open('ok');
+    assert.ok(today.equals(await p.save()));
+    assert.deepEqual([made, given, p.taken()], [1, 1, 1]);
+    // the last session, as the app closes: never handed over
+    assert.ok(today.equals(await p.save({}, { away: false })));
+    assert.equal(made, 1);
+    // two at once, each its own (a slow first one lands last)
+    const two = await open('ok');
+    const slow = { read: async () => { await new Promise((r) => { real(r, 30); }); return state(); } }, order = [];
+    const both = await Promise.all([two.save(slow).then((b) => { order.push('first'); return b; }), two.save({ page: { other: 1 } }).then((b) => { order.push('second'); return b; })]);
+    assert.ok(today.equals(both[0]) && !today.equals(both[1]));
+    assert.deepEqual(order, ['second', 'first']);
+    // what a save refuses it still refuses, naming it, whoever writes it
+    class Era { constructor() { this.t = 1; } }
+    for (const [page, says] of [[{ history: [new Era()] }, /history\[0\]: a Era/], [{ climate: { tick() {} } }, /climate\.tick: a function/], [{ x: { $map: 1 } }, /x\.\$map: keys starting with \$/]]) {
+      await assert.rejects((await open('ok')).save({ page }), says);
+    }
+    await assert.rejects((await open('ok')).save({ read: () => Promise.reject(new Error('device lost')) }), /device lost/);
+    await new Promise((r) => { real(r, 5); });
+    assert.equal(running, 0, 'no worker left');
+  } finally { globalThis.setTimeout = real; globalThis.Worker = Worker; console.warn = warn; delete globalThis.__TIDEMOTE_SAVE_WORKER__; }
 });

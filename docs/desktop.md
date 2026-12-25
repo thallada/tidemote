@@ -33,8 +33,8 @@ Each save is three files in `userData/worlds/`: `ID.tidemote` (the world, as `en
 in `src/main.js`) and `ID.json` (its meta, written last so a list never shows a save half written).
 Each is written to `.part` and renamed.
 
-A save keeps about 8.5 bytes a particle, a third of what the plain buffers gzip to (`compactState`
-in `src/engine.js`, `toColumns` in `src/worlds.js`):
+A save keeps about 8.5 bytes a particle, a third of what the plain buffers gzip to (`compact`
+in `src/compact.js`, `toColumns` in `src/worlds.js`):
 
 - Particles and intents go by columns, most in byte planes.
 - Positions are kept as the grid cell each lies in (the change from the particle before: particles
@@ -56,6 +56,21 @@ A young 3.4M world: 75–80 MB at first, 39 MB by columns, 27.5–28.8 MB now. 4
 randomness: velocities (Brownian, about 11 MB) and the places within cells (about 8 MB). zstd-19
 would take 5% more off at ten times the time, and browsers do not read it.
 
+The file is written in a worker (`src/save-worker.js`, bundled into the page by `build.mjs`; `encodeStateAway` in
+`src/worlds.js`), one for each save, so the world runs on while it is: on the page's own thread a save held every
+frame for 1.4 s at 1M particles and 5 s at 4.2M (Chromium on four cores), now about 0.07 s at either, for about 0.1 s
+more in all. The worker is started, then the world is taken, its buffers given to the worker, not copied, and the page's
+record as a structured clone, checked first (`clonable`) for what a clone would change without a word, so a save still
+refuses what `pack` cannot keep, by name. The bytes are the same whoever writes them.
+
+The page writes the file itself, holding its frames as before:
+
+- where no worker starts (a policy that forbids it, or none ready in 5 s);
+- when a worker fails (an error, no memory, no answer in 60 s): the buffers went with it, so the world is taken again,
+  a moment later. A save fails only as the page's own does. Later saves on that page ask for no worker;
+- for the last session and a stopped world's save (`away: false`): no world runs on to be held up, so a worker is
+  nothing but one more thing to fail.
+
 ## Quitting and the last session
 
 The menu (Esc once nothing is left to close, ≡ on a controller, the TIDEMOTE wordmark; `gameMenu` in `src/main.js`)
@@ -66,10 +81,10 @@ has run since it was last saved or loaded (`unsaved()`), Quit asks: **Save and q
 (its age beside it) while one is there, and it is listed with the others. A film being made is finished first.
 
 Closing the window (its ✕, Alt+F4) does the same without asking: the main process holds the window (`close`
-prevented) and sends `closing`, the page keeps the last session if the world has run since its last save, then calls
-`tidemoteDesktop.quit()`. It waits at most `CLOSE_WAIT_MS` (30 s, room for a large world to be read back and encoded);
-a second close, a page that never registered (`onClosing`) or one whose renderer is gone closes at once. A
-world still on the opening menu, never begun, is not kept. The browser build has no Quit (a page cannot close its
+prevented) and sends `closing`, the page keeps the last session if the world has run since its last save, waits for
+a save from the menu still being written, then calls `tidemoteDesktop.quit()`. It waits at most `CLOSE_WAIT_MS` (30 s,
+room for a large world to be read back and encoded); a second close, a page that never registered (`onClosing`) or one
+whose renderer is gone closes at once. A world still on the opening menu, never begun, is not kept. The browser build has no Quit (a page cannot close its
 own tab). `desktop/scripts/launch-check.mjs` checks Quit → Save and quit after its launch check: the app exits by
 itself and has written `w-last` (one already there is put back).
 
@@ -79,7 +94,7 @@ itself and has written `w-last` (one already there is put back).
 can tell before reading the world). A save opens only in a version of its own major:
 
 - major: anything older versions cannot read, or that makes older saves unreadable (a buffer's
-  layout or `P_BYTES`, what `readState` keeps, `compactState`'s columns, what the page's record means).
+  layout or `P_BYTES`, what `readState` keeps, `compact`'s columns, what the page's record means).
   4.0.0: positions by cell, silt ids, the heat buffer trimmed.
   5.0.0: the heat buffer's two unused blocks gone (temperature, floor, ice order).
   6.0.0: the head keeps Sets, Infinity/NaN/-0, undefined and shared objects exactly (pack refuses what it cannot keep); a Set saved as {} had frozen loaded worlds at their next climate event.

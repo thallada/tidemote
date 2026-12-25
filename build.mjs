@@ -68,6 +68,22 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     format: 'iife',
     charset: 'utf8',
   });
+  // A save is written in a worker too (src/save-worker.js), its code without the page's words (src/i18n.js and the
+  // library that formats them), which it never says.
+  const saveWorker = await build({
+    absWorkingDir: root,
+    entryPoints: ['src/save-worker.js'],
+    bundle: true,
+    write: false,
+    minify: false,
+    target: 'es2022',
+    format: 'iife',
+    charset: 'utf8',
+    plugins: [{
+      name: 'no-words',
+      setup(b) { b.onLoad({ filter: /[\\/]src[\\/]i18n\.js$/ }, () => ({ contents: 'export const tr = (id, text) => text;\n', loader: 'js' })); },
+    }],
+  });
   // what the page's WGSL is made from: when it changes, the page clears Chrome's shader cache once (main.js)
   const shaders = createHash('sha256');
   for (const f of ['src/shaders.js', 'src/engine.js', 'src/wgslparts.js']) shaders.update(await readFile(new URL(f, import.meta.url)));
@@ -111,7 +127,7 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     plugins: [reportsPlugin],
     // (the map only where reports are on; outfile names it, nothing is written)
     ...(sentry ? { sourcemap: 'external', outfile: 'dist/sentry/tidemote.js' } : {}),
-    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
+    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SAVE_WORKER__: JSON.stringify(saveWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shaders.digest('hex').slice(0, 16)), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
   });
   let js = result.outputFiles.find((f) => !f.path.endsWith('.map')).text, map = null, debugId = '';
   if (sentry) {
