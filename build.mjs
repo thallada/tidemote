@@ -81,6 +81,22 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     format: 'iife',
     charset: 'utf8',
   });
+  // A save is written in a worker too (src/save-worker.js), its code without the page's words (src/i18n.js and the
+  // library that formats them), which it never says.
+  const saveWorker = await build({
+    absWorkingDir: root,
+    entryPoints: ['src/save-worker.js'],
+    bundle: true,
+    write: false,
+    minify: false,
+    target: 'es2022',
+    format: 'iife',
+    charset: 'utf8',
+    plugins: [{
+      name: 'no-words',
+      setup(b) { b.onLoad({ filter: /[\\/]src[\\/]i18n\.js$/ }, () => ({ contents: 'export const tr = (id, text) => text;\n', loader: 'js' })); },
+    }],
+  });
   let template = await readFile(new URL('src/page.html', import.meta.url), 'utf8');
   // the page's own words in the locale (the source's are already there, unless marked)
   if (locale !== SOURCE || marked) {
@@ -121,7 +137,7 @@ export async function buildPageWithMap({ locale = SOURCE, marked = false, sentry
     plugins: [reportsPlugin],
     // (the map only where reports are on; outfile names it, nothing is written)
     ...(sentry ? { sourcemap: 'external', outfile: 'dist/sentry/tidemote.js' } : {}),
-    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shadersHash()), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
+    define: { __TIDEMOTE_MESSAGES__: JSON.stringify(catalog), __TIDEMOTE_LOCALE__: JSON.stringify(locale), __TIDEMOTE_I18N_MARK__: String(!!marked), __TIDEMOTE_WORKLET__: JSON.stringify(worklet.outputFiles[0].text), __TIDEMOTE_LOADER_WORKER__: JSON.stringify(loaderWorker.outputFiles[0].text), __TIDEMOTE_SAVE_WORKER__: JSON.stringify(saveWorker.outputFiles[0].text), __TIDEMOTE_SHADERS__: JSON.stringify(shadersHash()), __TIDEMOTE_SENTRY__: JSON.stringify(cfg || null) },
   });
   let js = result.outputFiles.find((f) => !f.path.endsWith('.map')).text, map = null, debugId = '';
   if (sentry) {

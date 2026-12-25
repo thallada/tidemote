@@ -33,8 +33,8 @@ Each save is three files in `userData/worlds/`: `ID.tidemote` (the world, as `en
 in `src/main.js`) and `ID.json` (its meta, written last so a list never shows a save half written).
 Each is written to `.part` and renamed.
 
-A save keeps about 8.5 bytes a particle, a third of what the plain buffers gzip to (`compactState`
-in `src/engine.js`, `toColumns` in `src/worlds.js`):
+A save keeps about 8.5 bytes a particle, a third of what the plain buffers gzip to (`compact`
+in `src/compact.js`, `toColumns` in `src/worlds.js`):
 
 - Particles and intents go by columns, most in byte planes.
 - Positions are kept as the grid cell each lies in (the change from the particle before: particles
@@ -55,6 +55,14 @@ A young 3.4M world: 75–80 MB at first, 39 MB by columns, 27.5–28.8 MB now. 4
 (1 of 72 rates past its 95% interval, none of the guilds' populations). Left in a save is mostly
 randomness: velocities (Brownian, about 11 MB) and the places within cells (about 8 MB). zstd-19
 would take 5% more off at ten times the time, and browsers do not read it.
+
+The file is written in a worker (`src/save-worker.js`, bundled into the page by `build.mjs`; `encodeStateAway` in
+`src/worlds.js`), one for each save, so the world runs on while it is: on the page's own thread a save held every
+frame for 1.4 s at 1M particles and 5 s at 4.2M (Chromium on four cores), now about 0.07 s at either, for about 0.1 s
+more in all. The engine's buffers are given to the worker, not copied. The page's record goes to it as a structured
+clone, checked first (`clonable`) for what a clone would change without a word, so a save still refuses what `pack`
+cannot keep, by name. Where no worker starts (a policy that forbids it, or none ready in 5 s) the page writes the
+file as before; the bytes are the same either way.
 
 ## Quitting and the last session
 
@@ -79,7 +87,7 @@ itself and has written `w-last` (one already there is put back).
 can tell before reading the world). A save opens only in a version of its own major:
 
 - major: anything older versions cannot read, or that makes older saves unreadable (a buffer's
-  layout or `P_BYTES`, what `readState` keeps, `compactState`'s columns, what the page's record means).
+  layout or `P_BYTES`, what `readState` keeps, `compact`'s columns, what the page's record means).
   4.0.0: positions by cell, silt ids, the heat buffer trimmed.
   5.0.0: the heat buffer's two unused blocks gone (temperature, floor, ice order).
   6.0.0: the head keeps Sets, Infinity/NaN/-0, undefined and shared objects exactly (pack refuses what it cannot keep); a Set saved as {} had frozen loaded worlds at their next climate event.

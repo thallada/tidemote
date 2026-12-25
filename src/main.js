@@ -2,7 +2,7 @@ import { createSound, songClip, DEFAULT_VOLUME } from './audio/sound.js';
 import { voiceOf } from './audio/mapping.js';
 import { signalAt } from './audio/motif.js';
 import { V_SCALE } from './audio/listen.js';
-import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, compactState, particleBindBytes, worldBytes } from './engine.js';
+import { createEngine, MAXK, FIRST_LIFE, MAX_STEPS, STATE_AT, particleBindBytes, worldBytes } from './engine.js';
 import { gpuAway, thrownByLoss, appleParticles, mayRestart } from './gpuloss.js';
 import { genomeSerial, readGenome, writeGenome, parseParticle, thermalGuild, dietGuild, mobilityGuild, growPlan, hasTails } from './genome.js';
 import { seasonAt, createClimate, abioRate, EVENT_TYPES, EVENT_NAME, excursionAt, eraName, eventSpan } from './climate.js';
@@ -15,7 +15,7 @@ import { createTips } from './tip.js';
 import { drawLiving, chartPointer } from './charts.js';
 import { genusName, speciesEpithet, roman } from './names.js';
 import { record, seal } from './lineage/model.js';
-import { createWorldStore, encodeWorld, decodeWorld, SAVE_VERSION, openable, WHY_NOT } from './worlds.js';
+import { createWorldStore, encodeStateAway, decodeWorld, SAVE_VERSION, openable, WHY_NOT } from './worlds.js';
 import { facets, describe, DIET_COL, MOB_COL, FACET_NAME } from './facets.js';
 import { retraceBody, settleMembers, nearBody, largestBody, bodyPatch } from './trace.js';
 import { PICK_WORDS, WATCH_MAX, stoneGrain, MAX_CELLS, SIM_CLOCK, G_WORDS, DEFAULT_K, P_BYTES, TUBE_N, TUBE_K, STUDIO_N, PIPETTE_DOF, CYST, NOTE_TG, NEEDLE } from './shaders.js';
@@ -1492,8 +1492,7 @@ function run(eng, device, ctx, specCtx, hasTS, { caps, preferred }) {
     const top = [...life.reg.values()].filter((s) => s.alive && s.established).sort((a, b) => b.pop - a.pop);
     const meta = { id: last ? LAST_ID : newKey('w'), name, savedAt: Date.now(), version: SAVE_VERSION, last,
       simTime: eng.simTime, count: eng.count, thriving: life.thriving, cols: top.slice(0, 4).map((s) => s.genome.col), touched: hand.touched };
-    const st = await eng.readState();
-    const bytes = await encodeWorld({ meta, cpu: st.cpu, ...compactState(st), page });
+    const bytes = await encodeStateAway({ meta, state: eng.readState(), page, at: STATE_AT });
     return { meta, bytes };
   }
   // a world as file bytes, read and checked before the one running is touched

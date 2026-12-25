@@ -11,6 +11,7 @@ import { SEA, SEA_N, SEA_CASCADES, SEA_LAYERS, seaLayout, seaScales, seaHeightRm
 import { seaTuneDefaults, seaSpecOf } from './seatune.js';
 import { makeRelief, reliefSteps, rankSteps, makeIceOrder } from './geography.js';
 import { LOOK_WORDS } from './look.js';
+import { compact } from './compact.js';
 import { wgslParts, rewritten } from './wgslparts.js';
 // where the post uniforms' hand words begin (struct Post: the lamp, the lens), after the sea's
 const POST_LAMP = 104 + 4 * SEA_CASCADES;
@@ -4256,42 +4257,7 @@ class Engine {
   }
 }
 
-/**
- * readState() made smaller to keep as a file (worlds.js encodeWorld): { gpu, layout }.
- * - An intent's action words (x, y) are read only by the next step's resolveCount, through a claim
- *   pending in the ledger, so only claimers keep theirs; bonds (z, w) stay.
- * - Silt takes new ids, in the order it lies, after every id given so far (ledger[0] counts them):
- *   an id seeds only a grain's random draws and how it is drawn up close (its outline and turn), and
- *   ids in order cost almost nothing where 3 million in no order cost 9 MB.
- * - Of the heat buffer, the ice order is built from the seed (writeState builds it again): temperatures
- *   and relief are kept.
- * - The particles go by columns: positions as their grid cell (the change from the particle before;
- *   particles lie sorted by cell) and the place within it to 2^-10 of a unit (0.06 µm; a cell is
- *   about 10 µm across); velocity, energy and age cut to 10 mantissa bits (a thousandth of
- *   themselves); intents exact.
- */
-export function compactState({ cpu, gpu }) {
-  const intent = new Uint32Array(gpu.intent.slice(0)), n = intent.length / 4;
-  const pu = new Uint32Array(gpu.parts.slice(0)), W = P_BYTES / 4;
-  const ledger = new Uint32Array(gpu.ledger.slice(0));
-  // the counter is a u32 (newId in the WGSL): it wraps, and skips 0xffffffff (NONE)
-  let next = ledger[0];
-  for (let i = 0; i < n; i++) if (pu[i * W + 4] === 0) {
-    if (next === 0xffffffff) next = 0;
-    pu[i * W + 7] = next;
-    next = (next + 1) >>> 0;
-  }
-  ledger[0] = next;
-  // (the heat field's freeze order, built again from the seed on loading: four blocks, then ICE_N)
-  const thermal = gpu.thermal && new Uint32Array(gpu.thermal.slice(0)), per = thermal ? (thermal.length - 4) / 4 : 0;
-  if (thermal) thermal.fill(0, 2 * per, 3 * per);
-  const claims = new Uint32Array(gpu.ledger, META_CLAIM * 4, Math.min(n, gpu.ledger.byteLength / 4 - META_CLAIM));
-  const claimer = new Uint8Array(n);
-  for (const c of claims) if (c && !(c & 0x80000000) && c <= n) claimer[c - 1] = 1;
-  for (let i = 0; i < n; i++) if (!claimer[i]) { intent[i * 4] = 0; intent[i * 4 + 1] = 0; }
-  const layout = {
-    parts: { words: W, keep: [32, 32, 10, 10, 32, 10, 10, 32, 32, 32], planes: [1, 1, 1, 1, 1, 1, 1, 1, 0, 1], cell: { grid: [...cpu.grid], bits: 10 } },
-    intent: { words: 4 },
-  };
-  return { gpu: { ...gpu, parts: pu.buffer, intent: intent.buffer, ledger: ledger.buffer, ...(thermal ? { thermal: thermal.buffer } : {}) }, layout };
-}
+/** Where compact (compact.js) finds what it changes in the engine's buffers: a particle's words, the ledger's claims. */
+export const STATE_AT = { words: P_BYTES / 4, claims: META_CLAIM };
+/** readState() made smaller to keep as a file (worlds.js encodeWorld), st left as it was: { gpu, layout }. */
+export const compactState = ({ cpu, gpu }) => compact({ cpu, gpu: Object.fromEntries(Object.entries(gpu).map(([k, b]) => [k, b.slice(0)])) }, STATE_AT);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pack, unpack, encodeWorld, decodeWorld, toColumns, fromColumns, SAVE_VERSION, openable } from '../src/worlds.js';
-import { compactState } from '../src/engine.js';
+import { pack, unpack, clonable, encodeWorld, encodeState, encodeStateAway, decodeWorld, toColumns, fromColumns, SAVE_VERSION, openable } from '../src/worlds.js';
+import { compactState, STATE_AT } from '../src/engine.js';
 import { META_CLAIM, P_BYTES } from '../src/shaders.js';
 
 test('pack keeps Maps and typed arrays', () => {
@@ -178,4 +178,67 @@ test('a kept world gives its silt new ids in order and keeps only the heat that 
   const t = new Float32Array(gpu.thermal);
   for (let b = 0; b < 4; b++) for (let i = 0; i < 8; i++) assert.equal(t[b * 8 + i], b !== 2 ? thermal[b * 8 + i] : 0, `heat block ${b}`);
   assert.deepEqual([...t.slice(32)], [...thermal.slice(32)], 'how many cells hold ice');
+});
+
+test('a record goes to the save worker as a clone only where that packs as the record does', () => {
+  const ev = { type: 'storm', at: -0, till: Infinity, gone: undefined }, v = { ev, log: [ev, NaN], reg: new Map([[7, new Set(['a', ev])]]), t: Float32Array.of(1, NaN), bare: Object.assign(Object.create(null), { x: 1 }) };
+  v.self = v;
+  assert.ok(clonable(v));
+  assert.equal(pack(structuredClone(v)), pack(v));
+  class Era { constructor() { this.t = 1; } }
+  for (const bad of [new Era(), new Date(), () => 1, Symbol('s'), new DataView(new ArrayBuffer(4)), new ArrayBuffer(4)]) {
+    for (const at of [bad, [1, bad], { a: { b: bad } }, new Map([[1, bad]]), new Map([[bad, 1]]), new Set([bad])]) {
+      assert.throws(() => pack(at));
+      assert.ok(!clonable(at));
+    }
+  }
+});
+
+test('a save written in a worker is the page\'s own, byte for byte, and the page writes it where no worker will', async () => {
+  const n = 50, meta = { id: 'w1', name: 'x' }, page = { life: { reg: new Map([[3, { pop: 9 }]]) } };
+  const state = async () => ({ cpu: { count: n, grid: [40, 20] }, gpu: {
+    parts: new Float32Array(n * P_BYTES / 4).map((_, i) => (i * 7) % 19).buffer, intent: new Uint32Array(n * 4).map((_, i) => i).buffer,
+    ledger: new Uint32Array(META_CLAIM + n).map((_, i) => (i > META_CLAIM + 9 ? i % n : 0)).buffer, genomes: new Uint32Array(8).fill(5).buffer, thermal: new Uint32Array(4 * 6 + 4).fill(3).buffer } });
+  const st = await state(), before = Object.values(st.gpu).map((b) => Buffer.from(b.slice(0)));
+  const today = Buffer.from(await encodeWorld({ meta, cpu: st.cpu, ...compactState(st), page }));
+  Object.values(st.gpu).forEach((b, i) => assert.ok(before[i].equals(Buffer.from(b)), 'compactState leaves the state as it was'));
+
+  // a worker that does as told: works, or never starts, or dies once it has the world
+  let mode = 'ok', given = 0, running = 0;
+  const { Worker } = globalThis;
+  globalThis.__TIDEMOTE_SAVE_WORKER__ = '';
+  globalThis.Worker = class {
+    constructor() {
+      if (mode === 'throws') throw new Error('blocked');
+      running++;
+      setTimeout(() => { if (mode === 'error') this.onerror({ message: 'blocked', preventDefault() {} }); else this.onmessage({ data: 'ready' }); }, 2);
+    }
+    postMessage(m, transfer) {
+      const data = structuredClone(m, { transfer });
+      given++;
+      if (mode === 'dies') setTimeout(() => this.onerror({ message: 'out of memory', preventDefault() {} }), 2);
+      else encodeState(data).then((bytes) => this.onmessage({ data: { bytes } }), (error) => this.onmessage({ data: { error } }));
+    }
+    terminate() { running--; }
+  };
+  const save = (p = page, s = state()) => encodeStateAway({ meta, state: s, page: p, at: STATE_AT });
+  try {
+    for (const [m, by] of [['ok', 1], ['throws', 0], ['error', 0]]) {
+      mode = m; given = 0;
+      assert.ok(today.equals(Buffer.from(await save())), m);
+      assert.equal(given, by, m);
+    }
+    mode = 'ok';
+    for (const b of await Promise.all([save(), save()])) assert.ok(today.equals(Buffer.from(b)), 'two at once');
+    // what a save refuses it still refuses, naming it, whoever writes it
+    class Era { constructor() { this.t = 1; } }
+    await assert.rejects(save({ history: [new Era()] }), /history\[0\]: a Era/);
+    await assert.rejects(save({ climate: { tick() {} } }), /climate\.tick: a function/);
+    await assert.rejects(save({ x: { $map: 1 } }), /x\.\$map: keys starting with \$/);
+    await assert.rejects(save(page, Promise.reject(new Error('device lost'))), /device lost/);
+    mode = 'dies';
+    await assert.rejects(save(), /out of memory/);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(running, 0, 'no worker left');
+  } finally { globalThis.Worker = Worker; delete globalThis.__TIDEMOTE_SAVE_WORKER__; }
 });
