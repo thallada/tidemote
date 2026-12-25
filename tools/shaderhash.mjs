@@ -100,7 +100,8 @@ async function pipelines(src) {
       machine.hardwareConcurrency = i % 2 ? 4 : 24;
       const device = gpu.device = recorder(made, { vendor, cas });
       const eng = await createEngine(device, FORMATS[i % 3], strict('createEngine', {
-        hasTimestamps: cas && !serial, K: {}, onProgress: null, late: 'manual', lean: !serial, serial, keep: { gens: [0], save() {} } }));
+        hasTimestamps: cas && !serial, K: {}, onProgress: null, late: 'manual', lean: !serial, serial, keep: { gens: [0], save() {} },
+        drawing: true, ticks: 0 })); // (as the page has them: only headless runs leave the drawing out)
       eng._compiled = Infinity; // (as after a visit that compiled everything: the dearest are written again, _keepShaders)
       eng.want(...eng._lazy.map((j) => j.tag));
       await eng.startLate();
